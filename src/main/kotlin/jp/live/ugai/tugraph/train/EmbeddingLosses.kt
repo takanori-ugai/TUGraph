@@ -297,21 +297,27 @@ internal class EmbeddingLosses(
         val parameterStore = ParameterStore(trainer.manager, true)
         val config =
             when (block) {
-                is RotatE ->
+                is RotatE -> {
                     MatryoshkaConfig(
                         MATRYOSHKA_ROTATE_DIMS,
                         MATRYOSHKA_ROTATE_WEIGHTS,
                         block.getEntities(parameterStore, device, true),
                         block.getEdges(parameterStore, device, true),
                     )
-                is QuatE ->
+                }
+
+                is QuatE -> {
                     MatryoshkaConfig(
                         MATRYOSHKA_QUATE_DIMS,
                         MATRYOSHKA_QUATE_WEIGHTS,
                         block.getEntities(parameterStore, device, true),
                         block.getEdges(parameterStore, device, true),
                     )
-                else -> error("Matryoshka loss used with unsupported block.")
+                }
+
+                else -> {
+                    error("Matryoshka loss used with unsupported block.")
+                }
             }
         val dims = config.dims
         val weights = config.weights

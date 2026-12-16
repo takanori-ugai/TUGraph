@@ -68,6 +68,7 @@ class ResultEvalTransE(
                                 val rels = edges.get(baseCol1).also { it.attach(batchManager) }
                                 heads.add(rels).also { it.attach(batchManager) }
                             }
+
                             EvalMode.HEAD -> {
                                 val rels = edges.get(baseCol0).also { it.attach(batchManager) }
                                 val tails = entities.get(baseCol1).also { it.attach(batchManager) }
