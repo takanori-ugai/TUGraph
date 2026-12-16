@@ -233,7 +233,7 @@ open class ResultEval(
         buildBatch: (start: Int, end: Int) -> EvalBatch,
     ): IntArray =
         when (mode) {
-            EvalMode.TAIL ->
+            EvalMode.TAIL -> {
                 computeRanksChunked(
                     evalBatchSize,
                     entityChunkSize,
@@ -254,7 +254,9 @@ open class ResultEval(
                         )
                     },
                 )
-            EvalMode.HEAD ->
+            }
+
+            EvalMode.HEAD -> {
                 computeRanksChunked(
                     evalBatchSize,
                     entityChunkSize,
@@ -275,6 +277,7 @@ open class ResultEval(
                         )
                     },
                 )
+            }
         }
 
     /**

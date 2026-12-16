@@ -243,7 +243,6 @@ class TransR(
         }
     }
 
-    @Override
     /**
      * Initializes parameters and normalizes embeddings.
      *
@@ -251,6 +250,7 @@ class TransR(
      * @param dataType Data type for parameters.
      * @param inputShapes Input shapes for initialization.
      */
+    @Override
     override fun initialize(
         manager: ai.djl.ndarray.NDManager,
         dataType: ai.djl.ndarray.types.DataType,
