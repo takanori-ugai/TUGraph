@@ -122,6 +122,7 @@ tasks {
 
 ktlint {
     verbose.set(true)
+    version.set("2.0.0")
     outputToConsole.set(true)
     coloredOutput.set(true)
     reporters {
@@ -147,7 +148,7 @@ spotbugs {
 }
 
 jacoco {
-    toolVersion = "0.8.13"
+    toolVersion = "0.8.16"
 //    reportsDirectory.set(layout.buildDirectory.dir("customJacocoReportDir"))
 }
 
