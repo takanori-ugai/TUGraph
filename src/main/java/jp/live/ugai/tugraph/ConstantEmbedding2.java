@@ -103,7 +103,7 @@ public class ConstantEmbedding2 extends AbstractBlock implements AbstractIndexed
     NDArray base = manager.create(embedding.getShape());
     embedding.copyTo(base);
     System.out.println("Length: " + items.length);
-    return base.repeat(0, items.length)
+    return base.reshape(1, embedding.size()).repeat(0, items.length)
         .reshape(new Shape(items.length).addAll(embedding.getShape()));
   }
 
