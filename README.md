@@ -26,7 +26,9 @@ Additional deep learning examples include `TestTransformerKt`, `TransformerEncod
 - Gradle 9.9.4, provided through the Gradle wrapper.
 - Kotlin 2.5.0 and DJL 0.41.0, managed by Gradle.
 
-The [Gradle build](build.gradle.kts) currently declares the PyTorch engine, PyTorch JNI `2.7.1-0.41.0` and the Linux x86-64 PyTorch native runtime `2.5.1` for CUDA 12.4. Running the GPU examples requires a compatible NVIDIA GPU and driver. Other platforms or CPU-only setups may require changing the native runtime dependency.
+The [Gradle build](build.gradle.kts) uses PyTorch JNI `2.5.1-0.41.0` and the matching Linux x86-64 native runtime `2.5.1`. Gradle selects CUDA 12.4 when NVIDIA GPUs are available and CPU otherwise. Override the selection with `-PpytorchFlavor=cpu` or `-PpytorchFlavor=cu124`. GPU execution requires a compatible NVIDIA driver. Other platforms may require changing the native runtime dependency.
+
+When launching a JAR directly, set `-DPYTORCH_VERSION=2.5.1` and `-DPYTORCH_FLAVOR=cpu` or `-DPYTORCH_FLAVOR=cu124` to match its bundled runtime.
 
 ## Quick start
 

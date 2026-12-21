@@ -23,6 +23,18 @@ plugins {
 group = "jp.live.ugai"
 version = "1.0-SNAPSHOT"
 val v = "0.41.0"
+val pytorchVersion = "2.5.1"
+val visibleDevices = providers.environmentVariable("CUDA_VISIBLE_DEVICES").orNull
+val cudaAvailable =
+    visibleDevices !in listOf("", "-1", "NoDevFiles") &&
+        runCatching {
+            providers.exec {
+                commandLine("nvidia-smi", "-L")
+                isIgnoreExitValue = true
+            }.standardOutput.asText.get().contains("GPU ")
+        }.getOrDefault(false)
+val pytorchFlavor = providers.gradleProperty("pytorchFlavor").orNull ?: if (cudaAvailable) "cu124" else "cpu"
+require(pytorchFlavor in setOf("cpu", "cu124")) { "pytorchFlavor must be cpu or cu124." }
 
 repositories {
     mavenCentral()
@@ -41,8 +53,8 @@ dependencies {
 //    runtimeOnly("ai.djl.pytorch:pytorch-native-cpu:2.4.0")
     //    implementation("ai.djl.pytorch:pytorch-native-cpu:2.4.0:linux-x86_64")
 //    runtimeOnly("ai.djl.pytorch:pytorch-native-cu124:2.4.0:linux-x86_64")
-    runtimeOnly("ai.djl.pytorch:pytorch-jni:2.7.1-0.41.0")
-    runtimeOnly("ai.djl.pytorch:pytorch-native-cu124:2.5.1:linux-x86_64")
+    runtimeOnly("ai.djl.pytorch:pytorch-jni:$pytorchVersion-$v")
+    runtimeOnly("ai.djl.pytorch:pytorch-native-$pytorchFlavor:$pytorchVersion:linux-x86_64")
     implementation("org.slf4j:slf4j-simple:2.0.20")
 //    implementation(kotlin("stdlib"))
     implementation("com.opencsv:opencsv:5.12.0")
@@ -72,7 +84,14 @@ tasks {
         targetCompatibility = "17"
     }
 
+    withType<JavaExec>().configureEach {
+        systemProperty("PYTORCH_VERSION", pytorchVersion)
+        systemProperty("PYTORCH_FLAVOR", pytorchFlavor)
+    }
+
     test {
+        systemProperty("PYTORCH_VERSION", pytorchVersion)
+        systemProperty("PYTORCH_FLAVOR", pytorchFlavor)
         useJUnitPlatform()
         finalizedBy(jacocoTestReport) // report is always generated after tests run
     }
@@ -154,6 +173,7 @@ jacoco {
 
 application {
     mainClass.set("jp.live.ugai.tugraph.Test6Kt")
+    applicationDefaultJvmArgs = listOf("-DPYTORCH_VERSION=$pytorchVersion", "-DPYTORCH_FLAVOR=$pytorchFlavor")
 }
 
 spotless {
