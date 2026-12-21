@@ -805,7 +805,10 @@ class HyperComplEx(
             val gathered = shardArr.get(localNd)
             val currentOut =
                 output ?: manager.zeros(Shape(ids.shape[0], outDim), shardArr.dataType, device)
-            output = currentOut.scatter(posNd, gathered, 0)
+            output =
+                posNd.broadcast(gathered.shape).use { indices ->
+                    currentOut.scatter(indices, gathered, 0)
+                }
             posNd.close()
             localNd.close()
             gathered.close()
