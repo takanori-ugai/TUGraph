@@ -1,6 +1,7 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.train.DenseAdagrad
@@ -384,6 +385,18 @@ class DenseAdagradTest {
 
         weight.close()
         grad.close()
+    }
+
+    @Test
+    fun testHalfPrecisionZeroAndSmallGradients() {
+        val optimizer = DenseAdagrad.builder().optLearningRateTracker(Tracker.fixed(0.1f)).build()
+        val weight = manager.ones(Shape(2), DataType.FLOAT16)
+        val grad = manager.zeros(Shape(2), DataType.FLOAT16)
+        optimizer.update("half", weight, grad)
+        assertTrue(weight.toFloatArray().all { it == 1f })
+        grad.addi(1e-4f)
+        optimizer.update("half", weight, grad)
+        assertTrue(weight.toFloatArray().all { it.isFinite() && it in 0.89f..0.91f })
     }
 
     @Test
