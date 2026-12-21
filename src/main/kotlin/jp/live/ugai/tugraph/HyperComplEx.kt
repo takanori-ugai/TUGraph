@@ -532,7 +532,7 @@ class HyperComplEx(
         val numTriples = inputs[0].size() / TRIPLE
         val outShape = Shape(numTriples)
         return if (inputs.size > 1) {
-            arrayOf(outShape, outShape)
+            arrayOf(outShape, Shape(inputs[1].size() / TRIPLE))
         } else {
             arrayOf(outShape)
         }
