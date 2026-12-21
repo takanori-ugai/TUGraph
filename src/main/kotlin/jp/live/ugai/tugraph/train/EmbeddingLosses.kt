@@ -208,7 +208,16 @@ internal class EmbeddingLosses(
             val rankLoss = posLoss.use { p -> negLoss.use { n -> p.add(n) } }
 
             val posConsistency = computeConsistencyLoss(posParts)
-            val negConsistency = computeConsistencyLoss(negParts)
+            val negConsistency =
+                computeConsistencyLoss(negParts).use { flat ->
+                    flat.reshape(posScores.shape[0], numNegatives.toLong()).use { perPositive ->
+                        negScores.mul(beta).use { scaled ->
+                            scaled.softmax(1).use { weights ->
+                                perPositive.mul(weights).use { it.sum(intArrayOf(1)) }
+                            }
+                        }
+                    }
+                }
             val consistency = posConsistency.use { p -> negConsistency.use { n -> p.add(n) } }
 
             val regLoss = block.l2RegLoss(parameterStore, device, training)
