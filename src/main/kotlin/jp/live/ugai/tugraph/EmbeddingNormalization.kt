@@ -1,0 +1,20 @@
+package jp.live.ugai.tugraph
+
+import ai.djl.ndarray.NDArray
+import ai.djl.ndarray.types.DataType
+
+/** Normalize rows, preserving zero rows and using FP32 arithmetic for low-precision embeddings. */
+internal fun normalizeEmbeddingRows(embedding: NDArray) {
+    if (embedding.dataType == DataType.FLOAT16 || embedding.dataType == DataType.BFLOAT16) {
+        embedding.toType(DataType.FLOAT32, false).use { work ->
+            normalizeEmbeddingRows(work)
+            work.toType(embedding.dataType, false).use { it.copyTo(embedding) }
+        }
+        return
+    }
+    embedding.norm(intArrayOf(1), true).use { norm ->
+        norm.maximum(1.0e-12f).use { safe ->
+            embedding.divi(safe)
+        }
+    }
+}
