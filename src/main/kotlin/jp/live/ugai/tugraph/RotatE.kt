@@ -125,6 +125,7 @@ class RotatE(
         totalDim: Long,
     ): NDArray {
         require(totalDim % 2L == 0L) { "RotatE totalDim must be even, was $totalDim." }
+        validateTripleIds(input, entities.shape[0], edges.shape[0])
         val numTriples = input.size() / TRIPLE
         val realDim = totalDim / 2L
         val realIndex = NDIndex(":, 0:$realDim")

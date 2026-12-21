@@ -99,6 +99,7 @@ class DistMult(
         entities: NDArray,
         edges: NDArray,
     ): NDArray {
+        validateTripleIds(input, entities.shape[0], edges.shape[0])
         val numTriples = input.size() / TRIPLE
         val parent = input.manager
         return parent.newSubManager().use { sm ->

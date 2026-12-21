@@ -82,6 +82,7 @@ internal fun matryoshkaQuatEScore(
 ): NDArray {
     require(componentDim > 0L) { "componentDim must be > 0." }
     require(componentDim <= fullDim) { "componentDim must be <= fullDim ($fullDim)." }
+    validateTripleIds(input, entities.shape[0], edges.shape[0])
     val numTriples = input.size() / TRIPLE
     val parent = input.manager
     return parent.newSubManager().use { sm ->

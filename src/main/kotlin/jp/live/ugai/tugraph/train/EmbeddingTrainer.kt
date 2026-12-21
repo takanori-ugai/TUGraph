@@ -19,6 +19,7 @@ import jp.live.ugai.tugraph.SELF_ADVERSARIAL_TEMP
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransE
 import jp.live.ugai.tugraph.TransR
+import jp.live.ugai.tugraph.validateTripleIds
 import kotlin.math.min
 
 /**
@@ -58,6 +59,18 @@ class EmbeddingTrainer(
     private val losses = EmbeddingLosses(trainer)
 
     init {
+        val numRelations =
+            when (val block = trainer.model.block) {
+                is TransE -> block.numEdge
+                is TransR -> block.numEdge
+                is ComplEx -> block.numEdge
+                is DistMult -> block.numEdge
+                is RotatE -> block.numEdge
+                is QuatE -> block.numEdge
+                is HyperComplEx -> block.numEdge
+                else -> Long.MAX_VALUE
+            }
+        validateTripleIds(rawTriples, numOfEntities, numRelations)
         val tripleCount = rawTriples.size() / TRIPLE
         require(tripleCount * TRIPLE == rawTriples.size()) {
             "Triples NDArray size must be a multiple of TRIPLE; size=${rawTriples.size()}."
