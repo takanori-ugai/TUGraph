@@ -245,7 +245,9 @@ open class ResultEval(
                         val batchSize = basePair.shape[0]
                         val chunkSize = entityChunk.shape[0]
                         val repeatedHeadRel =
-                            basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
+                            basePair.expandDims(1).use { expanded ->
+                                expanded.repeat(1, chunkSize).use { it.reshape(batchSize * chunkSize, 2) }
+                            }
                         val entityRangeRepeated = entityChunk.repeat(0, batchSize)
                         val modelInput = repeatedHeadRel.concat(entityRangeRepeated, 1)
                         ChunkInput(
@@ -268,7 +270,9 @@ open class ResultEval(
                         val batchSize = basePair.shape[0]
                         val chunkSize = entityChunk.shape[0]
                         val repeatedRelTail =
-                            basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
+                            basePair.expandDims(1).use { expanded ->
+                                expanded.repeat(1, chunkSize).use { it.reshape(batchSize * chunkSize, 2) }
+                            }
                         val entityRangeRepeated = entityChunk.repeat(0, batchSize)
                         val modelInput = entityRangeRepeated.concat(repeatedRelTail, 1)
                         ChunkInput(
@@ -331,7 +335,7 @@ open class ResultEval(
                         val entityChunk =
                             manager
                                 .arange(chunkStart, chunkEnd, 1, DataType.INT64)
-                                .reshape((chunkEnd - chunkStart).toLong(), 1)
+                                .use { it.reshape((chunkEnd - chunkStart).toLong(), 1) }
                         val chunkInput = buildChunkInput(batch.basePair, entityChunk)
                         chunkInput.use {
                             val prediction = predictor.predict(NDList(chunkInput.modelInput)).singletonOrThrow()
@@ -342,9 +346,9 @@ open class ResultEval(
                                 )
                             val countBetterNd =
                                 if (higherIsBetter) {
-                                    scores.gt(trueScores2d).sum(intArrayOf(1))
+                                    scores.gt(trueScores2d).use { it.sum(intArrayOf(1)) }
                                 } else {
-                                    scores.lt(trueScores2d).sum(intArrayOf(1))
+                                    scores.lt(trueScores2d).use { it.sum(intArrayOf(1)) }
                                 }
                             try {
                                 countBetter.addi(countBetterNd)
@@ -458,7 +462,7 @@ open class ResultEval(
             val trueTailCol =
                 manager
                     .create(LongArray(batchSize) { tailIds[it].toLong() })
-                    .reshape(batchSize.toLong(), 1)
+                    .use { it.reshape(batchSize.toLong(), 1) }
             EvalBatch(
                 basePair = headRel,
                 trueIds = tailIds,
@@ -519,7 +523,7 @@ open class ResultEval(
             val trueHeadCol =
                 manager
                     .create(LongArray(batchSize) { headIds[it].toLong() })
-                    .reshape(batchSize.toLong(), 1)
+                    .use { it.reshape(batchSize.toLong(), 1) }
             EvalBatch(
                 basePair = relTail,
                 trueIds = headIds,
