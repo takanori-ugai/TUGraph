@@ -107,6 +107,8 @@ class ResultEvalRotatE(
                                 val diffIm = rotImExp.sub(imExp).also { it.attach(chunkManager) }
                                 val scores = diffRe.abs().add(diffIm.abs()).sum(intArrayOf(2))
                                 scores.use { sc ->
+                                    requireFiniteScores(trueScore)
+                                    requireFiniteScores(sc)
                                     val countBetterNd =
                                         if (higherIsBetter) {
                                             sc.gt(trueScore).sum(intArrayOf(1))

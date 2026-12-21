@@ -164,6 +164,8 @@ class ResultEvalComplEx(
                 val sc = a.matMul(erT).also { it.attach(chunkManager) }
                 val sc2 = b.matMul(eiT).also { it.attach(chunkManager) }
                 sc.addi(sc2)
+                requireFiniteScores(trueScore)
+                requireFiniteScores(sc)
                 val cmp =
                     if (higherIsBetter) {
                         sc.gt(trueScore)

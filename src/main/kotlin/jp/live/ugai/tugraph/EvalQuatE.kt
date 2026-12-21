@@ -3,6 +3,7 @@ package jp.live.ugai.tugraph
 import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.index.NDIndex
+import jp.live.ugai.tugraph.eval.requireFiniteScores
 
 internal object EvalQuatE {
     data class Parts(
@@ -232,6 +233,8 @@ internal object EvalQuatE {
                                         .add(a.j.matMul(ej.transpose()))
                                         .add(a.k.matMul(ek.transpose()))
                                 scores.use { sc ->
+                                    requireFiniteScores(trueScore)
+                                    requireFiniteScores(sc)
                                     val countBetterNd =
                                         if (higherIsBetter) {
                                             sc.gt(trueScore).sum(intArrayOf(1))

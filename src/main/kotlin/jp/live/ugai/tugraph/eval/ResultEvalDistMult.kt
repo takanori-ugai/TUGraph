@@ -78,6 +78,8 @@ class ResultEvalDistMult(
                             entityChunk.transpose().use { entityChunkT ->
                                 val scores = baseMul.matMul(entityChunkT)
                                 scores.use { sc ->
+                                    requireFiniteScores(trueScore)
+                                    requireFiniteScores(sc)
                                     val countBetterNd =
                                         if (higherIsBetter) {
                                             sc.gt(trueScore).sum(intArrayOf(1))

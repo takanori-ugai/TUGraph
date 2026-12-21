@@ -131,6 +131,8 @@ class ResultEvalTransR(
                                                         baseExp.add(projExp)
                                                     }.also { it.attach(chunkManager) }
                                                 val scores = diff.abs().sum(intArrayOf(2)).also { it.attach(chunkManager) }
+                                                requireFiniteScores(ts2d)
+                                                requireFiniteScores(scores)
                                                 val countBetterNd =
                                                     if (higherIsBetter) {
                                                         scores.gt(ts2d).sum(intArrayOf(1))

@@ -172,6 +172,8 @@ class ResultEvalHyperComplEx(
                                                 )
                                             }
                                         scores.use { sc ->
+                                            requireFiniteScores(trueScore)
+                                            requireFiniteScores(sc)
                                             val countBetterNd =
                                                 if (higherIsBetter) {
                                                     sc.gt(trueScore).sum(intArrayOf(1))
