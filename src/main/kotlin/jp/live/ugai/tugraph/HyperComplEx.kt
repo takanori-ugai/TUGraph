@@ -820,12 +820,12 @@ class HyperComplEx(
      * Concatenates a list of NDArrays along axis 0.
      *
      * @param shards The list of NDArrays to join; must not be empty.
-     * @return The concatenated NDArray along axis 0. If `shards` contains a single array, that array is returned unchanged.
+     * @return The concatenated NDArray along axis 0. If `shards` contains a single array, an owned copy is returned.
      */
     private fun concatNdShards(shards: List<NDArray>): NDArray {
         require(shards.isNotEmpty()) { "No shards to concat." }
         return if (shards.size == 1) {
-            shards[0]
+            shards[0].duplicate()
         } else {
             NDArrays.concat(NDList(shards), 0)
         }
