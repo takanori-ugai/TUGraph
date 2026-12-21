@@ -128,7 +128,7 @@ class RotatE(
         val numTriples = input.size() / TRIPLE
         val realDim = totalDim / 2L
         val realIndex = NDIndex(":, 0:$realDim")
-        val imagIndex = NDIndex(":, $realDim:$totalDim")
+        val imagIndex = NDIndex(":, $dim:${dim + realDim}")
         val parent = input.manager
         return parent.newSubManager().use { sm ->
             val triples = input.reshape(numTriples, TRIPLE).also { it.attach(sm) }
