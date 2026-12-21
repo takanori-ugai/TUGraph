@@ -438,17 +438,17 @@ open class ResultEval(
             val tailIds = IntArray(batchSize)
             for (i in 0 until batchSize) {
                 val triple = inputList[start + i]
-                val headId = triple[0].toInt()
-                require(headId in 0 until numEntities.toInt()) {
+                val headId = triple[0]
+                require(headId in 0L until numEntities) {
                     "Head id out of range: $headId (numEntities=$numEntities)."
                 }
-                headArr[i] = headId.toLong()
+                headArr[i] = headId
                 relArr[i] = triple[1]
-                val tailId = triple[2].toInt()
-                require(tailId in 0 until numEntities.toInt()) {
+                val tailId = triple[2]
+                require(tailId in 0L until numEntities) {
                     "Tail id out of range: $tailId (numEntities=$numEntities)."
                 }
-                tailIds[i] = tailId
+                tailIds[i] = tailId.toInt()
             }
             val headRel = manager.zeros(Shape(batchSize.toLong(), 2), DataType.INT64)
             val headCol = manager.create(headArr)
@@ -500,16 +500,16 @@ open class ResultEval(
             for (i in 0 until batchSize) {
                 val triple = inputList[start + i]
                 relArr[i] = triple[1]
-                val tailId = triple[2].toInt()
-                require(tailId in 0 until numEntities.toInt()) {
+                val tailId = triple[2]
+                require(tailId in 0L until numEntities) {
                     "Tail id out of range: $tailId (numEntities=$numEntities)."
                 }
-                tailArr[i] = tailId.toLong()
-                val headId = triple[0].toInt()
-                require(headId in 0 until numEntities.toInt()) {
+                tailArr[i] = tailId
+                val headId = triple[0]
+                require(headId in 0L until numEntities) {
                     "Head id out of range: $headId (numEntities=$numEntities)."
                 }
-                headIds[i] = headId
+                headIds[i] = headId.toInt()
             }
             val relTail = manager.zeros(Shape(batchSize.toLong(), 2), DataType.INT64)
             val relCol = manager.create(relArr)
