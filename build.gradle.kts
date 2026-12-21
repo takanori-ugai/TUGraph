@@ -103,7 +103,7 @@ tasks {
 
     withType<ShadowJar> {
         manifest {
-            attributes["Main-Class"] = "com.fujitsu.labs.virtualhome.MainKt"
+            attributes["Main-Class"] = application.mainClass.get()
         }
     }
 
