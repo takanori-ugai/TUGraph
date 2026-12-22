@@ -46,13 +46,8 @@ public class ConstantEmbedding2 extends AbstractBlock implements AbstractIndexed
       boolean training,
       PairList<String, Object> params) {
     NDManager manager = inputs.get(0).getManager();
-    NDArray base = manager.create(embedding.getShape());
-    embedding.copyTo(base);
-    System.out.println("Base: " + base);
     Shape shape = inputs.get(0).getShape().addAll(embedding.getShape());
-    System.out.println(shape);
-    return new NDList(
-        base.reshape(1, embedding.size()).repeat(0, inputs.get(0).size()).reshape(shape));
+    return new NDList(repeatEmbedding(manager, inputs.get(0).size(), shape));
   }
 
   /** {@inheritDoc} */
@@ -100,11 +95,17 @@ public class ConstantEmbedding2 extends AbstractBlock implements AbstractIndexed
   /** {@inheritDoc} */
   @Override
   public NDArray embed(NDManager manager, Object[] items) {
-    NDArray base = manager.create(embedding.getShape());
-    embedding.copyTo(base);
-    System.out.println("Length: " + items.length);
-    return base.reshape(1, embedding.size()).repeat(0, items.length)
-        .reshape(new Shape(items.length).addAll(embedding.getShape()));
+    return repeatEmbedding(manager, items.length, new Shape(items.length).addAll(embedding.getShape()));
+  }
+
+  private NDArray repeatEmbedding(NDManager manager, long count, Shape shape) {
+    try (NDArray base = manager.create(embedding.getShape())) {
+      embedding.copyTo(base);
+      try (NDArray row = base.reshape(1, embedding.size());
+          NDArray repeated = row.repeat(0, count)) {
+        return repeated.reshape(shape);
+      }
+    }
   }
 
   /** {@inheritDoc} */
