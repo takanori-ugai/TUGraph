@@ -29,4 +29,20 @@ class HyperComplExMultipleNegativesRegressionTest {
             }
         }
     }
+    @Test
+    fun weightedReduction() {
+        NDManager.newBaseManager().use { manager ->
+            val consistency = manager.create(floatArrayOf(1f, 9f, 4f, 12f))
+            val scores = manager.create(floatArrayOf(0f, kotlin.math.ln(3f), kotlin.math.ln(3f), 0f), Shape(2, 2))
+            jp.live.ugai.tugraph.train.weightedNegativeConsistency(consistency, scores, 1f).use {
+                assertEquals(7f, it.getFloat(0), 1e-5f)
+                assertEquals(6f, it.getFloat(1), 1e-5f)
+            }
+            val single = manager.create(floatArrayOf(2f, 5f))
+            jp.live.ugai.tugraph.train.weightedNegativeConsistency(single, manager.zeros(Shape(2, 1)), 1f).use {
+                assertEquals(2f, it.getFloat(0))
+                assertEquals(5f, it.getFloat(1))
+            }
+        }
+    }
 }
