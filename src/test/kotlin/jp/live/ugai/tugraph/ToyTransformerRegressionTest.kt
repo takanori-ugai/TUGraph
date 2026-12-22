@@ -19,9 +19,11 @@ class ToyTransformerRegressionTest {
             val store = ai.djl.training.ParameterStore(manager, false)
             val short = manager.create(intArrayOf(a, b), ai.djl.ndarray.types.Shape(1, 2))
             val long = manager.create(intArrayOf(a, b, padding, padding), ai.djl.ndarray.types.Shape(1, 4))
-            val expected = block.forward(store, ai.djl.ndarray.NDList(short), false).singletonOrThrow().toFloatArray()
-            val actual = block.forward(store, ai.djl.ndarray.NDList(long), false).singletonOrThrow().toFloatArray()
-            org.junit.jupiter.api.Assertions.assertArrayEquals(expected, actual, 1e-5f)
+            for (training in listOf(false, true)) {
+                val expected = block.forward(store, ai.djl.ndarray.NDList(short), training).singletonOrThrow().toFloatArray()
+                val actual = block.forward(store, ai.djl.ndarray.NDList(long), training).singletonOrThrow().toFloatArray()
+                org.junit.jupiter.api.Assertions.assertArrayEquals(expected, actual, 1e-5f)
+            }
         }
     }
 }

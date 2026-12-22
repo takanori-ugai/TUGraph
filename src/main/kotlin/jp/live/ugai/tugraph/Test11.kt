@@ -12,7 +12,10 @@ import ai.djl.ndarray.types.DataType
 import ai.djl.training.ParameterStore
 import ai.djl.util.PairList
 import ai.djl.nn.core.Linear
-import ai.djl.nn.transformer.TransformerEncoderBlock
+import ai.djl.nn.transformer.ScaledDotProductAttentionBlock
+import ai.djl.nn.transformer.PointwiseFeedForwardBlock
+import ai.djl.nn.norm.LayerNorm
+import ai.djl.nn.norm.Dropout
 import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.EasyTrain
 import ai.djl.training.dataset.ArrayDataset
@@ -91,13 +94,28 @@ internal class ToySentenceClassifier(
     dropout: Float = 0.1f,
 ) : AbstractBlock() {
     private val embedding = addChildBlock("embedding", TrainableWordEmbedding(vocab, EMBEDDING_SIZE))
-    private val encoder = addChildBlock("encoder", TransformerEncoderBlock(EMBEDDING_SIZE, 2, 128, dropout, Activation::relu))
+    private val attention = addChildBlock(
+        "attention",
+        ScaledDotProductAttentionBlock.builder()
+            .setEmbeddingSize(EMBEDDING_SIZE)
+            .setHeadCount(2)
+            .optAttentionProbsDropoutProb(dropout)
+            .build(),
+    )
+    private val attentionNorm = addChildBlock("attentionNorm", LayerNorm.builder().axis(2).build())
+    private val feedForward = addChildBlock("feedForward", PointwiseFeedForwardBlock(listOf(128), EMBEDDING_SIZE, Activation::relu))
+    private val outputNorm = addChildBlock("outputNorm", LayerNorm.builder().axis(2).build())
+    private val drop = addChildBlock("dropout", Dropout.builder().optRate(dropout).build())
     private val classifier = addChildBlock("classifier", Linear.builder().setUnits(2).build())
 
     override fun initializeChildBlocks(manager: NDManager, dataType: DataType, vararg inputShapes: Shape) {
         embedding.initialize(manager, dataType, *inputShapes)
         val embeddedShape = inputShapes[0].addAll(Shape(EMBEDDING_SIZE.toLong()))
-        encoder.initialize(manager, dataType, embeddedShape)
+        attention.initialize(manager, dataType, embeddedShape)
+        attentionNorm.initialize(manager, dataType, embeddedShape)
+        feedForward.initialize(manager, dataType, embeddedShape)
+        outputNorm.initialize(manager, dataType, embeddedShape)
+        drop.initialize(manager, dataType, embeddedShape)
         classifier.initialize(manager, dataType, Shape(inputShapes[0][0], EMBEDDING_SIZE.toLong()))
     }
 
@@ -114,7 +132,12 @@ internal class ToySentenceClassifier(
         val valid = ids.neq(padding)
         val embedded = embedding.forward(parameterStore, inputs, training).singletonOrThrow()
         val attentionMask = valid.expandDims(1).broadcast(Shape(ids.shape[0], ids.shape[1], ids.shape[1]))
-        val encoded = encoder.forward(parameterStore, NDList(embedded, attentionMask), training).singletonOrThrow()
+        val attended = attention.forward(parameterStore, NDList(embedded, attentionMask), training)
+        val attentionResidual = embedded.add(drop.forward(parameterStore, attended, training).singletonOrThrow())
+        val normalized = attentionNorm.forward(parameterStore, NDList(attentionResidual), training)
+        val fed = feedForward.forward(parameterStore, normalized, training)
+        val outputResidual = normalized.singletonOrThrow().add(drop.forward(parameterStore, fed, training).singletonOrThrow())
+        val encoded = outputNorm.forward(parameterStore, NDList(outputResidual), training).singletonOrThrow()
         val mask = valid.toType(encoded.dataType, false).expandDims(2)
         val pooled = encoded.mul(mask).sum(intArrayOf(1)).div(mask.sum(intArrayOf(1)).maximum(1))
         return classifier.forward(parameterStore, NDList(pooled), training)
