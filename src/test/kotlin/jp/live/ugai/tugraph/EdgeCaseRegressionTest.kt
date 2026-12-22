@@ -228,6 +228,7 @@ class EdgeCaseRegressionTest {
     fun testHalfPrecisionNormalizationPreservesZeroRows() {
         val transE = TransE(2, 1, 2)
         transE.initialize(manager, DataType.FLOAT16, Shape(1, 3))
+        assertTrue(transE.getEdges().toFloatArray().all { it.isFinite() })
         transE.getEntities().set(ai.djl.ndarray.index.NDIndex("0, :"), 0)
         transE.normalize()
         assertEquals(0f, transE.getEntities().get("0, 0").getFloat())
