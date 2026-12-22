@@ -762,7 +762,7 @@ class HyperComplEx(
         return params
     }
 
-    private fun gatherSharded(
+    internal fun gatherSharded(
         ids: NDArray,
         shards: List<Parameter>,
         offsets: LongArray,
