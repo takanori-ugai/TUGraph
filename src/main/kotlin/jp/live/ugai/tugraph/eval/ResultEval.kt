@@ -336,29 +336,21 @@ open class ResultEval(
                             manager
                                 .arange(chunkStart, chunkEnd, 1, DataType.INT64)
                                 .use { it.reshape((chunkEnd - chunkStart).toLong(), 1) }
-                        val chunkInput = buildChunkInput(batch.basePair, entityChunk)
-                        chunkInput.use {
-                            val prediction = predictor.predict(NDList(chunkInput.modelInput)).singletonOrThrow()
-                            val scores =
-                                prediction.reshape(
-                                    batch.batchSize.toLong(),
-                                    (chunkEnd - chunkStart).toLong(),
-                                )
-                            val countBetterNd =
-                                if (higherIsBetter) {
-                                    scores.gt(trueScores2d).use { it.sum(intArrayOf(1)) }
-                                } else {
-                                    scores.lt(trueScores2d).use { it.sum(intArrayOf(1)) }
+                        entityChunk.use {
+                            buildChunkInput(batch.basePair, entityChunk).use { chunkInput ->
+                                predictor.predict(NDList(chunkInput.modelInput)).singletonOrThrow().use { prediction ->
+                                    prediction.reshape(batch.batchSize.toLong(), (chunkEnd - chunkStart).toLong()).use { scores ->
+                                        val countBetterNd =
+                                            if (higherIsBetter) {
+                                                scores.gt(trueScores2d).use { it.sum(intArrayOf(1)) }
+                                            } else {
+                                                scores.lt(trueScores2d).use { it.sum(intArrayOf(1)) }
+                                            }
+                                        countBetterNd.use { countBetter.addi(it) }
+                                    }
                                 }
-                            try {
-                                countBetter.addi(countBetterNd)
-                            } finally {
-                                countBetterNd.close()
-                                scores.close()
-                                prediction.close()
                             }
                         }
-                        entityChunk.close()
                         chunkStart = chunkEnd
                     }
                     val ranksNd = countBetter.add(1)
