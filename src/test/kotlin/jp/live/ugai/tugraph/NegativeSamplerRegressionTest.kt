@@ -20,13 +20,34 @@ class NegativeSamplerRegressionTest {
                     TripleKey(1, 0, 1),
                     TripleKey(0, 1, 0),
                 )
-            val sampler = NegativeSampler(2, emptyMap(), known)
+            val sampler = NegativeSampler(2, emptyMap(), known, maxResample = 0)
             assertFalse(sampler.hasNegative(longArrayOf(0, 0, 0)))
             assertTrue(sampler.hasNegative(longArrayOf(0, 1, 0)))
             val input = manager.create(longArrayOf(0, 1, 0), Shape(1, 3))
             sampler.sample(manager, input, 100, false).use { negatives ->
                 for (row in negatives.toLongArray().asList().chunked(3)) {
                     assertFalse(TripleKey(row[0], row[1], row[2]) in known)
+                }
+            }
+        }
+    }
+    @Test
+    fun trainerSkipsSaturatedRows() {
+        NDManager.newBaseManager().use { manager ->
+            ai.djl.Model.newInstance("transe").use { model ->
+                model.block = TransE(2, 2, 2)
+                model.newTrainer(ai.djl.training.DefaultTrainingConfig(ai.djl.training.loss.Loss.l1Loss())).use { trainer ->
+                    trainer.initialize(Shape(1, 3))
+                    val saturated = longArrayOf(0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1)
+                    val mixed = manager.create(saturated + longArrayOf(0, 1, 0), Shape(5, 3))
+                    jp.live.ugai.tugraph.train.EmbeddingTrainer(manager.newSubManager(), mixed, 2, trainer, 1).use {
+                        it.training()
+                        assertTrue(it.lossList.single().isFinite())
+                    }
+                    val all = manager.create(saturated, Shape(4, 3))
+                    jp.live.ugai.tugraph.train.EmbeddingTrainer(manager.newSubManager(), all, 2, trainer, 1).use {
+                        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) { it.training() }
+                    }
                 }
             }
         }

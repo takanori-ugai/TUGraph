@@ -20,6 +20,7 @@ internal class NegativeSampler(
     private val numEntities: Long,
     private val bernoulliProb: Map<Long, Float>,
     private val inputSet: Set<TripleKey>,
+    private val maxResample: Int = NEGATIVE_RESAMPLE_CAP,
 ) {
     // Count distinct known corruptions for each fixed pair.
     private val knownHeads = inputSet.groupingBy { it.rel to it.tail }.eachCount()
@@ -34,11 +35,14 @@ internal class NegativeSampler(
         rel: Long,
         tail: Long,
     ): TripleKey? {
-        for (id in 0L until numEntities) {
+        val start = ThreadLocalRandom.current().nextLong(numEntities)
+        for (offset in 0L until numEntities) {
+            val id = (start + offset) % numEntities
             val candidate = TripleKey(id, rel, tail)
             if (id != head && candidate !in inputSet) return candidate
         }
-        for (id in 0L until numEntities) {
+        for (offset in 0L until numEntities) {
+            val id = (start + offset) % numEntities
             val candidate = TripleKey(head, rel, id)
             if (id != tail && candidate !in inputSet) return candidate
         }
@@ -72,7 +76,6 @@ internal class NegativeSampler(
             "Negative sample array exceeds Int capacity ($totalElements elements)."
         }
         val negatives = LongArray(totalElements.toInt())
-        val maxResample = NEGATIVE_RESAMPLE_CAP
         val flat = input.toLongArray()
         for (i in 0 until batchCount) {
             val base = i * TRIPLE.toInt()
