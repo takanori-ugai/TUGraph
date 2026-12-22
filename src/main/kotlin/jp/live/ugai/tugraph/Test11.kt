@@ -6,8 +6,11 @@ import ai.djl.modality.nlp.embedding.TrainableWordEmbedding
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
 import ai.djl.nn.Activation
-import ai.djl.nn.LambdaBlock
-import ai.djl.nn.SequentialBlock
+import ai.djl.nn.AbstractBlock
+import ai.djl.ndarray.NDList
+import ai.djl.ndarray.types.DataType
+import ai.djl.training.ParameterStore
+import ai.djl.util.PairList
 import ai.djl.nn.core.Linear
 import ai.djl.nn.transformer.TransformerEncoderBlock
 import ai.djl.training.DefaultTrainingConfig
@@ -66,12 +69,7 @@ internal fun trainToyTransformer(epochs: Int) {
                 .setSampling(3, true)
                 .build()
         Model.newInstance("transformer").use { model ->
-            model.block =
-                SequentialBlock()
-                    .add(TrainableWordEmbedding(vocab, EMBEDDING_SIZE))
-                    .add(TransformerEncoderBlock(EMBEDDING_SIZE, 2, 128, 0.1f, Activation::relu))
-                    .add(LambdaBlock.singleton { it.mean(intArrayOf(1)) })
-                    .add(Linear.builder().setUnits(2).build())
+            model.block = ToySentenceClassifier(vocab, padding)
             val config =
                 DefaultTrainingConfig(Loss.softmaxCrossEntropyLoss())
                     .addEvaluator(Accuracy())
@@ -79,8 +77,46 @@ internal fun trainToyTransformer(epochs: Int) {
                     .addTrainingListeners(*TrainingListener.Defaults.logging())
             model.newTrainer(config).use { trainer ->
                 trainer.initialize(Shape(3, seqLen.toLong()))
+                println("Toy demonstration: validation metrics use the training samples.")
                 EasyTrain.fit(trainer, epochs, dataset, dataset)
             }
         }
+    }
+}
+
+
+internal class ToySentenceClassifier(
+    vocab: DefaultVocabulary,
+    private val padding: Int,
+    dropout: Float = 0.1f,
+) : AbstractBlock() {
+    private val embedding = addChildBlock("embedding", TrainableWordEmbedding(vocab, EMBEDDING_SIZE))
+    private val encoder = addChildBlock("encoder", TransformerEncoderBlock(EMBEDDING_SIZE, 2, 128, dropout, Activation::relu))
+    private val classifier = addChildBlock("classifier", Linear.builder().setUnits(2).build())
+
+    override fun initializeChildBlocks(manager: NDManager, dataType: DataType, vararg inputShapes: Shape) {
+        embedding.initialize(manager, dataType, *inputShapes)
+        val embeddedShape = inputShapes[0].addAll(Shape(EMBEDDING_SIZE.toLong()))
+        encoder.initialize(manager, dataType, embeddedShape)
+        classifier.initialize(manager, dataType, Shape(inputShapes[0][0], EMBEDDING_SIZE.toLong()))
+    }
+
+    override fun getOutputShapes(inputShapes: Array<out Shape>): Array<Shape> =
+        arrayOf(Shape(inputShapes[0][0], 2))
+
+    override fun forwardInternal(
+        parameterStore: ParameterStore,
+        inputs: NDList,
+        training: Boolean,
+        params: PairList<String, Any>?,
+    ): NDList {
+        val ids = inputs.singletonOrThrow()
+        val valid = ids.neq(padding)
+        val embedded = embedding.forward(parameterStore, inputs, training).singletonOrThrow()
+        val attentionMask = valid.expandDims(1).broadcast(Shape(ids.shape[0], ids.shape[1], ids.shape[1]))
+        val encoded = encoder.forward(parameterStore, NDList(embedded, attentionMask), training).singletonOrThrow()
+        val mask = valid.toType(encoded.dataType, false).expandDims(2)
+        val pooled = encoded.mul(mask).sum(intArrayOf(1)).div(mask.sum(intArrayOf(1)).maximum(1))
+        return classifier.forward(parameterStore, NDList(pooled), training)
     }
 }
