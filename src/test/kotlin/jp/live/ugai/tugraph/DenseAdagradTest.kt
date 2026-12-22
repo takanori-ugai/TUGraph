@@ -388,15 +388,38 @@ class DenseAdagradTest {
     }
 
     @Test
-    fun testHalfPrecisionZeroAndSmallGradients() {
-        val optimizer = DenseAdagrad.builder().optLearningRateTracker(Tracker.fixed(0.1f)).build()
-        val weight = manager.ones(Shape(2), DataType.FLOAT16)
-        val grad = manager.zeros(Shape(2), DataType.FLOAT16)
-        optimizer.update("half", weight, grad)
-        assertTrue(weight.toFloatArray().all { it == 1f })
-        grad.addi(1e-4f)
-        optimizer.update("half", weight, grad)
-        assertTrue(weight.toFloatArray().all { it.isFinite() && it in 0.89f..0.91f })
+    fun testHalfPrecisionZeroAndSmallGradients() = checkLowPrecisionUpdates(DataType.FLOAT16)
+
+    @Test
+    fun testBfloat16RepeatedUpdates() {
+        try {
+            manager.ones(Shape(1), DataType.BFLOAT16).close()
+        } catch (e: ai.djl.engine.EngineException) {
+            if (e.message?.contains("Unsupported DJL dtype ordinal") != true) throw e
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "The loaded JNI runtime cannot create BFLOAT16 tensors.")
+        }
+        checkLowPrecisionUpdates(DataType.BFLOAT16)
+    }
+
+    private fun checkLowPrecisionUpdates(dtype: DataType) {
+        run {
+            val optimizer = DenseAdagrad.builder().optLearningRateTracker(Tracker.fixed(0.1f)).build()
+            val weight = manager.ones(Shape(2), dtype)
+            val grad = manager.zeros(Shape(2), dtype)
+            optimizer.update("half", weight, grad)
+            assertTrue(weight.toFloatArray().all { it == 1f })
+            var history = 0f
+            var expected = 1f
+            for (value in listOf(1e-4f, 2e-4f, 1e-4f, -3e-4f)) {
+                grad.set(ai.djl.ndarray.index.NDIndex(":"), value)
+                val rounded = grad.toFloatArray()[0]
+                history += rounded * rounded
+                expected -= 0.1f * rounded / (kotlin.math.sqrt(history) + 1e-8f)
+                optimizer.update("half", weight, grad)
+                assertTrue(weight.toFloatArray().all { it.isFinite() })
+                assertEquals(expected, weight.toFloatArray()[0], 0.015f)
+            }
+        }
     }
 
     @Test
