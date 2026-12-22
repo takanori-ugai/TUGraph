@@ -151,6 +151,7 @@ class ResultEvalComplEx(
         numEntitiesInt: Int,
         batchManager: NDManager,
     ) {
+        requireFiniteScores(trueScore)
         var chunkStart = 0
         while (chunkStart < numEntitiesInt) {
             val chunkEnd = minOf(chunkStart + chunkSize, numEntitiesInt)
@@ -164,7 +165,6 @@ class ResultEvalComplEx(
                 val sc = a.matMul(erT).also { it.attach(chunkManager) }
                 val sc2 = b.matMul(eiT).also { it.attach(chunkManager) }
                 sc.addi(sc2)
-                requireFiniteScores(trueScore)
                 requireFiniteScores(sc)
                 val cmp =
                     if (higherIsBetter) {
