@@ -22,10 +22,13 @@ class LongEntityIdRegressionTest {
                 model.block = block
                 model.newPredictor(NoopTranslator()).use { predictor ->
                     for (bad in listOf(-1L, 4294967296L)) {
-                        val triples = listOf(longArrayOf(bad, 0, 1))
-                        ResultEval(triples, manager.newSubManager(), predictor, 3).use {
-                            assertThrows<IllegalArgumentException> { it.getTailResult() }
-                            assertThrows<IllegalArgumentException> { it.getHeadResult() }
+                        for (triple in listOf(longArrayOf(bad, 0, 1), longArrayOf(0, 0, bad))) {
+                            for (filtered in listOf(false, true)) {
+                                ResultEval(listOf(triple), manager.newSubManager(), predictor, 3, filtered = filtered).use {
+                                    assertThrows<IllegalArgumentException> { it.getTailResult() }
+                                    assertThrows<IllegalArgumentException> { it.getHeadResult() }
+                                }
+                            }
                         }
                     }
                 }
