@@ -29,4 +29,19 @@ class TripleIdRegressionTest {
             }
         }
     }
+    @Test
+    fun rejectsTrainerEntityCountExceedingCapacity() {
+        NDManager.newBaseManager().use { manager ->
+            ai.djl.Model.newInstance("transe").use { model ->
+                model.block = TransE(2, 1, 1)
+                model.newTrainer(ai.djl.training.DefaultTrainingConfig(ai.djl.training.loss.Loss.l1Loss())).use { trainer ->
+                    trainer.initialize(Shape(1, 3))
+                    val triples = manager.create(longArrayOf(0, 0, 1), Shape(1, 3))
+                    assertThrows<IllegalArgumentException> {
+                        jp.live.ugai.tugraph.train.EmbeddingTrainer(manager, triples, 3, trainer, 1)
+                    }
+                }
+            }
+        }
+    }
 }

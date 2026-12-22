@@ -13,10 +13,13 @@ internal fun validateTripleIds(
     require(input.dataType == DataType.INT64 || input.dataType == DataType.INT32) { "Triple IDs must be integers." }
     if (input.size() == 0L) return
     input.reshape(input.size() / TRIPLE, TRIPLE).use { triples ->
-        val min = triples.min(intArrayOf(0)).use { it.toType(DataType.INT64, true).use { values -> values.toLongArray() } }
-        val max = triples.max(intArrayOf(0)).use { it.toType(DataType.INT64, true).use { values -> values.toLongArray() } }
-        require(min.all { it >= 0 }) { "Triple IDs must be non-negative." }
-        require(max[0] < numEntities && max[2] < numEntities) { "Entity ID out of range." }
-        require(max[1] < numRelations) { "Relation ID out of range." }
+        val invalid = triples.lt(0).use { negative ->
+            triples.manager.create(longArrayOf(numEntities, numRelations, numEntities)).use { limits ->
+                triples.gte(limits).use { tooLarge ->
+                    negative.logicalOr(tooLarge).use { it.any().use { flag -> flag.getBoolean() } }
+                }
+            }
+        }
+        require(!invalid) { "Triple ID out of range." }
     }
 }

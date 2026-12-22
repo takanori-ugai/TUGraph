@@ -59,6 +59,18 @@ class EmbeddingTrainer(
     private val losses = EmbeddingLosses(trainer)
 
     init {
+        val modelCapacity =
+            when (val block = trainer.model.block) {
+                is TransE -> block.numEnt
+                is TransR -> block.numEnt
+                is ComplEx -> block.numEnt
+                is DistMult -> block.numEnt
+                is RotatE -> block.numEnt
+                is QuatE -> block.numEnt
+                is HyperComplEx -> block.numEnt
+                else -> Long.MAX_VALUE
+            }
+        require(numOfEntities <= modelCapacity) { "Entity count exceeds model capacity." }
         val numRelations =
             when (val block = trainer.model.block) {
                 is TransE -> block.numEdge
