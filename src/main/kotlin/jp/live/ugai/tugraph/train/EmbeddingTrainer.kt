@@ -3,7 +3,8 @@ package jp.live.ugai.tugraph.train
 import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
-import ai.djl.ndarray.index.NDIndex
+import ai.djl.ndarray.types.DataType
+import ai.djl.ndarray.types.Shape
 import ai.djl.training.Trainer
 import jp.live.ugai.tugraph.BATCH_SIZE
 import jp.live.ugai.tugraph.COMPLEX_L2
@@ -19,7 +20,10 @@ import jp.live.ugai.tugraph.SELF_ADVERSARIAL_TEMP
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransE
 import jp.live.ugai.tugraph.TransR
-import jp.live.ugai.tugraph.validateTripleIds
+import jp.live.ugai.tugraph.TripleIdBounds
+import jp.live.ugai.tugraph.readLongIds
+import jp.live.ugai.tugraph.tripleIdCapacity
+import jp.live.ugai.tugraph.withValidatedTripleIds
 import kotlin.math.min
 
 /**
@@ -40,7 +44,8 @@ class EmbeddingTrainer(
     private val epoch: Int,
     private val enableMatryoshka: Boolean = false,
 ) : java.io.Closeable {
-    private val triples: NDArray
+    private val triples: LongArray
+    private val validatedBounds: TripleIdBounds
 
     private val logger = org.slf4j.LoggerFactory.getLogger(EmbeddingTrainer::class.java)
 
@@ -59,46 +64,19 @@ class EmbeddingTrainer(
     private val losses = EmbeddingLosses(trainer)
 
     init {
-        val modelCapacity =
-            when (val block = trainer.model.block) {
-                is TransE -> block.numEnt
-                is TransR -> block.numEnt
-                is ComplEx -> block.numEnt
-                is DistMult -> block.numEnt
-                is RotatE -> block.numEnt
-                is QuatE -> block.numEnt
-                is HyperComplEx -> block.numEnt
-                else -> Long.MAX_VALUE
-            }
-        require(numOfEntities <= modelCapacity) { "Entity count exceeds model capacity." }
-        val numRelations =
-            when (val block = trainer.model.block) {
-                is TransE -> block.numEdge
-                is TransR -> block.numEdge
-                is ComplEx -> block.numEdge
-                is DistMult -> block.numEdge
-                is RotatE -> block.numEdge
-                is QuatE -> block.numEdge
-                is HyperComplEx -> block.numEdge
-                else -> Long.MAX_VALUE
-            }
-        validateTripleIds(rawTriples, numOfEntities, numRelations)
-        val tripleCount = rawTriples.size() / TRIPLE
-        require(tripleCount * TRIPLE == rawTriples.size()) {
-            "Triples NDArray size must be a multiple of TRIPLE; size=${rawTriples.size()}."
+        val capacity = tripleIdCapacity(trainer.model.block)
+        require(capacity == null || numOfEntities <= capacity.entities) { "Entity count exceeds model capacity." }
+        val numRelations = capacity?.relations ?: Long.MAX_VALUE
+        require(rawTriples.size() % TRIPLE == 0L) { "Input must contain complete triples." }
+        require(rawTriples.dataType == DataType.INT64 || rawTriples.dataType == DataType.INT32) { "Triple IDs must be integers." }
+        numOfTriples = rawTriples.size() / TRIPLE
+        require(rawTriples.size() <= Int.MAX_VALUE.toLong()) {
+            "Dataset exceeds host array indexing capacity (numOfTriples=$numOfTriples)."
         }
-        numOfTriples = tripleCount
-        triples =
-            if (rawTriples.shape.dimension() == 1 || rawTriples.shape[1] != TRIPLE) {
-                rawTriples.reshape(tripleCount, TRIPLE).also { it.attach(manager) }
-            } else {
-                rawTriples
-            }
-        require(numOfTriples <= Int.MAX_VALUE.toLong()) {
-            "Dataset exceeds Int.MAX_VALUE triples; Long indexing required (numOfTriples=$numOfTriples)."
-        }
+        // Own a host snapshot: the negative sampler needs these IDs anyway, and callers may mutate rawTriples.
+        triples = rawTriples.readLongIds()
         val totalTriples = numOfTriples.toInt()
-        val flat = triples.toLongArray()
+        var maxRelation = -1L
         val relCounts = mutableMapOf<Long, Int>()
         val headSets = mutableMapOf<Long, MutableSet<Long>>()
         val tailSets = mutableMapOf<Long, MutableSet<Long>>()
@@ -106,10 +84,13 @@ class EmbeddingTrainer(
 
         var idx = 0
         repeat(totalTriples) {
-            val head = flat[idx]
-            val rel = flat[idx + 1]
-            val tail = flat[idx + 2]
+            val head = triples[idx]
+            val rel = triples[idx + 1]
+            val tail = triples[idx + 2]
             idx += 3
+            require(head in 0 until numOfEntities && tail in 0 until numOfEntities) { "Entity ID out of range." }
+            require(rel in 0 until numRelations) { "Relation ID out of range." }
+            maxRelation = maxOf(maxRelation, rel)
             val triple = longArrayOf(head, rel, tail)
             _inputList.add(triple)
             inputSetMutable.add(TripleKey(head, rel, tail))
@@ -117,6 +98,7 @@ class EmbeddingTrainer(
             headSets.getOrPut(rel) { mutableSetOf() }.add(head)
             tailSets.getOrPut(rel) { mutableSetOf() }.add(tail)
         }
+        validatedBounds = TripleIdBounds(numOfEntities, maxRelation + 1)
         inputSet = inputSetMutable
         bernoulliProb =
             relCounts.mapValues { (rel, count) ->
@@ -145,7 +127,7 @@ class EmbeddingTrainer(
             val trainAvg = epochLoss / numOfTriples
             if (epochIndex % plan.evalEvery == 0 || epochIndex == epoch) {
                 state.lastValidate =
-                    evaluateEpochLoss(triples, plan)
+                    evaluateEpochLoss(plan)
             }
             maybeLogEpoch(epochIndex, trainAvg, logEvery)
             _lossList.add(epochLoss)
@@ -237,6 +219,9 @@ class EmbeddingTrainer(
         return epochLoss
     }
 
+    private fun <T> withValidatedBatch(sample: NDArray, negatives: NDArray, action: () -> T): T =
+        withValidatedTripleIds(trainer.model.block, validatedBounds, sample, negatives, action = action)
+
     private fun trainBatch(
         plan: TrainingPlan,
         state: TrainingState,
@@ -245,14 +230,12 @@ class EmbeddingTrainer(
     ): Float {
         var batchLossSum = 0f
         manager.newSubManager().use { batchManager ->
-            val sample =
-                triples.get(NDIndex("$start:$end")).also {
-                    it.attach(batchManager)
-                }
+            val ids = triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
+            val sample = batchManager.create(ids, Shape((end - start).toLong(), TRIPLE))
             val negativeSample =
                 sampler.sample(
                     batchManager,
-                    sample,
+                    ids,
                     plan.numNegatives,
                     plan.useBernoulli,
                 )
@@ -260,13 +243,15 @@ class EmbeddingTrainer(
                 if (plan.adapter is HyperComplExAdapter) {
                     val hyperBlock = plan.adapter.block
                     val lossResult =
-                        losses.computeHyperComplExLossWithScores(
-                            hyperBlock,
-                            sample,
-                            negativeSample,
-                            plan.numNegatives,
-                            training = true,
-                        )
+                        withValidatedBatch(sample, negativeSample) {
+                            losses.computeHyperComplExLossWithScores(
+                                hyperBlock,
+                                sample,
+                                negativeSample,
+                                plan.numNegatives,
+                                training = true,
+                            )
+                        }
                     try {
                         lossResult.loss.use { lossValue ->
                             if (!state.firstNanReported && logger.isWarnEnabled) {
@@ -323,7 +308,7 @@ class EmbeddingTrainer(
                         lossResult.negScores.close()
                     }
                 } else {
-                    trainer.forward(NDList(sample, negativeSample)).use { f0 ->
+                    withValidatedBatch(sample, negativeSample) { trainer.forward(NDList(sample, negativeSample)) }.use { f0 ->
                         f0.forEach { it.attach(batchManager) }
                         val pos = f0[0]
                         val neg =
@@ -332,15 +317,17 @@ class EmbeddingTrainer(
                             }
                         var lossValue =
                             if (plan.useMatryoshka) {
-                                losses.computeMatryoshkaLoss(
-                                    plan.adapter.block,
-                                    sample,
-                                    negativeSample,
-                                    plan.numNegatives,
-                                    plan.useSimilarityLoss,
-                                    plan.useSelfAdversarial,
-                                    plan.higherIsBetter,
-                                )
+                                withValidatedBatch(sample, negativeSample) {
+                                    losses.computeMatryoshkaLoss(
+                                        plan.adapter.block,
+                                        sample,
+                                        negativeSample,
+                                        plan.numNegatives,
+                                        plan.useSimilarityLoss,
+                                        plan.useSelfAdversarial,
+                                        plan.higherIsBetter,
+                                    )
+                                }
                             } else {
                                 losses.computeLossFromScores(
                                     pos,
@@ -465,46 +452,42 @@ class EmbeddingTrainer(
      *
      * Uses the same negative sampling and loss configuration as training, without gradient updates.
      *
-     * @param data NDArray of triples to evaluate (shape: [totalTriples, 3]).
      * @param plan Training settings used to evaluate the loss.
-     * @return The average loss per triple across `data`.
+     * @return The average loss per triple.
      */
-    private fun evaluateEpochLoss(
-        data: NDArray,
-        plan: TrainingPlan,
-    ): Float {
+    private fun evaluateEpochLoss(plan: TrainingPlan): Float {
         var lossSum = 0f
         var start = 0
         while (start < plan.numTriplesInt) {
             val end = min(start + plan.batchSize, plan.numTriplesInt)
             manager.newSubManager().use { batchManager ->
-                val sample =
-                    data.get(NDIndex("$start:$end")).also {
-                        it.attach(batchManager)
-                    }
+                val ids = triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
+                val sample = batchManager.create(ids, Shape((end - start).toLong(), TRIPLE))
                 val negativeSample =
                     sampler.sample(
                         batchManager,
-                        sample,
+                        ids,
                         plan.numNegatives,
                         plan.useBernoulli,
                     )
                 if (plan.adapter is HyperComplExAdapter) {
                     val lossValue =
-                        losses.computeHyperComplExLoss(
-                            plan.adapter.block,
-                            sample,
-                            negativeSample,
-                            plan.numNegatives,
-                            training = false,
-                        )
+                        withValidatedBatch(sample, negativeSample) {
+                            losses.computeHyperComplExLoss(
+                                plan.adapter.block,
+                                sample,
+                                negativeSample,
+                                plan.numNegatives,
+                                training = false,
+                            )
+                        }
                     lossValue.use { lv ->
                         lv.sum().use { lossSumNd ->
                             lossSum += lossSumNd.getFloat()
                         }
                     }
                 } else {
-                    trainer.evaluate(NDList(sample, negativeSample)).use { f0 ->
+                    withValidatedBatch(sample, negativeSample) { trainer.evaluate(NDList(sample, negativeSample)) }.use { f0 ->
                         f0.forEach { it.attach(batchManager) }
                         val pos = f0[0]
                         val neg =
@@ -513,15 +496,17 @@ class EmbeddingTrainer(
                             }
                         var lossValue =
                             if (plan.useMatryoshka) {
-                                losses.computeMatryoshkaLoss(
-                                    plan.adapter.block,
-                                    sample,
-                                    negativeSample,
-                                    plan.numNegatives,
-                                    plan.useSimilarityLoss,
-                                    plan.useSelfAdversarial,
-                                    plan.higherIsBetter,
-                                )
+                                withValidatedBatch(sample, negativeSample) {
+                                    losses.computeMatryoshkaLoss(
+                                        plan.adapter.block,
+                                        sample,
+                                        negativeSample,
+                                        plan.numNegatives,
+                                        plan.useSimilarityLoss,
+                                        plan.useSelfAdversarial,
+                                        plan.higherIsBetter,
+                                    )
+                                }
                             } else {
                                 losses.computeLossFromScores(
                                     pos,
