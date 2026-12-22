@@ -43,6 +43,9 @@ class TsvToNdarray(
                         }
                         val parts = trimmed.split(Regex("\\s+"))
                         if (isFirst && skipCountHeader && parts.size == 1) {
+                            require(parts.single().toLongOrNull()?.let { it >= 0 } == true) {
+                                "TSV line ${lineIndex + 1} must contain a non-negative count."
+                            }
                             isFirst = false
                             return@forEachIndexed
                         }
