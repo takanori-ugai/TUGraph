@@ -25,7 +25,7 @@ version = "1.0-SNAPSHOT"
 val v = "0.41.0"
 val pytorchVersion = "2.5.1"
 val visibleDevices = providers.environmentVariable("CUDA_VISIBLE_DEVICES").orNull
-val cudaAvailable =
+val cudaAvailable by lazy {
     visibleDevices !in listOf("", "-1", "NoDevFiles") &&
         runCatching {
             providers.exec {
@@ -33,6 +33,7 @@ val cudaAvailable =
                 isIgnoreExitValue = true
             }.standardOutput.asText.get().contains("GPU ")
         }.getOrDefault(false)
+}
 val pytorchFlavor = providers.gradleProperty("pytorchFlavor").orNull ?: if (cudaAvailable) "cu124" else "cpu"
 require(pytorchFlavor in setOf("cpu", "cu124")) { "pytorchFlavor must be cpu or cu124." }
 
