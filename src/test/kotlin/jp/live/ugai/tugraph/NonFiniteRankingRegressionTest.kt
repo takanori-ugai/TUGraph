@@ -45,6 +45,7 @@ class NonFiniteRankingRegressionTest {
             }
         }
     }
+
     @Test
     fun filteredRescoreRejectsNonFinitePrediction() {
         NDManager.newBaseManager().use { manager ->
@@ -55,12 +56,16 @@ class NonFiniteRankingRegressionTest {
             Model.newInstance("transe").use { model ->
                 model.block = block
                 var predictions = 0
-                val translator = object : NoopTranslator() {
-                    override fun processOutput(ctx: ai.djl.translate.TranslatorContext, list: ai.djl.ndarray.NDList): ai.djl.ndarray.NDList {
-                        predictions++
-                        return if (predictions % 2 == 0) ai.djl.ndarray.NDList(list.singletonOrThrow().mul(Float.NaN)) else list
+                val translator =
+                    object : NoopTranslator() {
+                        override fun processOutput(
+                            ctx: ai.djl.translate.TranslatorContext,
+                            list: ai.djl.ndarray.NDList,
+                        ): ai.djl.ndarray.NDList {
+                            predictions++
+                            return if (predictions % 2 == 0) ai.djl.ndarray.NDList(list.singletonOrThrow().mul(Float.NaN)) else list
+                        }
                     }
-                }
                 model.newPredictor(translator).use { predictor ->
                     val triples = listOf(longArrayOf(0, 0, 1), longArrayOf(0, 0, 2))
                     ResultEvalTransE(triples, manager.newSubManager(), predictor, 3, block, filtered = true).use {
@@ -74,6 +79,7 @@ class NonFiniteRankingRegressionTest {
             }
         }
     }
+
     @Test
     fun specializedDistMultRejectsInvalidCandidateWithFiniteTarget() {
         NDManager.newBaseManager().use { manager ->
@@ -85,42 +91,74 @@ class NonFiniteRankingRegressionTest {
                 for (bad in listOf(Float.NaN, Float.NEGATIVE_INFINITY)) {
                     manager.create(floatArrayOf(1f, 2f, bad), Shape(3, 1)).use { it.copyTo(block.getEntities()) }
                     model.newPredictor(NoopTranslator()).use { predictor ->
-                        jp.live.ugai.tugraph.eval.ResultEvalDistMult(listOf(longArrayOf(0, 0, 1)),
-                            manager.newSubManager(), predictor, 3, block).use {
-                            assertThrows<IllegalArgumentException> { it.getTailResult() }
-                            assertThrows<IllegalArgumentException> { it.getHeadResult() }
-                        }
+                        jp.live.ugai.tugraph.eval
+                            .ResultEvalDistMult(
+                                listOf(longArrayOf(0, 0, 1)),
+                                manager.newSubManager(),
+                                predictor,
+                                3,
+                                block,
+                            ).use {
+                                assertThrows<IllegalArgumentException> { it.getTailResult() }
+                                assertThrows<IllegalArgumentException> { it.getHeadResult() }
+                            }
                     }
                 }
             }
         }
     }
+
     @Test
     fun otherSpecializedEvaluatorsRejectNonFiniteCandidates() {
         NDManager.newBaseManager().use { manager ->
-            val blocks = listOf(ComplEx(3, 1, 1), RotatE(3, 1, 1), TransR(3, 1, 1),
-                HyperComplEx(3, 1, 1, 1, 1, entityShards = 1, relationShards = 1, mixedPrecision = false))
+            val blocks =
+                listOf(
+                    ComplEx(3, 1, 1),
+                    RotatE(3, 1, 1),
+                    TransR(3, 1, 1),
+                    HyperComplEx(3, 1, 1, 1, 1, entityShards = 1, relationShards = 1, mixedPrecision = false),
+                )
             for (block in blocks) {
                 block.initialize(manager, DataType.FLOAT32, Shape(1, 3))
-                val entities = when (block) {
-                    is ComplEx -> block.getEntities()
-                    is RotatE -> block.getEntities()
-                    is TransR -> block.getEntities()
-                    is HyperComplEx -> block.getEntitiesE()
-                    else -> error("Unsupported model")
-                }
+                val entities =
+                    when (block) {
+                        is ComplEx -> block.getEntities()
+                        is RotatE -> block.getEntities()
+                        is TransR -> block.getEntities()
+                        is HyperComplEx -> block.getEntitiesE()
+                        else -> error("Unsupported model")
+                    }
                 entities.set(NDIndex("2, :"), Float.NaN)
                 Model.newInstance("ranking").use { model ->
                     model.block = block
                     model.newPredictor(NoopTranslator()).use { predictor ->
                         val triples = listOf(longArrayOf(0, 0, 1))
-                        val eval = when (block) {
-                            is ComplEx -> jp.live.ugai.tugraph.eval.ResultEvalComplEx(triples, manager.newSubManager(), predictor, 3, block)
-                            is RotatE -> jp.live.ugai.tugraph.eval.ResultEvalRotatE(triples, manager.newSubManager(), predictor, 3, block)
-                            is TransR -> jp.live.ugai.tugraph.eval.ResultEvalTransR(triples, manager.newSubManager(), predictor, 3, block)
-                            is HyperComplEx -> jp.live.ugai.tugraph.eval.ResultEvalHyperComplEx(triples, manager.newSubManager(), predictor, 3, block)
-                            else -> error("Unsupported model")
-                        }
+                        val eval =
+                            when (block) {
+                                is ComplEx -> {
+                                    jp.live.ugai.tugraph.eval
+                                        .ResultEvalComplEx(triples, manager.newSubManager(), predictor, 3, block)
+                                }
+
+                                is RotatE -> {
+                                    jp.live.ugai.tugraph.eval
+                                        .ResultEvalRotatE(triples, manager.newSubManager(), predictor, 3, block)
+                                }
+
+                                is TransR -> {
+                                    jp.live.ugai.tugraph.eval
+                                        .ResultEvalTransR(triples, manager.newSubManager(), predictor, 3, block)
+                                }
+
+                                is HyperComplEx -> {
+                                    jp.live.ugai.tugraph.eval
+                                        .ResultEvalHyperComplEx(triples, manager.newSubManager(), predictor, 3, block)
+                                }
+
+                                else -> {
+                                    error("Unsupported model")
+                                }
+                            }
                         eval.use {
                             assertThrows<IllegalArgumentException> { it.getTailResult() }
                         }
