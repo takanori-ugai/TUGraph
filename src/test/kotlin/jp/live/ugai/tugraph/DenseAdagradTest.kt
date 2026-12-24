@@ -396,7 +396,8 @@ class DenseAdagradTest {
             manager.ones(Shape(1), DataType.BFLOAT16).close()
         } catch (e: ai.djl.engine.EngineException) {
             if (e.message?.contains("Unsupported DJL dtype ordinal") != true) throw e
-            org.junit.jupiter.api.Assumptions.assumeTrue(false, "The loaded JNI runtime cannot create BFLOAT16 tensors.")
+            org.junit.jupiter.api.Assumptions
+                .assumeTrue(false, "The loaded JNI runtime cannot create BFLOAT16 tensors.")
         }
         checkLowPrecisionUpdates(DataType.BFLOAT16)
     }
@@ -411,7 +412,11 @@ class DenseAdagradTest {
             var history = 0f
             var expected = 1f
             for (value in listOf(1e-4f, 2e-4f, 1e-4f, -3e-4f)) {
-                grad.set(ai.djl.ndarray.index.NDIndex(":"), value)
+                grad.set(
+                    ai.djl.ndarray.index
+                        .NDIndex(":"),
+                    value,
+                )
                 val rounded = grad.toFloatArray()[0]
                 history += rounded * rounded
                 expected -= 0.1f * rounded / (kotlin.math.sqrt(history) + 1e-8f)
