@@ -27,6 +27,7 @@ class HyperComplExScatterRegressionTest {
             }
         }
     }
+
     @Test
     fun gathersAllColumnsAndAccumulatesRepeatedGradients() {
         NDManager.newBaseManager().use { manager ->
@@ -35,19 +36,37 @@ class HyperComplExScatterRegressionTest {
             val second = manager.create(floatArrayOf(7f, 8f, 9f), Shape(1, 3))
             first.setRequiresGradient(true)
             second.setRequiresGradient(true)
-            val shards = listOf(first, second).mapIndexed { i, array ->
-                ai.djl.nn.Parameter.builder().setName("shard$i").setType(ai.djl.nn.Parameter.Type.WEIGHT).optShape(array.shape).optArray(array).build()
-            }
+            val shards =
+                listOf(first, second).mapIndexed { i, array ->
+                    ai.djl.nn.Parameter
+                        .builder()
+                        .setName("shard$i")
+                        .setType(ai.djl.nn.Parameter.Type.WEIGHT)
+                        .optShape(array.shape)
+                        .optArray(array)
+                        .build()
+                }
             val ids = manager.create(longArrayOf(2, 0, 2, 1))
             manager.engine.newGradientCollector().use { collector ->
-                block.gatherSharded(ids, shards, longArrayOf(0, 2), longArrayOf(2, 1),
-                    ai.djl.training.ParameterStore(manager, false), manager.device, true).use { gathered ->
-                    org.junit.jupiter.api.Assertions.assertArrayEquals(floatArrayOf(7f, 8f, 9f, 1f, 2f, 3f, 7f, 8f, 9f, 4f, 5f, 6f), gathered.toFloatArray())
-                    gathered.sum().use { collector.backward(it) }
-                }
+                block
+                    .gatherSharded(
+                        ids,
+                        shards,
+                        longArrayOf(0, 2),
+                        longArrayOf(2, 1),
+                        ai.djl.training.ParameterStore(manager, false),
+                        manager.device,
+                        true,
+                    ).use { gathered ->
+                        org.junit.jupiter.api.Assertions
+                            .assertArrayEquals(floatArrayOf(7f, 8f, 9f, 1f, 2f, 3f, 7f, 8f, 9f, 4f, 5f, 6f), gathered.toFloatArray())
+                        gathered.sum().use { collector.backward(it) }
+                    }
             }
-            org.junit.jupiter.api.Assertions.assertArrayEquals(FloatArray(6) { 1f }, first.gradient.toFloatArray())
-            org.junit.jupiter.api.Assertions.assertArrayEquals(FloatArray(3) { 2f }, second.gradient.toFloatArray())
+            org.junit.jupiter.api.Assertions
+                .assertArrayEquals(FloatArray(6) { 1f }, first.gradient.toFloatArray())
+            org.junit.jupiter.api.Assertions
+                .assertArrayEquals(FloatArray(3) { 2f }, second.gradient.toFloatArray())
         }
     }
 }
