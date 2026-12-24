@@ -19,6 +19,7 @@ import jp.live.ugai.tugraph.SELF_ADVERSARIAL_TEMP
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransE
 import jp.live.ugai.tugraph.TransR
+import jp.live.ugai.tugraph.TripleScoringBlock
 import kotlin.math.min
 
 /**
@@ -149,6 +150,7 @@ class EmbeddingTrainer(
         val higherIsBetter =
             when (block) {
                 is ComplEx, is DistMult, is QuatE, is HyperComplEx -> true
+                is TripleScoringBlock -> block.higherIsBetter
                 else -> false
             }
         val useSelfAdversarial =

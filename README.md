@@ -12,11 +12,14 @@ The following runnable examples are in the `jp.live.ugai.tugraph` package.
 | TransR | Translation in relation-specific spaces | `TestTransRKt` |
 | ComplEx | Complex-valued similarity | `TestComplExKt` |
 | DistMult | Bilinear similarity | `TestDistMultKt` |
+| ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` |
 | QuatE | Quaternion-valued similarity | `TestQuatEKt` |
 | HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` |
 | QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` |
 | RotatE with Matryoshka training | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` |
+
+Run the ConvE sample with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestConvEKt`.
 
 Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExample`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 
