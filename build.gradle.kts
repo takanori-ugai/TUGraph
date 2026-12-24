@@ -28,10 +28,13 @@ val visibleDevices = providers.environmentVariable("CUDA_VISIBLE_DEVICES").orNul
 val cudaAvailable by lazy {
     visibleDevices !in listOf("", "-1", "NoDevFiles") &&
         runCatching {
-            providers.exec {
-                commandLine("nvidia-smi", "-L")
-                isIgnoreExitValue = true
-            }.standardOutput.asText.get().contains("GPU ")
+            providers
+                .exec {
+                    commandLine("nvidia-smi", "-L")
+                    isIgnoreExitValue = true
+                }.standardOutput.asText
+                .get()
+                .contains("GPU ")
         }.getOrDefault(false)
 }
 val pytorchFlavor = providers.gradleProperty("pytorchFlavor").orNull ?: if (cudaAvailable) "cu124" else "cpu"
