@@ -5,7 +5,10 @@ import ai.djl.ndarray.types.DataType
 import ai.djl.nn.Block
 
 /** Exclusive bounds for internally generated triples whose IDs have already been checked on the host. */
-internal data class TripleIdBounds(val entities: Long, val relations: Long)
+internal data class TripleIdBounds(
+    val entities: Long,
+    val relations: Long,
+)
 
 internal fun tripleIdCapacity(block: Block): TripleIdBounds? =
     when (block) {
@@ -19,7 +22,10 @@ internal fun tripleIdCapacity(block: Block): TripleIdBounds? =
         else -> null
     }
 
-private data class ValidatedInputs(val bounds: TripleIdBounds, val arrays: List<NDArray>)
+private data class ValidatedInputs(
+    val bounds: TripleIdBounds,
+    val arrays: List<NDArray>,
+)
 
 private val validatedInputs = ThreadLocal<ValidatedInputs>()
 
@@ -57,7 +63,9 @@ internal fun validateTripleIds(
         verified.bounds.entities <= numEntities &&
         verified.bounds.relations <= numRelations &&
         verified.arrays.any { it === input }
-    ) return
+    ) {
+        return
+    }
     input.reshape(input.size() / TRIPLE, TRIPLE).use { triples ->
         val minimum = triples.min(intArrayOf(0)).use { it.readLongIds() }
         val maximum = triples.max(intArrayOf(0)).use { it.readLongIds() }

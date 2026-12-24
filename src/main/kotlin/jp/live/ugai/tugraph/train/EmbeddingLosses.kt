@@ -17,8 +17,8 @@ import jp.live.ugai.tugraph.QuatE
 import jp.live.ugai.tugraph.RotatE
 import jp.live.ugai.tugraph.SELF_ADVERSARIAL_TEMP
 import jp.live.ugai.tugraph.matryoshkaQuatEScoreValidated
-import jp.live.ugai.tugraph.validateTripleIds
 import jp.live.ugai.tugraph.resolveQuatEComponentDimsWithWeights
+import jp.live.ugai.tugraph.validateTripleIds
 
 /**
  * Loss helpers for embedding models trained by [EmbeddingTrainer].

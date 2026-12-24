@@ -219,8 +219,11 @@ class EmbeddingTrainer(
         return epochLoss
     }
 
-    private fun <T> withValidatedBatch(sample: NDArray, negatives: NDArray, action: () -> T): T =
-        withValidatedTripleIds(trainer.model.block, validatedBounds, sample, negatives, action = action)
+    private fun <T> withValidatedBatch(
+        sample: NDArray,
+        negatives: NDArray,
+        action: () -> T,
+    ): T = withValidatedTripleIds(trainer.model.block, validatedBounds, sample, negatives, action = action)
 
     private fun trainBatch(
         plan: TrainingPlan,

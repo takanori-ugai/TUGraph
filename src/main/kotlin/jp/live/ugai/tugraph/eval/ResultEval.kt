@@ -65,7 +65,10 @@ open class ResultEval(
         map.mapValues { (_, v) -> v.toIntArray() }
     }
 
-    private fun predictGenerated(input: NDArray, relationUpperBound: Long): NDArray =
+    private fun predictGenerated(
+        input: NDArray,
+        relationUpperBound: Long,
+    ): NDArray =
         if (predictor is TriplePredictor) {
             predictor.predictValidated(input, TripleIdBounds(numEntities, relationUpperBound)).singletonOrThrow()
         } else {
@@ -356,8 +359,11 @@ open class ResultEval(
                     trueInput = buildTrueInput(batch.basePair, batch.trueEntityCol)
                     val relationBound = if (validated) batch.relationUpperBound else null
                     trueScores =
-                        if (relationBound != null) predictGenerated(trueInput, relationBound)
-                        else predictor.predict(NDList(trueInput)).singletonOrThrow()
+                        if (relationBound != null) {
+                            predictGenerated(trueInput, relationBound)
+                        } else {
+                            predictor.predict(NDList(trueInput)).singletonOrThrow()
+                        }
                     trueScores2d = trueScores.reshape(batch.batchSize.toLong(), 1)
                     countBetter = manager.zeros(Shape(batch.batchSize.toLong()), DataType.INT64)
                     val chunkSize = maxOf(1, entityChunkSize)
@@ -371,8 +377,11 @@ open class ResultEval(
                         val chunkInput = buildChunkInput(batch.basePair, entityChunk)
                         chunkInput.use {
                             val prediction =
-                                if (relationBound != null) predictGenerated(chunkInput.modelInput, relationBound)
-                                else predictor.predict(NDList(chunkInput.modelInput)).singletonOrThrow()
+                                if (relationBound != null) {
+                                    predictGenerated(chunkInput.modelInput, relationBound)
+                                } else {
+                                    predictor.predict(NDList(chunkInput.modelInput)).singletonOrThrow()
+                                }
                             val scores =
                                 prediction.reshape(
                                     batch.batchSize.toLong(),

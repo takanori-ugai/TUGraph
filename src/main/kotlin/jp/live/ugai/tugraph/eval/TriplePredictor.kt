@@ -19,7 +19,10 @@ class TriplePredictor(
     model: Model,
     device: Device = model.ndManager.device,
 ) : Predictor<NDList, NDList>(model, NoopTranslator(), device, false) {
-    internal fun predictValidated(input: NDArray, bounds: TripleIdBounds): NDList {
+    internal fun predictValidated(
+        input: NDArray,
+        bounds: TripleIdBounds,
+    ): NDList {
         validateBounds(bounds)
         return withValidatedTripleIds(block, bounds, input) { predict(NDList(input)) }
     }
