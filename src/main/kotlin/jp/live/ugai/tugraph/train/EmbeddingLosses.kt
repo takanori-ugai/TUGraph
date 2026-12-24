@@ -419,8 +419,11 @@ internal class EmbeddingLosses(
     )
 }
 
-
-internal fun weightedNegativeConsistency(flat: NDArray, scores: NDArray, beta: Float): NDArray =
+internal fun weightedNegativeConsistency(
+    flat: NDArray,
+    scores: NDArray,
+    beta: Float,
+): NDArray =
     flat.reshape(scores.shape).use { perPositive ->
         scores.mul(beta).use { scaled ->
             scaled.softmax(1).use { weights ->

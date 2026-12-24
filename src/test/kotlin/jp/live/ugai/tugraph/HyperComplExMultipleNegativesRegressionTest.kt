@@ -29,6 +29,7 @@ class HyperComplExMultipleNegativesRegressionTest {
             }
         }
     }
+
     @Test
     fun weightedReduction() {
         NDManager.newBaseManager().use { manager ->
