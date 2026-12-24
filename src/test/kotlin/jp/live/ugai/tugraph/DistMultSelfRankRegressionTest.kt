@@ -5,8 +5,8 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.translate.NoopTranslator
-import jp.live.ugai.tugraph.eval.ResultEvalDistMult
 import jp.live.ugai.tugraph.eval.ResultEval
+import jp.live.ugai.tugraph.eval.ResultEvalDistMult
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -33,6 +33,7 @@ class DistMultSelfRankRegressionTest {
             }
         }
     }
+
     @Test
     fun targetInLaterChunk() {
         NDManager.newBaseManager().use { manager ->
@@ -44,7 +45,11 @@ class DistMultSelfRankRegressionTest {
             values[1] = 1f
             values[count - 1] = 2f
             manager.create(values, Shape(count.toLong(), 1)).use { it.copyTo(block.getEntities()) }
-            block.getEdges().set(ai.djl.ndarray.index.NDIndex(":"), 1f)
+            block.getEdges().set(
+                ai.djl.ndarray.index
+                    .NDIndex(":"),
+                1f,
+            )
             Model.newInstance("distmult").use { model ->
                 model.block = block
                 model.newPredictor(NoopTranslator()).use { predictor ->
