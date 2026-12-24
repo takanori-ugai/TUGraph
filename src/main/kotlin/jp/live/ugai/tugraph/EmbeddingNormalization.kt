@@ -1,8 +1,8 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.ndarray.NDArray
-import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.index.NDIndex
+import ai.djl.ndarray.types.DataType
 
 /** Normalize rows, preserving zero rows and using FP32 arithmetic for low-precision embeddings. */
 internal fun normalizeEmbeddingRows(embedding: NDArray) {
