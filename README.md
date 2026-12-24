@@ -11,12 +11,15 @@ The following runnable examples are in the `jp.live.ugai.tugraph` package.
 | TransE | Translation distance | `Test6Kt` (default), `TestTransEKt` (TSV dataset) |
 | TransR | Translation in relation-specific spaces | `TestTransRKt` |
 | ComplEx | Complex-valued similarity | `TestComplExKt` |
+| HolE | Circular correlation similarity | `TestHolEKt` |
 | DistMult | Bilinear similarity | `TestDistMultKt` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` |
 | QuatE | Quaternion-valued similarity | `TestQuatEKt` |
 | HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` |
 | QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` |
 | RotatE with Matryoshka training | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` |
+
+Run the HolE sample with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestHolEKt`.
 
 Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExample`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 
