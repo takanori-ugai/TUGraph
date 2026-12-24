@@ -95,7 +95,8 @@ public class ConstantEmbedding2 extends AbstractBlock implements AbstractIndexed
   /** {@inheritDoc} */
   @Override
   public NDArray embed(NDManager manager, Object[] items) {
-    return repeatEmbedding(manager, items.length, new Shape(items.length).addAll(embedding.getShape()));
+    return repeatEmbedding(
+        manager, items.length, new Shape(items.length).addAll(embedding.getShape()));
   }
 
   private NDArray repeatEmbedding(NDManager manager, long count, Shape shape) {
