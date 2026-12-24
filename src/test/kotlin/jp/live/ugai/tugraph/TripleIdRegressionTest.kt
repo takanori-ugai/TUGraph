@@ -5,6 +5,8 @@ import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.index.NDIndex
+import ai.djl.ndarray.types.DataType
+import ai.djl.ndarray.types.Shape
 import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.loss.Loss
 import ai.djl.translate.NoopTranslator
@@ -14,8 +16,6 @@ import jp.live.ugai.tugraph.eval.ResultEval
 import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import org.junit.jupiter.api.Assertions.assertEquals
-import ai.djl.ndarray.types.DataType
-import ai.djl.ndarray.types.Shape
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -42,21 +42,30 @@ class TripleIdRegressionTest {
             }
         }
     }
+
     @Test
     fun rejectsTrainerEntityCountExceedingCapacity() {
         NDManager.newBaseManager().use { manager ->
             ai.djl.Model.newInstance("transe").use { model ->
                 model.block = TransE(2, 1, 1)
-                model.newTrainer(ai.djl.training.DefaultTrainingConfig(ai.djl.training.loss.Loss.l1Loss())).use { trainer ->
-                    trainer.initialize(Shape(1, 3))
-                    val triples = manager.create(longArrayOf(0, 0, 1), Shape(1, 3))
-                    assertThrows<IllegalArgumentException> {
-                        jp.live.ugai.tugraph.train.EmbeddingTrainer(manager, triples, 3, trainer, 1)
+                model
+                    .newTrainer(
+                        ai.djl.training.DefaultTrainingConfig(
+                            ai.djl.training.loss.Loss
+                                .l1Loss(),
+                        ),
+                    ).use { trainer ->
+                        trainer.initialize(Shape(1, 3))
+                        val triples = manager.create(longArrayOf(0, 0, 1), Shape(1, 3))
+                        assertThrows<IllegalArgumentException> {
+                            jp.live.ugai.tugraph.train
+                                .EmbeddingTrainer(manager, triples, 3, trainer, 1)
+                        }
                     }
-                }
             }
         }
     }
+
     @Test
     fun trainerUsesValidatedHostSnapshot() {
         NDManager.newBaseManager().use { manager ->
@@ -90,13 +99,14 @@ class TripleIdRegressionTest {
             val block = DistMult(3, 1, 2)
             val underlying = manager.create(longArrayOf(0, 0, 2), Shape(1, 3))
             var reshapes = 0
-            val tracked = java.lang.reflect.Proxy.newProxyInstance(
-                NDArray::class.java.classLoader,
-                arrayOf(NDArray::class.java),
-            ) { _, method, args ->
-                if (method.name == "reshape") reshapes++
-                method.invoke(underlying, *(args ?: emptyArray()))
-            } as NDArray
+            val tracked =
+                java.lang.reflect.Proxy.newProxyInstance(
+                    NDArray::class.java.classLoader,
+                    arrayOf(NDArray::class.java),
+                ) { _, method, args ->
+                    if (method.name == "reshape") reshapes++
+                    method.invoke(underlying, *(args ?: emptyArray()))
+                } as NDArray
             val unrelated = manager.create(longArrayOf(-1, 0, 0), Shape(1, 3))
             val bounds = TripleIdBounds(3, 1)
             assertThrows<IllegalStateException> {
@@ -139,27 +149,33 @@ class TripleIdRegressionTest {
                             assertThrows<IllegalArgumentException> { it.getHeadResult() }
                         }
                     }
-                    val customEval = object : ResultEval(triples, manager.newSubManager(), predictor, 3, true) {
-                        override fun computeRanks(
-                            evalBatchSize: Int,
-                            entityChunkSize: Int,
-                            mode: EvalMode,
-                            buildBatch: (start: Int, end: Int) -> EvalBatch,
-                        ): IntArray = super.computeRanks(evalBatchSize, entityChunkSize, mode) { start, end ->
-                            buildBatch(start, end).also { it.basePair.set(NDIndex("0, 1"), -1) }
+                    val customEval =
+                        object : ResultEval(triples, manager.newSubManager(), predictor, 3, true) {
+                            override fun computeRanks(
+                                evalBatchSize: Int,
+                                entityChunkSize: Int,
+                                mode: EvalMode,
+                                buildBatch: (start: Int, end: Int) -> EvalBatch,
+                            ): IntArray =
+                                super.computeRanks(evalBatchSize, entityChunkSize, mode) { start, end ->
+                                    buildBatch(start, end).also { it.basePair.set(NDIndex("0, 1"), -1) }
+                                }
                         }
-                    }
                     customEval.use { assertThrows<TranslateException> { it.getTailResult() } }
                     val badInput = manager.create(longArrayOf(-1, 0, 1), Shape(1, 3))
                     assertThrows<TranslateException> { predictor.predict(NDList(badInput)) }
                 }
 
-                val transformingTranslator = object : NoopTranslator() {
-                    override fun processInput(ctx: TranslatorContext, input: NDList): NDList {
-                        input[0].set(NDIndex("0, 1"), -1)
-                        return input
+                val transformingTranslator =
+                    object : NoopTranslator() {
+                        override fun processInput(
+                            ctx: TranslatorContext,
+                            input: NDList,
+                        ): NDList {
+                            input[0].set(NDIndex("0, 1"), -1)
+                            return input
+                        }
                     }
-                }
                 model.newPredictor(transformingTranslator).use { predictor ->
                     ResultEval(triples, manager.newSubManager(), predictor, 3, true).use {
                         assertThrows<TranslateException> { it.getTailResult() }
