@@ -31,24 +31,32 @@ class NegativeSamplerRegressionTest {
             }
         }
     }
+
     @Test
     fun trainerSkipsSaturatedRows() {
         NDManager.newBaseManager().use { manager ->
             ai.djl.Model.newInstance("transe").use { model ->
                 model.block = TransE(2, 2, 2)
-                model.newTrainer(ai.djl.training.DefaultTrainingConfig(ai.djl.training.loss.Loss.l1Loss())).use { trainer ->
-                    trainer.initialize(Shape(1, 3))
-                    val saturated = longArrayOf(0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1)
-                    val mixed = manager.create(saturated + longArrayOf(0, 1, 0), Shape(5, 3))
-                    jp.live.ugai.tugraph.train.EmbeddingTrainer(manager.newSubManager(), mixed, 2, trainer, 1).use {
-                        it.training()
-                        assertTrue(it.lossList.single().isFinite())
+                model
+                    .newTrainer(
+                        ai.djl.training.DefaultTrainingConfig(
+                            ai.djl.training.loss.Loss
+                                .l1Loss(),
+                        ),
+                    ).use { trainer ->
+                        trainer.initialize(Shape(1, 3))
+                        val saturated = longArrayOf(0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1)
+                        val mixed = manager.create(saturated + longArrayOf(0, 1, 0), Shape(5, 3))
+                        jp.live.ugai.tugraph.train.EmbeddingTrainer(manager.newSubManager(), mixed, 2, trainer, 1).use {
+                            it.training()
+                            assertTrue(it.lossList.single().isFinite())
+                        }
+                        val all = manager.create(saturated, Shape(4, 3))
+                        jp.live.ugai.tugraph.train.EmbeddingTrainer(manager.newSubManager(), all, 2, trainer, 1).use {
+                            org.junit.jupiter.api.Assertions
+                                .assertThrows(IllegalArgumentException::class.java) { it.training() }
+                        }
                     }
-                    val all = manager.create(saturated, Shape(4, 3))
-                    jp.live.ugai.tugraph.train.EmbeddingTrainer(manager.newSubManager(), all, 2, trainer, 1).use {
-                        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) { it.training() }
-                    }
-                }
             }
         }
     }
