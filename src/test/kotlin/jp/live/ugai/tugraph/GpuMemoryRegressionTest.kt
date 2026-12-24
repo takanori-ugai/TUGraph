@@ -115,6 +115,7 @@ class GpuMemoryRegressionTest {
             manager.close()
         }
     }
+
     @Test
     fun repeatedHalfPrecisionNormalizationKeepsGpuMemoryStable() {
         assumeTrue(CudaUtils.hasCuda())
@@ -125,13 +126,19 @@ class GpuMemoryRegressionTest {
             block.initialize(manager, DataType.FLOAT16, Shape(1, TRIPLE))
             val entities = block.getEntities()
             val edges = block.getEdges()
-            entities.set(ai.djl.ndarray.index.NDIndex("0, :"), 0)
+            entities.set(
+                ai.djl.ndarray.index
+                    .NDIndex("0, :"),
+                0,
+            )
             repeat(20) { block.normalize() }
             val before = CudaUtils.getGpuMemory(device).used
             repeat(200) { block.normalize() }
             val after = CudaUtils.getGpuMemory(device).used
-            org.junit.jupiter.api.Assertions.assertSame(entities, block.getEntities())
-            org.junit.jupiter.api.Assertions.assertSame(edges, block.getEdges())
+            org.junit.jupiter.api.Assertions
+                .assertSame(entities, block.getEntities())
+            org.junit.jupiter.api.Assertions
+                .assertSame(edges, block.getEdges())
             assertTrue(entities.toFloatArray().all { it.isFinite() })
             assertTrue(edges.toFloatArray().all { it.isFinite() })
             assertTrue(after - before <= 200L * 1024L * 1024L)
