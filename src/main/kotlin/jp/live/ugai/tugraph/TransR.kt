@@ -192,7 +192,7 @@ class TransR(
         val numTriples = inputs[0].size() / TRIPLE
         val outShape = Shape(numTriples)
         return if (inputs.size > 1) {
-            arrayOf(outShape, outShape)
+            arrayOf(outShape, Shape(inputs[1].size() / TRIPLE))
         } else {
             arrayOf(outShape)
         }
@@ -226,21 +226,8 @@ class TransR(
      * with the norm floored to 1e-12 to avoid division by zero.
      */
     fun normalize() {
-        val ent = getParameters().get("entities").array
-        val rel = getParameters().get("edges").array
-        val entNorm = ent.norm(intArrayOf(1), true)
-        val entSafe = entNorm.maximum(1.0e-12f)
-        val relNorm = rel.norm(intArrayOf(1), true)
-        val relSafe = relNorm.maximum(1.0e-12f)
-        try {
-            ent.divi(entSafe)
-            rel.divi(relSafe)
-        } finally {
-            relSafe.close()
-            relNorm.close()
-            entSafe.close()
-            entNorm.close()
-        }
+        normalizeEmbeddingRows(getEntities())
+        normalizeEmbeddingRows(getEdges())
     }
 
     /**
