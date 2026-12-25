@@ -165,7 +165,7 @@ spotless {
         removeUnusedImports()
 
         // Choose one of these formatters.
-        googleJavaFormat("1.28.0") // has its own section below
+        googleJavaFormat(if (JavaVersion.current() == JavaVersion.VERSION_25) "2.0.0" else "1.28.0")
         formatAnnotations() // fixes formatting of type annotations, see below
     }
 }
