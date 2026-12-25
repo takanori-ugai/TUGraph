@@ -36,17 +36,23 @@ class TsvToNdarray(
                 BufferedReader(ireader).use { reader ->
                     val values = ArrayList<Long>()
                     var isFirst = true
-                    reader.lineSequence().forEach { line ->
+                    reader.lineSequence().forEachIndexed { lineIndex, line ->
                         val trimmed = line.trim()
                         if (trimmed.isEmpty()) {
-                            return@forEach
+                            return@forEachIndexed
                         }
                         val parts = trimmed.split(Regex("\\s+"))
                         if (isFirst && skipCountHeader && parts.size == 1) {
+                            require(parts.single().toLongOrNull()?.let { it >= 0 } == true) {
+                                "TSV line ${lineIndex + 1} must contain a non-negative count."
+                            }
                             isFirst = false
-                            return@forEach
+                            return@forEachIndexed
                         }
                         isFirst = false
+                        require(parts.size == TRIPLE.toInt()) {
+                            "TSV line ${lineIndex + 1} must contain exactly $TRIPLE values."
+                        }
                         parts.forEach { token ->
                             values.add(token.toLong())
                         }
