@@ -16,7 +16,7 @@ class HolEDemoTest {
         PrintStream(buffer, true, Charsets.UTF_8).use { captured ->
             try {
                 System.setOut(captured)
-                main()
+                runHolEDemo()
             } finally {
                 System.setOut(original)
             }
