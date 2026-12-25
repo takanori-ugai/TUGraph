@@ -532,7 +532,7 @@ class HyperComplEx(
         val numTriples = inputs[0].size() / TRIPLE
         val outShape = Shape(numTriples)
         return if (inputs.size > 1) {
-            arrayOf(outShape, outShape)
+            arrayOf(outShape, Shape(inputs[1].size() / TRIPLE))
         } else {
             arrayOf(outShape)
         }
@@ -762,7 +762,7 @@ class HyperComplEx(
         return params
     }
 
-    private fun gatherSharded(
+    internal fun gatherSharded(
         ids: NDArray,
         shards: List<Parameter>,
         offsets: LongArray,
@@ -799,15 +799,22 @@ class HyperComplEx(
         val outDim = shards.first().shape[1]
         for (i in 0 until shardCount) {
             if (positions[i].isEmpty()) continue
-            val posNd = manager.create(positions[i]).reshape(positions[i].size.toLong(), 1)
-            val localNd = manager.create(locals[i])
             val shardArr = parameterStore.getValue(shards[i], device, training)
-            val gathered = shardArr.get(localNd)
+            // PyTorch reads the saved indices during backward, after DJL releases the creation buffers.
+            val gathered =
+                manager.create(locals[i]).use { local ->
+                    local.duplicate().use { shardArr.get(it) }
+                }
             val currentOut =
                 output ?: manager.zeros(Shape(ids.shape[0], outDim), shardArr.dataType, device)
-            output = currentOut.scatter(posNd, gathered, 0)
-            posNd.close()
-            localNd.close()
+            output =
+                manager.create(positions[i], Shape(positions[i].size.toLong(), 1)).use { positionsNd ->
+                    positionsNd.duplicate().use { ownedPositions ->
+                        ownedPositions.broadcast(gathered.shape).use { indices ->
+                            currentOut.scatter(indices, gathered, 0)
+                        }
+                    }
+                }
             gathered.close()
             if (currentOut !== output) {
                 currentOut.close()
