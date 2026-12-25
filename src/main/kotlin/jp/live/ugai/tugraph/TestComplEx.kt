@@ -21,7 +21,9 @@ private const val PAPER_MAX_EPOCHS = 1000
 private const val PAPER_VALIDATION_INTERVAL = 50
 
 /** Runs ComplEx on the bundled sample or on separate, ID-mapped FB15k splits. */
-fun main(args: Array<String>) {
+fun main(args: Array<String>) = runComplExDemo(args)
+
+internal fun runComplExDemo(args: Array<String>) {
     require(args.isEmpty() || args.size == 3) { "Usage: TestComplEx [train.tsv valid.tsv test.tsv]" }
     NDManager.newBaseManager().use { manager ->
         val paper = args.isNotEmpty()
