@@ -98,42 +98,41 @@ internal fun matryoshkaQuatEScore(
         val r = splitQuaternion(relations, componentDim, fullDim, attachTo = { it.attach(sm) })
         val t = splitQuaternion(tails, componentDim, fullDim, attachTo = { it.attach(sm) })
 
-        // Hamilton product r ⊗ t
-        val rtR =
-            r.r
-                .mul(t.r)
-                .sub(r.i.mul(t.i))
-                .sub(r.j.mul(t.j))
-                .sub(r.k.mul(t.k))
-                .also { it.attach(sm) }
-        val rtI =
-            r.r
-                .mul(t.i)
-                .add(r.i.mul(t.r))
-                .add(r.j.mul(t.k))
-                .sub(r.k.mul(t.j))
-                .also { it.attach(sm) }
-        val rtJ =
-            r.r
-                .mul(t.j)
-                .sub(r.i.mul(t.k))
-                .add(r.j.mul(t.r))
-                .add(r.k.mul(t.i))
-                .also { it.attach(sm) }
-        val rtK =
-            r.r
-                .mul(t.k)
-                .add(r.i.mul(t.j))
-                .sub(r.j.mul(t.i))
-                .add(r.k.mul(t.r))
-                .also { it.attach(sm) }
-
-        val score =
+        // Hamilton product h ⊗ r, followed by the inner product with t.
+        val hrR =
             h.r
-                .mul(rtR)
-                .add(h.i.mul(rtI))
-                .add(h.j.mul(rtJ))
-                .add(h.k.mul(rtK))
+                .mul(r.r)
+                .sub(h.i.mul(r.i))
+                .sub(h.j.mul(r.j))
+                .sub(h.k.mul(r.k))
+                .also { it.attach(sm) }
+        val hrI =
+            h.r
+                .mul(r.i)
+                .add(h.i.mul(r.r))
+                .add(h.j.mul(r.k))
+                .sub(h.k.mul(r.j))
+                .also { it.attach(sm) }
+        val hrJ =
+            h.r
+                .mul(r.j)
+                .sub(h.i.mul(r.k))
+                .add(h.j.mul(r.r))
+                .add(h.k.mul(r.i))
+                .also { it.attach(sm) }
+        val hrK =
+            h.r
+                .mul(r.k)
+                .add(h.i.mul(r.j))
+                .sub(h.j.mul(r.i))
+                .add(h.k.mul(r.r))
+                .also { it.attach(sm) }
+        val score =
+            hrR
+                .mul(t.r)
+                .add(hrI.mul(t.i))
+                .add(hrJ.mul(t.j))
+                .add(hrK.mul(t.k))
                 .sum(intArrayOf(1))
                 .also { it.attach(parent) }
         score
