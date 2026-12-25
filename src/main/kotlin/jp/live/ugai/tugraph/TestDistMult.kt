@@ -19,7 +19,9 @@ private const val PAPER_DIMENSION = 100L
 private const val PAPER_EPOCHS = 100
 
 /** Runs the DistMult example or the paper's FB15k configuration on ID-mapped TSV splits. */
-fun main(args: Array<String>) {
+fun main(args: Array<String>) = runDistMultDemo(args)
+
+internal fun runDistMultDemo(args: Array<String>) {
     require(args.isEmpty() || args.size == 3) { "Usage: TestDistMult [train.tsv valid.tsv test.tsv]" }
     NDManager.newBaseManager().use { manager ->
         val paper = args.isNotEmpty()

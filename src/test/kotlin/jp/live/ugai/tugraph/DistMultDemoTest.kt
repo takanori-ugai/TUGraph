@@ -24,7 +24,7 @@ class DistMultDemoTest {
         PrintStream(buffer, true, Charsets.UTF_8).use { captured ->
             try {
                 System.setOut(captured)
-                main(arrayOf(train.toString(), valid.toString(), test.toString()))
+                runDistMultDemo(arrayOf(train.toString(), valid.toString(), test.toString()))
             } finally {
                 System.setOut(original)
             }
