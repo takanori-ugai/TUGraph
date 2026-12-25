@@ -246,7 +246,7 @@ open class ResultEval(
                         val chunkSize = entityChunk.shape[0]
                         val repeatedHeadRel =
                             basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
-                        val entityRangeRepeated = entityChunk.repeat(0, batchSize)
+                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
                         val modelInput = repeatedHeadRel.concat(entityRangeRepeated, 1)
                         ChunkInput(
                             modelInput = modelInput,
@@ -269,7 +269,7 @@ open class ResultEval(
                         val chunkSize = entityChunk.shape[0]
                         val repeatedRelTail =
                             basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
-                        val entityRangeRepeated = entityChunk.repeat(0, batchSize)
+                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
                         val modelInput = entityRangeRepeated.concat(repeatedRelTail, 1)
                         ChunkInput(
                             modelInput = modelInput,
