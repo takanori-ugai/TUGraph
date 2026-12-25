@@ -35,14 +35,27 @@ internal class NegativeSampler(
         rel: Long,
         tail: Long,
         preferHead: Boolean,
+        uniform: Boolean,
     ): TripleKey? {
-        val start = ThreadLocalRandom.current().nextLong(numEntities)
+        val random = ThreadLocalRandom.current()
+        val start = if (uniform) 0L else random.nextLong(numEntities)
         for (replaceHead in listOf(preferHead, !preferHead)) {
             val original = if (replaceHead) head else tail
+            var remaining = 0L
+            if (uniform) {
+                val known = if (replaceHead) knownHeads[rel to tail] else knownTails[head to rel]
+                val unchanged = if (TripleKey(head, rel, tail) in inputSet) 0 else 1
+                val validCount = numEntities - (known ?: 0) - unchanged
+                if (validCount <= 0) continue
+                remaining = random.nextLong(validCount)
+            }
             for (offset in 0L until numEntities) {
                 val id = (start + offset) % numEntities
                 val candidate = if (replaceHead) TripleKey(id, rel, tail) else TripleKey(head, rel, id)
-                if (id != original && candidate !in inputSet) return candidate
+                if (id != original && candidate !in inputSet) {
+                    if (remaining == 0L) return candidate
+                    remaining--
+                }
             }
         }
         return null
@@ -118,7 +131,8 @@ internal class NegativeSampler(
                     negatives[negBase + 1] = checkTriplet.rel
                     negatives[negBase + 2] = checkTriplet.tail
                 } else {
-                    val fallback = findNegative(fst, sec, trd, preferHead = !keepBernoulliSide || replaceHeadFlag)
+                    val fallback =
+                        findNegative(fst, sec, trd, preferHead = !keepBernoulliSide || replaceHeadFlag, uniform = keepBernoulliSide)
                     checkNotNull(fallback) { "No valid negative exists for ($fst, $sec, $trd)." }
                     negatives[negBase] = fallback.head
                     negatives[negBase + 1] = fallback.rel

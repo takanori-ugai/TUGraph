@@ -1,12 +1,15 @@
 package jp.live.ugai.tugraph.eval
 
 import ai.djl.inference.Predictor
+import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.TransE
+
+internal class NonFiniteTransEScore : IllegalStateException("TransE ranking produced a NaN or infinite score.")
 
 class ResultEvalTransE(
     inputList: List<LongArray>,
@@ -16,6 +19,7 @@ class ResultEvalTransE(
     val transE: TransE,
     higherIsBetter: Boolean = false,
     filtered: Boolean = false,
+    private val checkFiniteScores: Boolean = false,
 ) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
     /**
      * Compute 1-based ranks of the true entities for each input pair according to TransE scores.
@@ -83,6 +87,7 @@ class ResultEvalTransE(
                             .sum(intArrayOf(1))
                             .reshape(batchSize.toLong(), 1)
                             .also { it.attach(batchManager) }
+                    if (checkFiniteScores) requireFinite(trueScore)
                     val countBetter = batchManager.zeros(Shape(batchSize.toLong()), DataType.INT64)
                     val baseEmbExp = baseEmb.expandDims(1).also { it.attach(batchManager) }
                     var chunkStart = 0
@@ -95,6 +100,7 @@ class ResultEvalTransE(
                                 diff.use { d ->
                                     val scores = d.abs().sum(intArrayOf(2))
                                     scores.use { sc ->
+                                        if (checkFiniteScores) requireFinite(sc)
                                         val countBetterNd =
                                             if (higherIsBetter) {
                                                 sc.gt(trueScore).sum(intArrayOf(1))
@@ -120,5 +126,15 @@ class ResultEvalTransE(
             start = end
         }
         return if (outIndex == totalSize) ranks else ranks.copyOf(outIndex)
+    }
+
+    private fun requireFinite(scores: NDArray) {
+        scores.isNaN().use { nan ->
+            scores.isInfinite().use { infinite ->
+                nan.logicalOr(infinite).use { invalid ->
+                    invalid.any().use { if (it.getBoolean()) throw NonFiniteTransEScore() }
+                }
+            }
+        }
     }
 }

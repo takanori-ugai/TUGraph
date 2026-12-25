@@ -12,6 +12,7 @@ import ai.djl.training.tracker.Tracker
 import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.demo.newTrainer
+import jp.live.ugai.tugraph.eval.NonFiniteTransEScore
 import jp.live.ugai.tugraph.eval.ResultEvalTransE
 import jp.live.ugai.tugraph.eval.ResultEvalTransR
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
@@ -33,6 +34,9 @@ fun main(args: Array<String>) {
             args.getOrNull(2)?.let { path ->
                 tsv.read(path).use { buildTriplesInfo(it) }
             } ?: training
+        if (validation != null) {
+            requireDisjointTransRSplits(training.inputList, validation.inputList, test.inputList)
+        }
         val numEntities = maxOf(training.numEntities, validation?.numEntities ?: 0, test.numEntities)
         val numRelations = maxOf(training.numEdges, validation?.numEdges ?: 0, test.numEdges)
         val dimension = if (paperSettings) 50L else DIMENSION
@@ -90,17 +94,33 @@ fun main(args: Array<String>) {
     }
 }
 
-private fun pretrainForTransR(
+internal fun requireDisjointTransRSplits(
+    training: List<LongArray>,
+    validation: List<LongArray>,
+    test: List<LongArray>,
+) {
+    val trainingKeys = training.mapTo(HashSet()) { TripleKey(it[0], it[1], it[2]) }
+    val validationKeys = validation.mapTo(HashSet()) { TripleKey(it[0], it[1], it[2]) }
+    require(validationKeys.none { it in trainingKeys }) {
+        "TransR pretraining requires a validation split disjoint from the training split."
+    }
+    val overlaps =
+        test.any {
+            val key = TripleKey(it[0], it[1], it[2])
+            key in trainingKeys || key in validationKeys
+        }
+    require(!overlaps) {
+        "TransR requires a test split disjoint from the training and validation splits."
+    }
+}
+
+internal fun pretrainForTransR(
     manager: NDManager,
     model: Model,
     transE: TransE,
     trainer: EmbeddingTrainer,
     validation: List<LongArray>,
 ) {
-    val trainingKeys = trainer.inputList.mapTo(HashSet()) { TripleKey(it[0], it[1], it[2]) }
-    require(validation.none { TripleKey(it[0], it[1], it[2]) in trainingKeys }) {
-        "TransR pretraining requires a validation split disjoint from the training split."
-    }
     val entities = transE.getEntities()
     val relations = transE.getEdges()
     val allRows = NDIndex(":")
@@ -113,8 +133,18 @@ private fun pretrainForTransR(
         model.newPredictor(NoopTranslator(), manager.device).use { predictor ->
             trainer.trainingWithValidation { epoch ->
                 val rank =
-                    ResultEvalTransE(validation, snapshots.newSubManager(), predictor, transE.numEnt, transE).use {
-                        it.linkPredictionSummary().getValue("MR")
+                    try {
+                        ResultEvalTransE(
+                            validation,
+                            snapshots.newSubManager(),
+                            predictor,
+                            transE.numEnt,
+                            transE,
+                            checkFiniteScores = true,
+                        ).use { it.linkPredictionSummary().getValue("MR") }
+                    } catch (_: NonFiniteTransEScore) {
+                        println("Skipping TransR pretraining checkpoint at epoch $epoch because validation scores were non-finite.")
+                        Double.POSITIVE_INFINITY
                     }
                 if (rank < bestRank) {
                     bestRank = rank
@@ -128,6 +158,7 @@ private fun pretrainForTransR(
                 checksWithoutImprovement >= 5
             }
         }
+        check(bestEpoch > 0) { "No TransR pretraining checkpoint had finite validation scores." }
         entities.set(allRows, bestEntities)
         relations.set(allRows, bestRelations)
         println("TransR pretraining checkpoint: epoch $bestEpoch, raw validation mean rank $bestRank")

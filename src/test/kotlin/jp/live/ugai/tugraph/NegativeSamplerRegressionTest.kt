@@ -46,6 +46,26 @@ class NegativeSamplerRegressionTest {
     }
 
     @Test
+    fun bernoulliFallbackSamplesValidIdsAcrossUnevenGaps() {
+        NDManager.newBaseManager().use { manager ->
+            val known = setOf(TripleKey(0, 0, 0), TripleKey(0, 0, 3), TripleKey(0, 0, 4))
+            val sampler = NegativeSampler(5, mapOf(0L to 0f), known, maxResample = 0)
+            manager.create(longArrayOf(0, 0, 0), Shape(1, 3)).use { input ->
+                sampler.sample(manager, input, 2_000, useBernoulli = true, keepBernoulliSide = true).use { negatives ->
+                    val tails =
+                        negatives.toLongArray().asList().chunked(3).map { row ->
+                            assertEquals(0L, row[0])
+                            assertEquals(0L, row[1])
+                            row[2]
+                        }
+                    assertEquals(setOf(1L, 2L), tails.toSet())
+                    assertTrue(tails.count { it == 1L } in 800..1_200)
+                }
+            }
+        }
+    }
+
+    @Test
     fun trainerSkipsSaturatedRows() {
         NDManager.newBaseManager().use { manager ->
             ai.djl.Model.newInstance("transe").use { model ->
