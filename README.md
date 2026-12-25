@@ -19,7 +19,7 @@ The following runnable examples are in the `jp.live.ugai.tugraph` package.
 | QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` |
 | RotatE with Matryoshka training | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` |
 
-Run the ConvE sample with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestConvEKt`.
+Run a listed example with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`. The triple-scoring demos report head and tail rankings on the training triples.
 
 Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExample`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 

@@ -5,12 +5,9 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.loss.Loss
-import ai.djl.training.optimizer.Optimizer
-import ai.djl.training.tracker.Tracker
 import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.BATCH_SIZE
 import jp.live.ugai.tugraph.CsvToNdarray
-import jp.live.ugai.tugraph.LEARNING_RATE
 import jp.live.ugai.tugraph.NEPOCH
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TripleScoringBlock
@@ -19,6 +16,7 @@ import jp.live.ugai.tugraph.train.EmbeddingTrainer
 
 internal fun runTripleScoringDemo(
     name: String,
+    trainModel: (Model, TripleScoringBlock, TriplesInfo, NDManager) -> Unit = ::trainTripleScoringModel,
     createBlock: (Long, Long) -> TripleScoringBlock,
 ) {
     NDManager.newBaseManager().use { manager ->
@@ -27,13 +25,7 @@ internal fun runTripleScoringDemo(
         Model.newInstance(name, manager.device).use { model ->
             val block = createBlock(triples.numEntities, triples.numEdges)
             model.block = block
-            val optimizer = Optimizer.sgd().setLearningRateTracker(Tracker.fixed(LEARNING_RATE)).build()
-            val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
-            newTrainer(model, config, Shape(BATCH_SIZE.toLong(), TRIPLE)).use { trainer ->
-                EmbeddingTrainer(manager.newSubManager(), input, triples.numEntities, trainer, NEPOCH).use {
-                    it.training()
-                }
-            }
+            trainModel(model, block, triples, manager)
             model.newPredictor(NoopTranslator()).use { predictor ->
                 ResultEval(
                     triples.inputList,
@@ -43,10 +35,24 @@ internal fun runTripleScoringDemo(
                     higherIsBetter = block.higherIsBetter,
                     filtered = true,
                 ).use {
-                    println("Tail ${it.getTailResult()}")
-                    println("Head ${it.getHeadResult()}")
+                    println("Training-data tail ranking ${it.getTailResult()}")
+                    println("Training-data head ranking ${it.getHeadResult()}")
                 }
             }
+        }
+    }
+}
+
+private fun trainTripleScoringModel(
+    model: Model,
+    block: TripleScoringBlock,
+    triples: TriplesInfo,
+    manager: NDManager,
+) {
+    val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(block.optimizer()).optDevices(arrayOf(manager.device))
+    newTrainer(model, config, Shape(BATCH_SIZE.toLong(), TRIPLE)).use { trainer ->
+        EmbeddingTrainer(manager.newSubManager(), triples.input, triples.numEntities, trainer, NEPOCH).use {
+            it.training()
         }
     }
 }
