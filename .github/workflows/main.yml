@@ -31,7 +31,7 @@ jobs:
           echo "JAVA_HOME=$JDK_HOME" >> "$GITHUB_ENV"
           echo "$JDK_HOME/bin" >> "$GITHUB_PATH"
       - name: Validate Gradle wrapper
-        uses: gradle/wrapper-validation-action@v3.5.0
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - name: Build with Gradle & JDK ${{ matrix.java_version }}
         uses: gradle/gradle-build-action@v3.5.0
         with:
