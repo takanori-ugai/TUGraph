@@ -29,6 +29,9 @@ class CsvToNdarray(
                 CSVFormat.EXCEL.parse(ireader).use { parser ->
                     val array =
                         parser.records.flatMap { record ->
+                            require(record.size() == TRIPLE.toInt()) {
+                                "CSV record ${record.recordNumber} must contain exactly $TRIPLE values."
+                            }
                             record.map { it.trim().toLong() }
                         }
                     return manager.create(array.toLongArray(), Shape(array.size / TRIPLE, TRIPLE))

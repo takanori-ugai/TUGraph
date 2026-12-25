@@ -4,6 +4,7 @@ import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.index.NDIndex
+import ai.djl.ndarray.types.Shape
 import ai.djl.training.Trainer
 import jp.live.ugai.tugraph.BATCH_SIZE
 import jp.live.ugai.tugraph.COMPLEX_L2
@@ -63,18 +64,17 @@ class EmbeddingTrainer(
         require(tripleCount * TRIPLE == rawTriples.size()) {
             "Triples NDArray size must be a multiple of TRIPLE; size=${rawTriples.size()}."
         }
-        numOfTriples = tripleCount
-        triples =
+        val allTriples =
             if (rawTriples.shape.dimension() == 1 || rawTriples.shape[1] != TRIPLE) {
                 rawTriples.reshape(tripleCount, TRIPLE).also { it.attach(manager) }
             } else {
                 rawTriples
             }
-        require(numOfTriples <= Int.MAX_VALUE.toLong()) {
-            "Dataset exceeds Int.MAX_VALUE triples; Long indexing required (numOfTriples=$numOfTriples)."
+        require(tripleCount <= Int.MAX_VALUE.toLong()) {
+            "Dataset exceeds Int.MAX_VALUE triples; Long indexing required (numOfTriples=$tripleCount)."
         }
-        val totalTriples = numOfTriples.toInt()
-        val flat = triples.toLongArray()
+        val totalTriples = tripleCount.toInt()
+        val flat = allTriples.toLongArray()
         val relCounts = mutableMapOf<Long, Int>()
         val headSets = mutableMapOf<Long, MutableSet<Long>>()
         val tailSets = mutableMapOf<Long, MutableSet<Long>>()
@@ -102,7 +102,16 @@ class EmbeddingTrainer(
                 val hpt = count.toFloat() / tails
                 tph / (tph + hpt)
             }
-        sampler = NegativeSampler(numOfEntities, bernoulliProb, inputSet, logger)
+        sampler = NegativeSampler(numOfEntities, bernoulliProb, inputSet)
+        val usable = inputList.filter(sampler::hasNegative)
+        numOfTriples = usable.size.toLong()
+        triples =
+            if (usable.isEmpty() || usable.size == totalTriples) {
+                allTriples
+            } else {
+                logger.warn("Skipping {} triples with no valid negative candidates.", totalTriples - usable.size)
+                manager.create(usable.flatMap { it.asIterable() }.toLongArray(), Shape(numOfTriples, TRIPLE))
+            }
     }
 
     /**
@@ -132,7 +141,7 @@ class EmbeddingTrainer(
 
     private fun validateInputs() {
         val numTriplesInt = numOfTriples.toInt()
-        require(numTriplesInt > 0) { "No triples available for training (numOfTriples=0)." }
+        require(numTriplesInt > 0) { "No triples with valid negative candidates are available for training." }
     }
 
     private fun buildTrainingPlan(): TrainingPlan {
