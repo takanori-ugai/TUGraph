@@ -54,6 +54,14 @@ Run another example using the `execute` task and its fully qualified main class.
 
 The [test.sh](test.sh) script runs a series of eight embedding model demos.
 
+To enable TransE early stopping, pass separate training and validation TSV files with a shared ID mapping.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestTransEKt --args='train.tsv valid.tsv'
+```
+
+This mode checks raw mean head/tail rank on the validation file every 5 epochs, stops after 5 checks without improvement, and restores the embeddings with the lowest validation mean rank. Training is capped at 1,000 epochs. The original TransE paper specifies the metric and cap. The check interval and patience are implementation defaults.
+
 ## Data
 
 The embedding models consume triples in `(head, relation, tail)` order, using non-negative integer IDs for entities and relations.
@@ -74,7 +82,7 @@ The demos derive entity and relation counts from the maximum IDs plus one. They 
 
 ## Training and evaluation
 
-- `train/EmbeddingTrainer` handles batched training, negative sampling and periodic loss evaluation. It supports multiple negatives per positive triple, with Bernoulli head/tail corruption for TransE and TransR.
+- `train/EmbeddingTrainer` handles batched training, negative sampling and periodic loss evaluation. TransE samples a fresh minibatch at each update, draws one uniform head or tail replacement per positive triple, and sums the minibatch loss for SGD. TransR uses relation-specific Bernoulli corruption.
 - TransE, TransR, RotatE and QuatE use margin ranking loss. ComplEx and DistMult use logistic loss with L2 regularization and optional self-adversarial negative weighting.
 - HyperComplEx combines ranking, cross-space consistency and regularization losses, with adaptive dimension allocation, sharded embedding parameters and mixed-precision support.
 - Matryoshka training adds weighted loss terms over nested embedding dimensions for RotatE and QuatE.

@@ -3,10 +3,14 @@ package jp.live.ugai.tugraph
 import ai.djl.Model
 import ai.djl.metric.Metrics
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.DefaultTrainingConfig
+import ai.djl.training.Trainer
+import ai.djl.training.listener.TrainingListenerAdapter
 import ai.djl.training.loss.Loss
+import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.train.DenseAdagrad
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
@@ -34,6 +38,82 @@ class EmbeddingTrainerTest {
     @AfterEach
     fun tearDown() {
         manager.close()
+    }
+
+    @Test
+    fun transENormalizesBeforeFirstBatchAndSumsGradients() {
+        val shape = Shape(2, TRIPLE)
+        val triples = manager.create(longArrayOf(0, 0, 1, 0, 1, 1), shape)
+        val transE = TransE(2, 2, 2)
+        transE.initialize(manager, DataType.FLOAT32, shape)
+        manager.create(floatArrayOf(2f, 0f, 0f, 3f), Shape(2, 2)).use {
+            transE.getEntities().set(NDIndex(":"), it)
+        }
+        manager.create(floatArrayOf(0.6f, 0.8f, 0.6f, 0.8f), Shape(2, 2)).use {
+            transE.getEdges().set(NDIndex(":"), it)
+        }
+        Model.newInstance("transe", manager.device).use { model ->
+            model.block = transE
+            val optimizer = Optimizer.sgd().setLearningRateTracker(Tracker.fixed(0.1f)).build()
+            val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
+            model.newTrainer(config).use { trainer ->
+                trainer.initialize(shape)
+                trainer.metrics = Metrics()
+                EmbeddingTrainer(manager.newSubManager(), triples, 2, trainer, 1).use {
+                    it.training()
+                    // Both endpoint replacements produce a self-loop with the same negative score.
+                    assertEquals(2.8f, it.lossList.single(), 1e-5f)
+                }
+                val relations = transE.getEdges().toFloatArray()
+                assertEquals(1.0f, relations[1], 1e-5f)
+                assertEquals(1.0f, relations[3], 1e-5f)
+                val entities = transE.getEntities().toFloatArray()
+                assertEquals(0.8f, entities[0], 1e-5f)
+                assertEquals(0.2f, entities[1], 1e-5f)
+            }
+        }
+    }
+
+    @Test
+    fun transEStopsOnRawValidationRankAndRestoresBestEmbeddings() {
+        val shape = Shape(1, TRIPLE)
+        val input = manager.create(longArrayOf(0, 0, 2), shape)
+        val transE = TransE(3, 1, 1)
+        transE.initialize(manager, DataType.FLOAT32, shape)
+        val listener =
+            object : TrainingListenerAdapter() {
+                private var epoch = 0
+
+                override fun onEpoch(trainer: Trainer) {
+                    epoch++
+                    val best = epoch == EVAL_EVERY
+                    val values = if (best) floatArrayOf(0f, 1f, 3f) else floatArrayOf(0f, 3f, 1f)
+                    manager.create(values, Shape(3, 1)).use {
+                        transE.getEntities().set(NDIndex(":"), it)
+                    }
+                    manager.create(floatArrayOf(if (best) 1f else 0.5f), Shape(1, 1)).use {
+                        transE.getEdges().set(NDIndex(":"), it)
+                    }
+                }
+            }
+        Model.newInstance("transe", manager.device).use { model ->
+            model.block = transE
+            val config =
+                DefaultTrainingConfig(Loss.l1Loss())
+                    .optDevices(arrayOf(manager.device))
+                    .addTrainingListeners(listener)
+            model.newTrainer(config).use { trainer ->
+                trainer.initialize(shape)
+                trainer.metrics = Metrics()
+                EmbeddingTrainer(manager.newSubManager(), input, 3, trainer, 3 * EVAL_EVERY).use {
+                    it.training(listOf(longArrayOf(0, 0, 1)), patience = 1)
+                    assertEquals(2 * EVAL_EVERY, it.lossList.size)
+                }
+                assertEquals(2, trainer.metrics.getMetric("validation_mean_rank").size)
+                assertEquals(listOf(0f, 1f, 3f), transE.getEntities().toFloatArray().toList())
+                assertEquals(1f, transE.getEdges().toFloatArray().single())
+            }
+        }
     }
 
     @Test

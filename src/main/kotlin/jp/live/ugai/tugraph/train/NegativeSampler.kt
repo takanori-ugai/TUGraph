@@ -30,6 +30,22 @@ internal class NegativeSampler(
         (knownHeads[triple[1] to triple[2]] ?: 0).toLong() < numEntities ||
             (knownTails[triple[0] to triple[1]] ?: 0).toLong() < numEntities
 
+    /** Draws one uniform head-or-tail replacement per row, as in TransE Algorithm 1. */
+    fun sampleTransECorruptions(
+        manager: NDManager,
+        input: NDArray,
+    ): NDArray {
+        require(numEntities > 1L) { "TransE corruption requires at least two entities." }
+        val random = ThreadLocalRandom.current()
+        val rows = input.toLongArray()
+        for (start in rows.indices step TRIPLE.toInt()) {
+            val index = if (random.nextBoolean()) start else start + 2
+            val replacement = random.nextLong(numEntities - 1)
+            rows[index] = if (replacement < rows[index]) replacement else replacement + 1
+        }
+        return manager.create(rows, Shape(input.size() / TRIPLE, TRIPLE))
+    }
+
     private fun findNegative(
         head: Long,
         rel: Long,

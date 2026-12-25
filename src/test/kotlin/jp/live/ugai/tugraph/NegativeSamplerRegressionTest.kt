@@ -4,6 +4,7 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.train.NegativeSampler
 import jp.live.ugai.tugraph.train.TripleKey
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -33,10 +34,27 @@ class NegativeSamplerRegressionTest {
     }
 
     @Test
+    fun transECorruptsOneEndpointEvenWhenAllReplacementsAreKnown() {
+        NDManager.newBaseManager().use { manager ->
+            val known =
+                setOf(TripleKey(0, 0, 0), TripleKey(1, 0, 0), TripleKey(0, 0, 1))
+            val sampler = NegativeSampler(2, mapOf(0L to 1f), known)
+            val input = manager.create(LongArray(32 * 3), Shape(32, 3))
+            sampler.sampleTransECorruptions(manager, input).use { negatives ->
+                assertEquals(input.shape, negatives.shape)
+                for (row in negatives.toLongArray().asList().chunked(3)) {
+                    val triple = TripleKey(row[0], row[1], row[2])
+                    assertTrue(triple in known && triple != TripleKey(0, 0, 0))
+                }
+            }
+        }
+    }
+
+    @Test
     fun trainerSkipsSaturatedRows() {
         NDManager.newBaseManager().use { manager ->
-            ai.djl.Model.newInstance("transe").use { model ->
-                model.block = TransE(2, 2, 2)
+            ai.djl.Model.newInstance("transr").use { model ->
+                model.block = TransR(2, 2, 2)
                 model
                     .newTrainer(
                         ai.djl.training.DefaultTrainingConfig(

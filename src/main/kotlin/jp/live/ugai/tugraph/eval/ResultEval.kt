@@ -424,7 +424,9 @@ open class ResultEval(
      * @return A map with keys "HIT@1", "HIT@10", "HIT@100", and "MRR". "HIT@k" is the proportion of examples
      *   whose rank is less than or equal to k; "MRR" is the mean reciprocal rank (mean of 1/rank).
      */
-    fun getTailResult(): Map<String, Float> {
+    fun getTailResult(): Map<String, Float> = computeMetrics(tailRanks())
+
+    private fun tailRanks(): IntArray {
         require(numEntities <= Int.MAX_VALUE.toLong()) {
             "numEntities exceeds Int.MAX_VALUE; ResultEval uses Int indexing (numEntities=$numEntities)."
         }
@@ -476,8 +478,7 @@ open class ResultEval(
                 buildBatch,
             )
 
-        val finalRanks = applyFilteredTail(ranks)
-        return computeMetrics(finalRanks)
+        return applyFilteredTail(ranks)
     }
 
     /**
@@ -485,7 +486,9 @@ open class ResultEval(
      *
      * @return A map containing the evaluation metrics: HIT@1, HIT@10, HIT@100, and MRR.
      */
-    fun getHeadResult(): Map<String, Float> {
+    fun getHeadResult(): Map<String, Float> = computeMetrics(headRanks())
+
+    private fun headRanks(): IntArray {
         require(numEntities <= Int.MAX_VALUE.toLong()) {
             "numEntities exceeds Int.MAX_VALUE; ResultEval uses Int indexing (numEntities=$numEntities)."
         }
@@ -537,9 +540,10 @@ open class ResultEval(
                 buildBatch,
             )
 
-        val finalRanks = applyFilteredHead(ranks)
-        return computeMetrics(finalRanks)
+        return applyFilteredHead(ranks)
     }
+
+    internal fun meanRank(): Double = (headRanks().average() + tailRanks().average()) / 2
 
     /**
      * Releases resources held by this evaluator by closing its NDManager.
