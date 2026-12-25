@@ -3,9 +3,13 @@ package jp.live.ugai.tugraph
 import ai.djl.Model
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
+import ai.djl.training.DefaultTrainingConfig
+import ai.djl.training.loss.Loss
 import ai.djl.translate.NoopTranslator
+import jp.live.ugai.tugraph.train.ComplExTrainer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -13,6 +17,7 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import kotlin.math.ln
 
 /**
  * Comprehensive test class for ComplEx knowledge graph embedding model.
@@ -31,6 +36,33 @@ class ComplExTest {
     @AfterEach
     fun tearDown() {
         manager.close()
+    }
+
+    @Test
+    fun paperLossAveragesAllLabelsAndRegularizesOnlyBatchRows() {
+        val rows = listOf(longArrayOf(0, 0, 1), longArrayOf(0, 0, 0), longArrayOf(1, 0, 1))
+        val shape = Shape(3, TRIPLE)
+        val block = ComplEx(3, 2, 1)
+        Model.newInstance("complex-paper-loss", manager.device).use { model ->
+            model.block = block
+            val config = DefaultTrainingConfig(Loss.l1Loss()).optDevices(arrayOf(manager.device))
+            model.newTrainer(config).use { trainer ->
+                trainer.initialize(shape)
+                val loop = ComplExTrainer(block, trainer, rows, 1)
+                manager.newSubManager().use { batch ->
+                    val allRows = NDIndex(":")
+                    val entities = batch.create(floatArrayOf(1f, 2f, 3f, 4f, 100f, 100f), Shape(3, 2))
+                    val relations = batch.create(floatArrayOf(5f, 6f, 100f, 100f), Shape(2, 2))
+                    block.getEntities().set(allRows, entities)
+                    block.getEdges().set(allRows, relations)
+                    val triples = batch.create(rows.flatMap { it.asIterable() }.toLongArray(), shape)
+                    val scores = batch.create(floatArrayOf(ln(2f), ln(3f), 0f))
+                    val labels = batch.create(floatArrayOf(1f, -1f, -1f))
+                    val expected = (ln(1.5f) + ln(4f) + ln(2f)) / 3f + 0.91f
+                    assertEquals(expected, loop.batchLoss(batch, triples, scores, labels).getFloat(), 1e-6f)
+                }
+            }
+        }
     }
 
     @Test

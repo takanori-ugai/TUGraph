@@ -31,6 +31,7 @@ open class ResultEval(
     val higherIsBetter: Boolean = false,
     /** Whether to perform filtered evaluation by removing other true triples from candidate sets. */
     val filtered: Boolean = false,
+    private val knownTriples: Iterable<LongArray> = inputList,
 ) : AutoCloseable {
     protected val col0Index = NDIndex(":, 0")
     protected val col1Index = NDIndex(":, 1")
@@ -42,7 +43,7 @@ open class ResultEval(
 
     private val tailFilter: Map<PairKey, IntArray> by lazy {
         val map = mutableMapOf<PairKey, MutableSet<Int>>()
-        for (triple in inputList) {
+        for (triple in knownTriples) {
             val head = triple[0]
             val rel = triple[1]
             val tail = triple[2].toInt()
@@ -53,7 +54,7 @@ open class ResultEval(
 
     private val headFilter: Map<PairKey, IntArray> by lazy {
         val map = mutableMapOf<PairKey, MutableSet<Int>>()
-        for (triple in inputList) {
+        for (triple in knownTriples) {
             val rel = triple[1]
             val tail = triple[2]
             val head = triple[0].toInt()
@@ -424,7 +425,9 @@ open class ResultEval(
      * @return A map with keys "HIT@1", "HIT@10", "HIT@100", and "MRR". "HIT@k" is the proportion of examples
      *   whose rank is less than or equal to k; "MRR" is the mean reciprocal rank (mean of 1/rank).
      */
-    fun getTailResult(): Map<String, Float> {
+    fun getTailResult(): Map<String, Float> = computeMetrics(tailRanks())
+
+    private fun tailRanks(): IntArray {
         require(numEntities <= Int.MAX_VALUE.toLong()) {
             "numEntities exceeds Int.MAX_VALUE; ResultEval uses Int indexing (numEntities=$numEntities)."
         }
@@ -476,8 +479,7 @@ open class ResultEval(
                 buildBatch,
             )
 
-        val finalRanks = applyFilteredTail(ranks)
-        return computeMetrics(finalRanks)
+        return applyFilteredTail(ranks)
     }
 
     /**
@@ -485,7 +487,9 @@ open class ResultEval(
      *
      * @return A map containing the evaluation metrics: HIT@1, HIT@10, HIT@100, and MRR.
      */
-    fun getHeadResult(): Map<String, Float> {
+    fun getHeadResult(): Map<String, Float> = computeMetrics(headRanks())
+
+    private fun headRanks(): IntArray {
         require(numEntities <= Int.MAX_VALUE.toLong()) {
             "numEntities exceeds Int.MAX_VALUE; ResultEval uses Int indexing (numEntities=$numEntities)."
         }
@@ -537,8 +541,18 @@ open class ResultEval(
                 buildBatch,
             )
 
-        val finalRanks = applyFilteredHead(ranks)
-        return computeMetrics(finalRanks)
+        return applyFilteredHead(ranks)
+    }
+
+    internal fun complExMetrics(): Map<String, Double> {
+        val ranks = headRanks() + tailRanks()
+        require(ranks.isNotEmpty()) { "ComplEx evaluation needs at least one triple." }
+        return mapOf(
+            "MRR" to ranks.sumOf { 1.0 / it } / ranks.size,
+            "Hits@1" to ranks.count { it <= 1 }.toDouble() / ranks.size,
+            "Hits@3" to ranks.count { it <= 3 }.toDouble() / ranks.size,
+            "Hits@10" to ranks.count { it <= 10 }.toDouble() / ranks.size,
+        )
     }
 
     /**

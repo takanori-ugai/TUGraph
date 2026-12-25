@@ -7,9 +7,8 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.nn.AbstractBlock
 import ai.djl.nn.Parameter
 import ai.djl.training.ParameterStore
-import ai.djl.training.initializer.UniformInitializer
+import ai.djl.training.initializer.NormalInitializer
 import ai.djl.util.PairList
-import kotlin.math.sqrt
 
 /**
  * A class representing the ComplEx model.
@@ -36,8 +35,7 @@ class ComplEx(
     private val sumAxis = intArrayOf(1)
 
     init {
-        val bound = 6.0f / sqrt(dim.toDouble()).toFloat()
-        setInitializer(UniformInitializer(bound), Parameter.Type.WEIGHT)
+        setInitializer(NormalInitializer(1f), Parameter.Type.WEIGHT)
         entities =
             addParameter(
                 Parameter

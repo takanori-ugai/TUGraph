@@ -54,6 +54,14 @@ Run another example using the `execute` task and its fully qualified main class.
 
 The [test.sh](test.sh) script runs a series of eight embedding model demos.
 
+Run ComplEx with the authors' FB15k configuration by passing three TSV splits with a shared entity and relation ID mapping.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestComplExKt --args='train.tsv valid.tsv test.tsv'
+```
+
+This configuration uses 200 complex dimensions, standard normal initialization, AdaGrad with initial learning rate 0.5, and roughly 100 randomly sampled minibatches per epoch. Each positive is paired with 10 uniformly generated head or tail corruptions. The objective averages logistic loss across all triples and uses batch-local L2 regularization with weight 0.01. Validation checks filtered MRR every 50 epochs for at most 1,000 epochs and restores the best embeddings after the first check without improvement. Test output includes raw and filtered MRR and Hits@1, Hits@3, and Hits@10.
+
 ## Data
 
 The embedding models consume triples in `(head, relation, tail)` order, using non-negative integer IDs for entities and relations.
