@@ -55,20 +55,8 @@ internal class EmbeddingLosses(
     ): NDArray =
         if (useSimilarityLoss) {
             // softplus(-pos) + softplus(neg)
-            val posLoss =
-                pos.neg().use { negPos ->
-                    negPos.exp().use { expPos ->
-                        expPos.add(1f).use { addPos ->
-                            addPos.log()
-                        }
-                    }
-                }
-            val negLoss =
-                neg.exp().use { expNeg ->
-                    expNeg.add(1f).use { addNeg ->
-                        addNeg.log()
-                    }
-                }
+            val posLoss = pos.neg().use { Activation.softPlus(it) }
+            val negLoss = Activation.softPlus(neg)
             val negAgg =
                 if (useSelfAdversarial) {
                     neg.mul(SELF_ADVERSARIAL_TEMP).use { scaled ->
