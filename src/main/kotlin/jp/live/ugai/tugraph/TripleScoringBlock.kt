@@ -5,9 +5,12 @@ import ai.djl.ndarray.NDList
 import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.Shape
 import ai.djl.nn.AbstractBlock
+import ai.djl.nn.Activation
 import ai.djl.nn.Parameter
 import ai.djl.training.ParameterStore
 import ai.djl.training.initializer.UniformInitializer
+import ai.djl.training.optimizer.Optimizer
+import ai.djl.training.tracker.Tracker
 import ai.djl.util.PairList
 import kotlin.math.sqrt
 
@@ -17,6 +20,7 @@ abstract class TripleScoringBlock(
     numRelations: Long,
     protected val dimension: Long,
     val higherIsBetter: Boolean,
+    relationDimension: Long = dimension,
 ) : AbstractBlock() {
     private val headIndex = NDIndex(":, 0")
     private val relationIndex = NDIndex(":, 1")
@@ -24,12 +28,12 @@ abstract class TripleScoringBlock(
     protected val featureAxis = intArrayOf(1)
 
     init {
-        require(numEntities > 0 && numRelations > 0 && dimension > 0)
+        require(numEntities > 0 && numRelations > 0 && dimension > 0 && relationDimension > 0)
         setInitializer(UniformInitializer(1f / sqrt(dimension.toDouble()).toFloat()), Parameter.Type.WEIGHT)
     }
 
-    private val entities = weight("entities", numEntities, dimension)
-    private val relations = weight("relations", numRelations, dimension)
+    protected val entities = weight("entities", numEntities, dimension)
+    protected val relations = weight("relations", numRelations, relationDimension)
 
     protected fun weight(
         name: String,
@@ -55,7 +59,7 @@ abstract class TripleScoringBlock(
             val parent = input.manager
             val output =
                 parent.newSubManager().use { scope ->
-                    val triples = input.reshape(input.size() / TRIPLE, TRIPLE).also { it.attach(scope) }
+                    val triples = input.reshape(tripleCount(input.shape), TRIPLE).also { it.attach(scope) }
                     val heads = triples.get(headIndex)
                     val relations = triples.get(relationIndex)
                     val tails = triples.get(tailIndex)
@@ -82,5 +86,40 @@ abstract class TripleScoringBlock(
         tailIds: NDArray,
     ): NDArray
 
-    final override fun getOutputShapes(inputs: Array<Shape>): Array<Shape> = Array(inputs.size) { Shape(inputs[it].size() / TRIPLE) }
+    internal open val useBernoulliSampling: Boolean = false
+
+    internal open fun optimizer(): Optimizer = Optimizer.sgd().setLearningRateTracker(Tracker.fixed(LEARNING_RATE)).build()
+
+    internal open fun trainingLoss(
+        pos: NDArray,
+        neg: NDArray,
+    ): NDArray? = null
+
+    internal open fun trainingPenalty(): NDArray? = null
+
+    protected fun logisticLoss(
+        pos: NDArray,
+        neg: NDArray,
+    ): NDArray =
+        pos.neg().use { negated ->
+            Activation.softPlus(negated).use { positiveLoss ->
+                Activation.softPlus(neg).use { negativeLoss ->
+                    negativeLoss.sum(featureAxis).use { positiveLoss.add(it) }.use {
+                        it.div(1 + neg.shape[1])
+                    }
+                }
+            }
+        }
+
+    protected fun adam(): Optimizer = Optimizer.adam().optLearningRateTracker(Tracker.fixed(LEARNING_RATE)).build()
+
+    final override fun getOutputShapes(inputs: Array<Shape>): Array<Shape> = Array(inputs.size) { Shape(tripleCount(inputs[it])) }
+
+    private fun tripleCount(shape: Shape): Long {
+        require(
+            (shape.dimension() == 1 && shape.size() % TRIPLE == 0L) ||
+                (shape.dimension() >= 2 && shape[shape.dimension() - 1] == TRIPLE),
+        ) { "Expected flat triples or a final axis of length $TRIPLE, got $shape." }
+        return shape.size() / TRIPLE
+    }
 }
