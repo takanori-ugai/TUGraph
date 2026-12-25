@@ -4,4 +4,6 @@ import jp.live.ugai.tugraph.demo.runTripleScoringDemo
 import jp.live.ugai.tugraph.demo.trainConvE
 
 /** Train and evaluate ConvE on the bundled graph. */
-fun main() = runTripleScoringDemo("conve", trainModel = ::trainConvE) { entities, relations -> ConvE(entities, relations) }
+fun main() = runConvEDemo()
+
+internal fun runConvEDemo() = runTripleScoringDemo("conve", trainModel = ::trainConvE) { entities, relations -> ConvE(entities, relations) }

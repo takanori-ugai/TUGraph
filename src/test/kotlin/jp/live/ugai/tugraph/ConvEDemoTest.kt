@@ -16,7 +16,7 @@ class ConvEDemoTest {
         PrintStream(buffer, true, Charsets.UTF_8).use { captured ->
             try {
                 System.setOut(captured)
-                main()
+                runConvEDemo()
             } finally {
                 System.setOut(original)
             }
