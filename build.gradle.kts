@@ -107,7 +107,7 @@ tasks {
         }
     }
 
-    val execute by registering(JavaExec::class) {
+    register<JavaExec>("execute") {
         group = "application"
         mainClass.set(
             if (project.hasProperty("mainClass")) {
