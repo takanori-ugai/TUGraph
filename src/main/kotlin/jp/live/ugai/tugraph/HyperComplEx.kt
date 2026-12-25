@@ -799,18 +799,22 @@ class HyperComplEx(
         val outDim = shards.first().shape[1]
         for (i in 0 until shardCount) {
             if (positions[i].isEmpty()) continue
-            val posNd = manager.create(positions[i]).reshape(positions[i].size.toLong(), 1)
-            val localNd = manager.create(locals[i])
             val shardArr = parameterStore.getValue(shards[i], device, training)
-            val gathered = shardArr.get(localNd)
+            // PyTorch reads the saved indices during backward, after DJL releases the creation buffers.
+            val gathered =
+                manager.create(locals[i]).use { local ->
+                    local.duplicate().use { shardArr.get(it) }
+                }
             val currentOut =
                 output ?: manager.zeros(Shape(ids.shape[0], outDim), shardArr.dataType, device)
             output =
-                posNd.broadcast(gathered.shape).use { indices ->
-                    currentOut.scatter(indices, gathered, 0)
+                manager.create(positions[i], Shape(positions[i].size.toLong(), 1)).use { positionsNd ->
+                    positionsNd.duplicate().use { ownedPositions ->
+                        ownedPositions.broadcast(gathered.shape).use { indices ->
+                            currentOut.scatter(indices, gathered, 0)
+                        }
+                    }
                 }
-            posNd.close()
-            localNd.close()
             gathered.close()
             if (currentOut !== output) {
                 currentOut.close()
