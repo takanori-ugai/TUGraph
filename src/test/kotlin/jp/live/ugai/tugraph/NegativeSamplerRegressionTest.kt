@@ -4,6 +4,7 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.train.NegativeSampler
 import jp.live.ugai.tugraph.train.TripleKey
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -27,6 +28,21 @@ class NegativeSamplerRegressionTest {
             sampler.sample(manager, input, 100, false).use { negatives ->
                 for (row in negatives.toLongArray().asList().chunked(3)) {
                     assertFalse(TripleKey(row[0], row[1], row[2]) in known)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun pairedCorruptionExcludesKnownFactsInBothDirections() {
+        NDManager.newBaseManager().use { manager ->
+            val known = setOf(TripleKey(0, 0, 0), TripleKey(1, 0, 0), TripleKey(0, 0, 2))
+            val sampler = NegativeSampler(3, emptyMap(), known, maxResample = 0)
+            val triple = longArrayOf(0, 0, 0)
+            assertTrue(sampler.hasBothCorruptions(triple))
+            manager.create(triple, Shape(1, 3)).use { input ->
+                sampler.samplePaired(manager, input).use { negatives ->
+                    assertArrayEquals(longArrayOf(2, 0, 0, 0, 0, 1), negatives.toLongArray())
                 }
             }
         }

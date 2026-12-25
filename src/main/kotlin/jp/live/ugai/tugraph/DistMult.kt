@@ -148,6 +148,8 @@ class DistMult(
      */
     fun getEntities(): NDArray = getParameters().get("entities").array
 
+    internal fun normalizeEntities() = normalizeEmbeddingRows(getEntities())
+
     /**
      * Get the relation (edge) embeddings.
      *

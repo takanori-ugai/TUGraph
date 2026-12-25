@@ -31,6 +31,7 @@ open class ResultEval(
     val higherIsBetter: Boolean = false,
     /** Whether to perform filtered evaluation by removing other true triples from candidate sets. */
     val filtered: Boolean = false,
+    private val knownTriples: Iterable<LongArray> = inputList,
 ) : AutoCloseable {
     protected val col0Index = NDIndex(":, 0")
     protected val col1Index = NDIndex(":, 1")
@@ -42,7 +43,7 @@ open class ResultEval(
 
     private val tailFilter: Map<PairKey, IntArray> by lazy {
         val map = mutableMapOf<PairKey, MutableSet<Int>>()
-        for (triple in inputList) {
+        for (triple in knownTriples) {
             val head = triple[0]
             val rel = triple[1]
             val tail = triple[2].toInt()
@@ -53,7 +54,7 @@ open class ResultEval(
 
     private val headFilter: Map<PairKey, IntArray> by lazy {
         val map = mutableMapOf<PairKey, MutableSet<Int>>()
-        for (triple in inputList) {
+        for (triple in knownTriples) {
             val rel = triple[1]
             val tail = triple[2]
             val head = triple[0].toInt()
