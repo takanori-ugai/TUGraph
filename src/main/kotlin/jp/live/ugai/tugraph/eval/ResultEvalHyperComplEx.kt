@@ -206,7 +206,6 @@ class ResultEvalHyperComplEx(
             edgesH.close()
             edgesC.close()
             edgesE.close()
-            attn.close()
         }
         return if (outIndex == totalSize) ranks else ranks.copyOf(outIndex)
     }

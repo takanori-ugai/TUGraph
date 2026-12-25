@@ -133,7 +133,7 @@ class TransE(
         val numTriples = inputs[0].size() / TRIPLE
         val outShape = Shape(numTriples)
         return if (inputs.size > 1) {
-            arrayOf(outShape, outShape)
+            arrayOf(outShape, Shape(inputs[1].size() / TRIPLE))
         } else {
             arrayOf(outShape)
         }
@@ -154,15 +154,7 @@ class TransE(
         vararg inputShapes: Shape,
     ) {
         super.initialize(manager, dataType, *inputShapes)
-        val rel = getParameters().valueAt(1).array
-        val norm = rel.norm(sumAxis, true)
-        val safe = norm.maximum(1.0e-12f)
-        try {
-            rel.divi(safe)
-        } finally {
-            safe.close()
-            norm.close()
-        }
+        normalizeEmbeddingRows(getEdges())
     }
 
     /**
@@ -185,14 +177,6 @@ class TransE(
      * Norms smaller than 1e-12 are clamped to 1e-12 to avoid division by zero.
      */
     fun normalize() {
-        val ent = getParameters().valueAt(0).array
-        val norm = ent.norm(sumAxis, true)
-        val safe = norm.maximum(1.0e-12f)
-        try {
-            ent.divi(safe)
-        } finally {
-            safe.close()
-            norm.close()
-        }
+        normalizeEmbeddingRows(getEntities())
     }
 }
