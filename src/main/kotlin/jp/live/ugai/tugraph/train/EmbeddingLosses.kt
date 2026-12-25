@@ -167,7 +167,7 @@ internal class EmbeddingLosses(
             val posConsistency = computeConsistencyLoss(posParts)
             val negConsistency =
                 computeConsistencyLoss(negParts).use { flat ->
-                    weightedNegativeConsistency(flat, negScores, beta)
+                    weightedNegativeConsistency(flat, negScores, HYPERCOMPLEX_BETA)
                 }
             val consistency = posConsistency.use { p -> negConsistency.use { n -> p.add(n) } }
 
