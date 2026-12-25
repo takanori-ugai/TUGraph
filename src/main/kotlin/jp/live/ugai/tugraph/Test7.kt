@@ -54,7 +54,7 @@ fun main() {
             ArrayDataset
                 .Builder()
                 .setData(manager.arange(0, 4), manager.arange(5, 9))
-                .optLabels(manager.ones(Shape(1)), manager.zeros(Shape(1)))
+                .optLabels(manager.ones(Shape(4)), manager.zeros(Shape(4)))
                 .setSampling(20, false)
                 .build()
         dataset.prepare()
