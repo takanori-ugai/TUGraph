@@ -463,8 +463,14 @@ class EmbeddingTrainerTest {
         val transE =
             TransE(numEntities, 1, 2).also {
                 it.initialize(manager, DataType.FLOAT32, triples.shape)
-                it.parameters.get("entities").array.set(floatArrayOf(1f, 0f, 0f, 1f))
-                it.parameters.get("edges").array.set(floatArrayOf(0.2f, -0.2f))
+                it.parameters
+                    .get("entities")
+                    .array
+                    .set(floatArrayOf(1f, 0f, 0f, 1f))
+                it.parameters
+                    .get("edges")
+                    .array
+                    .set(floatArrayOf(0.2f, -0.2f))
             }
         val model = Model.newInstance("transe").also { it.block = transE }
         val config =
