@@ -21,9 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Set up JDK ${{ matrix.java_version }}
+        shell: bash
         env:
-          JDK_HOME: ${{ env[format('JAVA_HOME_{0}_X64', matrix.java_version)] }}
+          JAVA_VERSION: ${{ matrix.java_version }}
         run: |
+          jdk_home_var="JAVA_HOME_${JAVA_VERSION}_X64"
+          JDK_HOME="${!jdk_home_var}"
           test -x "$JDK_HOME/bin/java"
           echo "JAVA_HOME=$JDK_HOME" >> "$GITHUB_ENV"
           echo "$JDK_HOME/bin" >> "$GITHUB_PATH"
