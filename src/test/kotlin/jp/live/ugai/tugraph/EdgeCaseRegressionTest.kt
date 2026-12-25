@@ -225,6 +225,37 @@ class EdgeCaseRegressionTest {
     }
 
     @Test
+    fun testHalfPrecisionNormalizationPreservesZeroRows() {
+        val transE = TransE(2, 1, 2)
+        transE.initialize(manager, DataType.FLOAT16, Shape(1, 3))
+        assertTrue(transE.getEdges().toFloatArray().all { it.isFinite() })
+        transE.getEntities().set(
+            ai.djl.ndarray.index
+                .NDIndex("0, :"),
+            0,
+        )
+        transE.normalize()
+        assertEquals(0f, transE.getEntities().get("0, 0").getFloat())
+        assertTrue(transE.getEntities().toFloatArray().all { it.isFinite() })
+
+        val transR = TransR(2, 1, 2)
+        transR.initialize(manager, DataType.FLOAT16, Shape(1, 3))
+        transR.getEntities().set(
+            ai.djl.ndarray.index
+                .NDIndex("0, :"),
+            0,
+        )
+        transR.getEdges().set(
+            ai.djl.ndarray.index
+                .NDIndex("0, :"),
+            0,
+        )
+        transR.normalize()
+        assertTrue(transR.getEntities().toFloatArray().all { it.isFinite() })
+        assertTrue(transR.getEdges().toFloatArray().all { it == 0f })
+    }
+
+    @Test
     fun testTransENormalizationPreservesUnitNorm() {
         val numEntities = 10L
         val numEdges = 3L
