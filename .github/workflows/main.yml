@@ -35,5 +35,5 @@ jobs:
       - name: Build with Gradle & JDK ${{ matrix.java_version }}
         uses: gradle/gradle-build-action@v3.5.0
         with:
-          arguments: build
+          arguments: ${{ matrix.java_version == 25 && 'build -x detekt' || 'build' }}
           
