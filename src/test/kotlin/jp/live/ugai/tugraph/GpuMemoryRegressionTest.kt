@@ -2,9 +2,9 @@ package jp.live.ugai.tugraph
 
 import ai.djl.Device
 import ai.djl.Model
+import ai.djl.engine.Engine
 import ai.djl.metric.Metrics
 import ai.djl.ndarray.NDList
-import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.DefaultTrainingConfig
@@ -20,11 +20,11 @@ import org.junit.jupiter.api.Test
 class GpuMemoryRegressionTest {
     @Test
     fun transETrainingDoesNotGrowGpuMemory() {
-        assumeTrue(CudaUtils.hasCuda())
-        assumeTrue(CudaUtils.getGpuCount() > 0)
+        val engine = Engine.getEngine("PyTorch")
+        assumeTrue(engine.getGpuCount() > 0, "The loaded PyTorch runtime has no CUDA devices.")
 
         val device = Device.gpu(0)
-        val manager = NDManager.newBaseManager(device)
+        val manager = engine.newBaseManager(device)
         var model: Model? = null
         var trainer: Trainer? = null
         try {
@@ -38,7 +38,7 @@ class GpuMemoryRegressionTest {
                 TransE(numEnt, numRel, dim).also {
                     it.initialize(manager, DataType.FLOAT32, triples.shape)
                 }
-            model = Model.newInstance("transe").also { it.block = transe }
+            model = engine.newModel("transe", device).also { it.block = transe }
 
             val config =
                 DefaultTrainingConfig(Loss.l1Loss())
