@@ -24,7 +24,9 @@ import jp.live.ugai.tugraph.train.HingeLossLoggingListener
  * performs prediction and head/tail evaluations, prints progress and results, and ensures all DJL/NDManager resources
  * are closed before exit.
  */
-fun main(args: Array<String>) {
+fun main(args: Array<String>) = runTransEDemo(args)
+
+internal fun runTransEDemo(args: Array<String>) {
     require(args.isEmpty() || args.size == 2) { "Usage: TestTransE [train.tsv valid.tsv]" }
     NDManager.newBaseManager().use { manager ->
         val tsvReader = TsvToNdarray(manager)
