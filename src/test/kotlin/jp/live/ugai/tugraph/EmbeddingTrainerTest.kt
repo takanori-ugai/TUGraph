@@ -466,11 +466,11 @@ class EmbeddingTrainerTest {
                 it.parameters
                     .get("entities")
                     .array
-                    .set(floatArrayOf(1f, 0f, 0f, 1f))
+                    .set(floatArrayOf(1f, 0f, -1f, 0f))
                 it.parameters
                     .get("edges")
                     .array
-                    .set(floatArrayOf(0.2f, -0.2f))
+                    .set(floatArrayOf(0f, 0f))
             }
         val model = Model.newInstance("transe").also { it.block = transE }
         val config =
