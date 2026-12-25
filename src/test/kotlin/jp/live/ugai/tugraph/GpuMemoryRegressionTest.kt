@@ -5,6 +5,7 @@ import ai.djl.Model
 import ai.djl.engine.Engine
 import ai.djl.metric.Metrics
 import ai.djl.ndarray.NDList
+import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.DefaultTrainingConfig
