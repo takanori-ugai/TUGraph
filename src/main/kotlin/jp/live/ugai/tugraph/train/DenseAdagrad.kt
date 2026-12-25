@@ -2,6 +2,7 @@ package jp.live.ugai.tugraph.train
 
 import ai.djl.Device
 import ai.djl.ndarray.NDArray
+import ai.djl.ndarray.types.DataType
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.ParameterTracker
 import ai.djl.training.tracker.Tracker
@@ -52,7 +53,14 @@ class DenseAdagrad(
         }
 
         grad.manager.newSubManager().use { tempManager ->
-            var gradWork: NDArray = grad
+            val workType =
+                if (weight.dataType == DataType.FLOAT16 || weight.dataType == DataType.BFLOAT16) {
+                    DataType.FLOAT32
+                } else {
+                    weight.dataType
+                }
+            var gradWork =
+                if (grad.dataType == workType) grad else grad.toType(workType, false).also { it.attach(tempManager) }
             if (rescaleGrad != 1.0f) {
                 gradWork = gradWork.mul(rescaleGrad).also { it.attach(tempManager) }
             }
@@ -60,13 +68,15 @@ class DenseAdagrad(
                 gradWork = gradWork.clip(-clipGrad, clipGrad).also { it.attach(tempManager) }
             }
             if (wd != 0f) {
-                val wdTerm = weight.mul(wd).also { it.attach(tempManager) }
+                val weightWork =
+                    if (weight.dataType == workType) weight else weight.toType(workType, false).also { it.attach(tempManager) }
+                val wdTerm = weightWork.mul(wd).also { it.attach(tempManager) }
                 gradWork = gradWork.add(wdTerm).also { it.attach(tempManager) }
             }
 
             val state =
                 withDefaultState(history, name, weight.device) {
-                    weight.zerosLike()
+                    weight.manager.zeros(weight.shape, workType, weight.device)
                 }
             gradWork.mul(gradWork).use { gradSq ->
                 state.addi(gradSq)
