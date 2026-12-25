@@ -5,7 +5,6 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.NEGATIVE_RESAMPLE_CAP
 import jp.live.ugai.tugraph.TRIPLE
-import org.slf4j.Logger
 import java.util.concurrent.ThreadLocalRandom
 
 /**
@@ -16,14 +15,40 @@ import java.util.concurrent.ThreadLocalRandom
  * @param numEntities Total number of entities available for sampling.
  * @param bernoulliProb Relation-specific probabilities for head corruption.
  * @param inputSet Set of known triples used to avoid false negatives.
- * @param logger Logger for warnings when resampling fails.
  */
 internal class NegativeSampler(
     private val numEntities: Long,
     private val bernoulliProb: Map<Long, Float>,
     private val inputSet: Set<TripleKey>,
-    private val logger: Logger,
+    private val maxResample: Int = NEGATIVE_RESAMPLE_CAP,
 ) {
+    // Count distinct known corruptions for each fixed pair.
+    private val knownHeads = inputSet.groupingBy { it.rel to it.tail }.eachCount()
+    private val knownTails = inputSet.groupingBy { it.head to it.rel }.eachCount()
+
+    fun hasNegative(triple: LongArray): Boolean =
+        (knownHeads[triple[1] to triple[2]] ?: 0).toLong() < numEntities ||
+            (knownTails[triple[0] to triple[1]] ?: 0).toLong() < numEntities
+
+    private fun findNegative(
+        head: Long,
+        rel: Long,
+        tail: Long,
+    ): TripleKey? {
+        val start = ThreadLocalRandom.current().nextLong(numEntities)
+        for (offset in 0L until numEntities) {
+            val id = (start + offset) % numEntities
+            val candidate = TripleKey(id, rel, tail)
+            if (id != head && candidate !in inputSet) return candidate
+        }
+        for (offset in 0L until numEntities) {
+            val id = (start + offset) % numEntities
+            val candidate = TripleKey(head, rel, id)
+            if (id != tail && candidate !in inputSet) return candidate
+        }
+        return null
+    }
+
     /**
      * Samples negative triples for the provided batch.
      *
@@ -51,7 +76,6 @@ internal class NegativeSampler(
             "Negative sample array exceeds Int capacity ($totalElements elements)."
         }
         val negatives = LongArray(totalElements.toInt())
-        val maxResample = NEGATIVE_RESAMPLE_CAP
         val flat = input.toLongArray()
         for (i in 0 until batchCount) {
             val base = i * TRIPLE.toInt()
@@ -94,14 +118,11 @@ internal class NegativeSampler(
                     negatives[negBase + 1] = checkTriplet.rel
                     negatives[negBase + 2] = checkTriplet.tail
                 } else {
-                    negatives[negBase] = fst
-                    negatives[negBase + 1] = sec
-                    negatives[negBase + 2] = trd
-                    logger.warn(
-                        "Negative resample cap hit ({} attempts) for batch row {}.",
-                        maxResample,
-                        i,
-                    )
+                    val fallback = findNegative(fst, sec, trd)
+                    checkNotNull(fallback) { "No valid negative exists for ($fst, $sec, $trd)." }
+                    negatives[negBase] = fallback.head
+                    negatives[negBase + 1] = fallback.rel
+                    negatives[negBase + 2] = fallback.tail
                 }
             }
         }
