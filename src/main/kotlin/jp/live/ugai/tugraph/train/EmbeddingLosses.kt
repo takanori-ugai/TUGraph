@@ -56,20 +56,8 @@ internal class EmbeddingLosses(
     ): NDArray =
         if (useSimilarityLoss) {
             // softplus(-pos) + softplus(neg)
-            val posLoss =
-                pos.neg().use { negPos ->
-                    negPos.exp().use { expPos ->
-                        expPos.add(1f).use { addPos ->
-                            addPos.log()
-                        }
-                    }
-                }
-            val negLoss =
-                neg.exp().use { expNeg ->
-                    expNeg.add(1f).use { addNeg ->
-                        addNeg.log()
-                    }
-                }
+            val posLoss = pos.neg().use { Activation.softPlus(it) }
+            val negLoss = Activation.softPlus(neg)
             val negAgg =
                 if (useSelfAdversarial) {
                     neg.mul(SELF_ADVERSARIAL_TEMP).use { scaled ->
@@ -175,38 +163,7 @@ internal class EmbeddingLosses(
             val posScores = posParts.total
             val negScores = rawNegTotal.reshape(posScores.shape[0], numNegatives.toLong())
 
-            val gamma = HYPERCOMPLEX_GAMMA
-            val beta = HYPERCOMPLEX_BETA
-            val posLogSig =
-                posScores
-                    .neg()
-                    .add(gamma)
-                    .use { shifted ->
-                        Activation.sigmoid(shifted).use { sig ->
-                            sig.log()
-                        }
-                    }
-            val negLogSig =
-                negScores
-                    .sub(gamma)
-                    .use { shifted ->
-                        Activation.sigmoid(shifted).use { sig ->
-                            sig.log()
-                        }
-                    }
-            val posLoss = posLogSig.use { it.neg() }
-            val weights = negScores.mul(beta).use { it.softmax(1) }
-            val negLoss =
-                weights.use { w ->
-                    negLogSig.use { nls ->
-                        w.mul(nls).use { weightedNeg ->
-                            weightedNeg.sum(intArrayOf(1)).use { summed ->
-                                summed.neg()
-                            }
-                        }
-                    }
-                }
-            val rankLoss = posLoss.use { p -> negLoss.use { n -> p.add(n) } }
+            val rankLoss = computeHyperComplExRankingLoss(posScores, negScores)
 
             val posConsistency = computeConsistencyLoss(posParts)
             val negConsistency = computeConsistencyLoss(negParts)
@@ -239,6 +196,26 @@ internal class EmbeddingLosses(
             negParts.complex.close()
             negParts.euclidean.close()
         }
+    }
+
+    internal fun computeHyperComplExRankingLoss(
+        posScores: NDArray,
+        negScores: NDArray,
+    ): NDArray {
+        val gamma = HYPERCOMPLEX_GAMMA
+        val beta = HYPERCOMPLEX_BETA
+        val positiveLoss = posScores.neg().use { neg -> neg.add(gamma).use { Activation.softPlus(it) } }
+        val negativeLoss =
+            negScores.mul(beta).use { scaled ->
+                scaled.softmax(1).use { weights ->
+                    negScores.sub(gamma).use { shifted ->
+                        Activation.softPlus(shifted).use { losses ->
+                            weights.mul(losses).use { weighted -> weighted.sum(intArrayOf(1)) }
+                        }
+                    }
+                }
+            }
+        return positiveLoss.use { p -> negativeLoss.use { n -> p.add(n) } }
     }
 
     private fun computeConsistencyLoss(parts: HyperComplEx.ScoreParts): NDArray {

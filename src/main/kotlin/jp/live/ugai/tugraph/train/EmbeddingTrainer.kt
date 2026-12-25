@@ -69,13 +69,13 @@ class EmbeddingTrainer(
         val numRelations = capacity?.relations ?: Long.MAX_VALUE
         require(rawTriples.size() % TRIPLE == 0L) { "Input must contain complete triples." }
         require(rawTriples.dataType == DataType.INT64 || rawTriples.dataType == DataType.INT32) { "Triple IDs must be integers." }
-        numOfTriples = rawTriples.size() / TRIPLE
+        val tripleCount = rawTriples.size() / TRIPLE
         require(rawTriples.size() <= Int.MAX_VALUE.toLong()) {
-            "Dataset exceeds host array indexing capacity (numOfTriples=$numOfTriples)."
+            "Dataset exceeds host array indexing capacity (numOfTriples=$tripleCount)."
         }
         // Own a host snapshot: the negative sampler needs these IDs anyway, and callers may mutate rawTriples.
-        triples = rawTriples.readLongIds()
-        val totalTriples = numOfTriples.toInt()
+        val flat = rawTriples.readLongIds()
+        val totalTriples = tripleCount.toInt()
         var maxRelation = -1L
         val relCounts = mutableMapOf<Long, Int>()
         val headSets = mutableMapOf<Long, MutableSet<Long>>()
@@ -84,9 +84,9 @@ class EmbeddingTrainer(
 
         var idx = 0
         repeat(totalTriples) {
-            val head = triples[idx]
-            val rel = triples[idx + 1]
-            val tail = triples[idx + 2]
+            val head = flat[idx]
+            val rel = flat[idx + 1]
+            val tail = flat[idx + 2]
             idx += 3
             require(head in 0 until numOfEntities && tail in 0 until numOfEntities) { "Entity ID out of range." }
             require(rel in 0 until numRelations) { "Relation ID out of range." }
@@ -108,7 +108,18 @@ class EmbeddingTrainer(
                 val hpt = count.toFloat() / tails
                 tph / (tph + hpt)
             }
-        sampler = NegativeSampler(numOfEntities, bernoulliProb, inputSet, logger)
+        sampler = NegativeSampler(numOfEntities, bernoulliProb, inputSet)
+        val usable = inputList.filter(sampler::hasNegative)
+        numOfTriples = usable.size.toLong()
+        triples =
+            if (usable.isEmpty() || usable.size == totalTriples) {
+                flat
+            } else {
+                logger.warn("Skipping {} triples with no valid negative candidates.", totalTriples - usable.size)
+                LongArray(usable.size * TRIPLE.toInt()).also { filtered ->
+                    usable.forEachIndexed { index, row -> row.copyInto(filtered, index * TRIPLE.toInt()) }
+                }
+            }
     }
 
     /**
@@ -138,7 +149,7 @@ class EmbeddingTrainer(
 
     private fun validateInputs() {
         val numTriplesInt = numOfTriples.toInt()
-        require(numTriplesInt > 0) { "No triples available for training (numOfTriples=0)." }
+        require(numTriplesInt > 0) { "No triples with valid negative candidates are available for training." }
     }
 
     private fun buildTrainingPlan(): TrainingPlan {

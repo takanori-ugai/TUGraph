@@ -99,6 +99,9 @@ tasks {
 
     jacocoTestReport {
         dependsOn(test) // tests are required to run before generating the report
+        reports {
+            xml.required.set(true)
+        }
     }
 
     withType<ShadowJar> {
@@ -107,7 +110,7 @@ tasks {
         }
     }
 
-    val execute by registering(JavaExec::class) {
+    register<JavaExec>("execute") {
         group = "application"
         mainClass.set(
             if (project.hasProperty("mainClass")) {
