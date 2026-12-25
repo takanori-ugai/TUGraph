@@ -87,7 +87,12 @@ class EmbeddingTrainerTest {
                 override fun onEpoch(trainer: Trainer) {
                     epoch++
                     val best = epoch == EVAL_EVERY
-                    val values = if (best) floatArrayOf(0f, 1f, 3f) else floatArrayOf(0f, 3f, 1f)
+                    val values =
+                        when (epoch) {
+                            EVAL_EVERY -> floatArrayOf(0f, 1f, 3f)
+                            3 * EVAL_EVERY -> floatArrayOf(0f, 1f, Float.NaN)
+                            else -> floatArrayOf(0f, 3f, 1f)
+                        }
                     manager.create(values, Shape(3, 1)).use {
                         transE.getEntities().set(NDIndex(":"), it)
                     }
@@ -105,9 +110,9 @@ class EmbeddingTrainerTest {
             model.newTrainer(config).use { trainer ->
                 trainer.initialize(shape)
                 trainer.metrics = Metrics()
-                EmbeddingTrainer(manager.newSubManager(), input, 3, trainer, 3 * EVAL_EVERY).use {
-                    it.training(listOf(longArrayOf(0, 0, 1)), patience = 1)
-                    assertEquals(2 * EVAL_EVERY, it.lossList.size)
+                EmbeddingTrainer(manager.newSubManager(), input, 3, trainer, 4 * EVAL_EVERY).use {
+                    it.training(listOf(longArrayOf(0, 0, 1)), patience = 2)
+                    assertEquals(3 * EVAL_EVERY, it.lossList.size)
                 }
                 assertEquals(2, trainer.metrics.getMetric("validation_mean_rank").size)
                 assertEquals(listOf(0f, 1f, 3f), transE.getEntities().toFloatArray().toList())

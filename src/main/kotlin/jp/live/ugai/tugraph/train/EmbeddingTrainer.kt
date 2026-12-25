@@ -22,6 +22,7 @@ import jp.live.ugai.tugraph.TRANSE_MAX_EPOCHS
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransE
 import jp.live.ugai.tugraph.TransR
+import jp.live.ugai.tugraph.eval.NonFiniteTransEScore
 import jp.live.ugai.tugraph.eval.ResultEvalTransE
 import java.util.concurrent.ThreadLocalRandom
 import kotlin.math.min
@@ -137,6 +138,7 @@ class EmbeddingTrainer(
         patience: Int = 5,
     ) {
         val block = requireNotNull(transE) { "Mean-rank early stopping is supported for TransE." }
+        validateInputs()
         require(epoch > 0 && patience > 0) { "Epochs and validation patience must be positive." }
         require(validationTriples.isNotEmpty()) { "TransE early stopping requires validation triples." }
         for (row in validationTriples) {
@@ -162,15 +164,23 @@ class EmbeddingTrainer(
             trainer.model.newPredictor(NoopTranslator(), entities.device).use { predictor ->
                 train(minOf(epoch, TRANSE_MAX_EPOCHS)) { epochIndex ->
                     val rank =
-                        ResultEvalTransE(
-                            validationTriples,
-                            snapshots.newSubManager(),
-                            predictor,
-                            numOfEntities,
-                            block,
-                        ).use { it.meanRank() }
-                    logger.info("TransE epoch {} raw validation mean rank: {}", epochIndex, rank)
-                    trainer.metrics?.addMetric("validation_mean_rank", rank)
+                        try {
+                            ResultEvalTransE(
+                                validationTriples,
+                                snapshots.newSubManager(),
+                                predictor,
+                                numOfEntities,
+                                block,
+                                checkFiniteScores = true,
+                            ).use { it.meanRank() }
+                        } catch (e: NonFiniteTransEScore) {
+                            logger.warn("Skipping TransE checkpoint at epoch {}: {}", epochIndex, e.message)
+                            Double.POSITIVE_INFINITY
+                        }
+                    if (rank.isFinite()) {
+                        logger.info("TransE epoch {} raw validation mean rank: {}", epochIndex, rank)
+                        trainer.metrics?.addMetric("validation_mean_rank", rank)
+                    }
                     if (rank < bestRank) {
                         bestRank = rank
                         bestEpoch = epochIndex
@@ -183,6 +193,7 @@ class EmbeddingTrainer(
                     checksWithoutImprovement >= patience
                 }
             }
+            check(bestEpoch > 0) { "No TransE checkpoint had finite validation scores." }
             entities.set(allRows, bestEntities)
             relations.set(allRows, bestRelations)
             logger.info("Restored TransE parameters from epoch {} (raw validation mean rank {}).", bestEpoch, bestRank)
@@ -219,6 +230,12 @@ class EmbeddingTrainer(
     private fun validateInputs() {
         val numTriplesInt = numOfTriples.toInt()
         require(numTriplesInt > 0) { "No triples with valid negative candidates are available for training." }
+        transE?.let { block ->
+            val device = trainer.devices.singleOrNull()
+            require(device == manager.device && device == block.getEntities().device && device == block.getEdges().device) {
+                "TransE training requires one device shared by the trainer, batches, and embedding parameters."
+            }
+        }
     }
 
     private fun buildTrainingPlan(): TrainingPlan {
