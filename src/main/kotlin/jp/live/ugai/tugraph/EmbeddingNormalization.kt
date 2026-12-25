@@ -19,3 +19,15 @@ internal fun normalizeEmbeddingRows(embedding: NDArray) {
         }
     }
 }
+
+/** Projects rows onto the unit L2 ball, preserving the gradient through the projection. */
+internal fun clipEmbeddingRows(embedding: NDArray): NDArray {
+    if (embedding.dataType == DataType.FLOAT16 || embedding.dataType == DataType.BFLOAT16) {
+        return embedding.toType(DataType.FLOAT32, false).use { work ->
+            clipEmbeddingRows(work).use { it.toType(embedding.dataType, false) }
+        }
+    }
+    return embedding.norm(intArrayOf(1), true).use { norm ->
+        norm.maximum(1f).use { divisor -> embedding.div(divisor) }
+    }
+}

@@ -1,92 +1,143 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.Model
-import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
+import ai.djl.ndarray.types.Shape
 import ai.djl.training.DefaultTrainingConfig
-import ai.djl.training.listener.EpochTrainingListener
 import ai.djl.training.loss.Loss
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
 import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.demo.newTrainer
+import jp.live.ugai.tugraph.eval.ResultEvalTransE
 import jp.live.ugai.tugraph.eval.ResultEvalTransR
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
-import jp.live.ugai.tugraph.train.HingeLossLoggingListener
+import jp.live.ugai.tugraph.train.TripleKey
 
-/**
- * Runs an end-to-end example that trains and evaluates a TransR embedding model from CSV data.
- *
- * This function performs the complete workflow for the example:
- * - Reads triples from "data/sample.csv" into an NDArray and converts them to a list of long triples.
- * - Constructs and initializes a TransR model and wraps it in a DJL Model and predictor.
- * - Configures an optimizer and training setup, creates a Trainer, and runs embedding training via EmbeddingTrainer.
- * - Prints training results, learned entity and edge embeddings, and a sample model prediction.
- * - Evaluates head and tail prediction performance using ResultEvalTransR and prints the evaluation results.
- * - Closes all managed resources before exiting.
- */
-fun main() {
+/** Runs the bundled demo or the paper's FB15k link prediction configuration on three ID-mapped splits. */
+fun main(args: Array<String>) {
+    require(args.isEmpty() || args.size == 3) { "Usage: TestTransR [train.tsv valid.tsv test.tsv]" }
     NDManager.newBaseManager().use { manager ->
-        val csvReader = CsvToNdarray(manager)
-        val input = csvReader.read("data/sample.csv")
-        println(input)
-        val triples = buildTriplesInfo(input)
-        val transr =
-            TransR(triples.numEntities, triples.numEdges, DIMENSION).also {
-                it.initialize(manager, DataType.FLOAT32, input.shape)
+        val tsv = TsvToNdarray(manager)
+        val paperSettings = args.isNotEmpty()
+        val input = if (paperSettings) tsv.read(args[0]) else CsvToNdarray(manager).read("data/sample.csv")
+        val training = buildTriplesInfo(input)
+        val validation =
+            args.getOrNull(1)?.let { path ->
+                tsv.read(path).use { buildTriplesInfo(it) }
             }
-        val model =
-            Model.newInstance("transR").also {
-                it.block = transr
+        val test =
+            args.getOrNull(2)?.let { path ->
+                tsv.read(path).use { buildTriplesInfo(it) }
+            } ?: training
+        val numEntities = maxOf(training.numEntities, validation?.numEntities ?: 0, test.numEntities)
+        val numRelations = maxOf(training.numEdges, validation?.numEdges ?: 0, test.numEdges)
+        val dimension = if (paperSettings) 50L else DIMENSION
+        val batchSize = if (paperSettings) 4800 else BATCH_SIZE
+        val transR = TransR(numEntities, numRelations, dimension)
+        transR.initialize(manager, DataType.FLOAT32, input.shape)
+
+        val transE = TransE(numEntities, numRelations, dimension)
+        Model.newInstance("transr-pretraining", manager.device).use { model ->
+            model.block = transE
+            val config = sgdConfig(manager, if (paperSettings) 0.01f else LEARNING_RATE)
+            newTrainer(model, config, Shape(BATCH_SIZE.toLong(), TRIPLE)).use { trainer ->
+                val epochs = if (validation == null) NEPOCH else 1000
+                EmbeddingTrainer(manager.newSubManager(), input, numEntities, trainer, epochs).use {
+                    if (validation == null) {
+                        it.training()
+                    } else {
+                        pretrainForTransR(manager, model, transE, it, validation.inputList)
+                    }
+                }
+                transR.initializeFromTransE(transE)
             }
-        val predictor = model.newPredictor(NoopTranslator())
-
-        val lrt = Tracker.fixed(LEARNING_RATE)
-        val sgd = Optimizer.sgd().setLearningRateTracker(lrt).build()
-
-        val config =
-            DefaultTrainingConfig(Loss.l1Loss()) // Placeholder loss; EmbeddingTrainer computes its own.
-                .optOptimizer(sgd) // Optimizer (loss function)
-                .optDevices(manager.engine.getDevices(1)) // single GPU
-                .addTrainingListeners(EpochTrainingListener(), HingeLossLoggingListener()) // Hinge loss logging
-
-        val trainer = newTrainer(model, config, input.shape)
-
-        val eTrainer = EmbeddingTrainer(manager.newSubManager(), input, triples.numEntities, trainer, NEPOCH)
-        eTrainer.training()
-        println(trainer.trainingResult)
-        eTrainer.close()
-        trainer.close()
-
-        println(transr.getEdges())
-        println(transr.getEntities())
-
-        val test = manager.create(longArrayOf(1, 1, 2))
-        println(predictor.predict(NDList(test)).singletonOrThrow())
-
-        val result =
-            ResultEvalTransR(
-                triples.inputList,
-                manager.newSubManager(),
-                predictor,
-                triples.numEntities,
-                transR = transr,
-            )
-        println("Tail")
-        result.getTailResult().forEach {
-            println("${it.key} : ${it.value}")
         }
-        println("Head")
-        result.getHeadResult().forEach {
-            println("${it.key} : ${it.value}")
+
+        Model.newInstance("transr", manager.device).use { model ->
+            model.block = transR
+            val config = sgdConfig(manager, if (paperSettings) 0.001f else LEARNING_RATE)
+            newTrainer(model, config, Shape(batchSize.toLong(), TRIPLE)).use { trainer ->
+                val epochs = if (paperSettings) 500 else NEPOCH
+                EmbeddingTrainer(manager.newSubManager(), input, numEntities, trainer, epochs).use {
+                    it.training(batchSize)
+                }
+                println(trainer.trainingResult)
+            }
+
+            val knownTriples = training.inputList + validation?.inputList.orEmpty() + test.inputList
+            model.newPredictor(NoopTranslator(), manager.device).use { predictor ->
+                val modes = if (paperSettings) listOf(false, true) else listOf(false)
+                for (filtered in modes) {
+                    ResultEvalTransR(
+                        test.inputList,
+                        manager.newSubManager(),
+                        predictor,
+                        numEntities,
+                        transR,
+                        filtered = filtered,
+                        knownTriples = knownTriples,
+                    ).use { result ->
+                        val mode = if (filtered) "Filtered" else "Raw"
+                        println("$mode ${result.linkPredictionSummary()}")
+                    }
+                }
+            }
         }
-        result.close()
-        predictor.close()
-        model.close()
     }
 }
 
-/** Marker class for TestTransR example. */
-class TestTransR
+private fun pretrainForTransR(
+    manager: NDManager,
+    model: Model,
+    transE: TransE,
+    trainer: EmbeddingTrainer,
+    validation: List<LongArray>,
+) {
+    val trainingKeys = trainer.inputList.mapTo(HashSet()) { TripleKey(it[0], it[1], it[2]) }
+    require(validation.none { TripleKey(it[0], it[1], it[2]) in trainingKeys }) {
+        "TransR pretraining requires a validation split disjoint from the training split."
+    }
+    val entities = transE.getEntities()
+    val relations = transE.getEdges()
+    val allRows = NDIndex(":")
+    manager.newSubManager().use { snapshots ->
+        val bestEntities = entities.duplicate().also { it.attach(snapshots) }
+        val bestRelations = relations.duplicate().also { it.attach(snapshots) }
+        var bestRank = Double.POSITIVE_INFINITY
+        var bestEpoch = 0
+        var checksWithoutImprovement = 0
+        model.newPredictor(NoopTranslator(), manager.device).use { predictor ->
+            trainer.trainingWithValidation { epoch ->
+                val rank =
+                    ResultEvalTransE(validation, snapshots.newSubManager(), predictor, transE.numEnt, transE).use {
+                        it.linkPredictionSummary().getValue("MR")
+                    }
+                if (rank < bestRank) {
+                    bestRank = rank
+                    bestEpoch = epoch
+                    checksWithoutImprovement = 0
+                    bestEntities.set(allRows, entities)
+                    bestRelations.set(allRows, relations)
+                } else {
+                    checksWithoutImprovement++
+                }
+                checksWithoutImprovement >= 5
+            }
+        }
+        entities.set(allRows, bestEntities)
+        relations.set(allRows, bestRelations)
+        println("TransR pretraining checkpoint: epoch $bestEpoch, raw validation mean rank $bestRank")
+    }
+}
+
+private fun sgdConfig(
+    manager: NDManager,
+    learningRate: Float,
+): DefaultTrainingConfig =
+    DefaultTrainingConfig(Loss.l1Loss())
+        .optOptimizer(Optimizer.sgd().setLearningRateTracker(Tracker.fixed(learningRate)).build())
+        .optDevices(arrayOf(manager.device))
