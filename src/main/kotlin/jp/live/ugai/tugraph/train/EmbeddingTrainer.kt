@@ -48,7 +48,7 @@ class EmbeddingTrainer(
     private val trainer: Trainer,
     private val epoch: Int,
     private val enableMatryoshka: Boolean = false,
-    private val prefetchNegatives: Boolean = System.getenv("TUGRAPH_PREFETCH_NEGATIVES").equals("true", ignoreCase = true),
+    private val prefetchNegatives: Boolean = System.getenv("TUGRAPH_PREFETCH_NEGATIVES")?.toBoolean() ?: true,
 ) : java.io.Closeable {
     private val triples: LongArray
     private val validatedBounds: TripleIdBounds
