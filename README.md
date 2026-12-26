@@ -174,6 +174,22 @@ with known positives filtered across all splits and saves the projector and
 graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
 evaluation require substantial compute on benchmark-scale graphs.
 
+## CustomizE
+
+The Kotlin/DJL implementation of the [CustomizE ComplEx variant](https://aclanthology.org/2025.coling-main.604.pdf)
+uses frequency buckets, straight-through dimension selection, and per-dimension alignment.
+It trains the selector and the ComplEx parameters on separate splits of each shuffled training epoch.
+The outer update uses the paper's one-step approximation with a central finite difference for the mixed derivative.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestCustomizE \
+  --args="train.tsv valid.tsv test.tsv 20 64,128,256,512,768 512"
+```
+
+Inputs are zero-based, whitespace-separated `head relation tail` files. The optional arguments are epochs, complex dimensions, and batch size.
+The example reports filtered head/tail MRR and Hits@1/3/10, together with a histogram of selected dimensions.
+The candidate embedding tables remain dense during optimization. The example uses the repository's DenseAdagrad optimizer.
+
 ## License
 
 [Apache License 2.0](LICENSE).
