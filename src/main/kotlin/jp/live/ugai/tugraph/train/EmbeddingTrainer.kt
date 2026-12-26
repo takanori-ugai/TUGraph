@@ -213,19 +213,27 @@ class EmbeddingTrainer(
         state: TrainingState,
     ): Float {
         var epochLoss = 0f
-        var start = 0
-        var batchesRemaining = min(DISTMULT_BATCHES_PER_EPOCH, plan.numTriplesInt)
-        while (start < plan.numTriplesInt) {
-            val remaining = plan.numTriplesInt - start
-            val size = if (distMult != null) (remaining - 1) / batchesRemaining + 1 else min(plan.batchSize, remaining)
-            val end = start + size
-            epochLoss += trainBatch(plan, state, start, end)
-            stepAndPostUpdate(plan, start, end)
-            start = end
-            batchesRemaining--
+        for (batch in epochBatches(plan)) {
+            val end = batch.last + 1
+            epochLoss += trainBatch(plan, state, batch.first, end)
+            stepAndPostUpdate(plan, batch.first, end)
         }
         return epochLoss
     }
+
+    private fun epochBatches(plan: TrainingPlan): Sequence<IntRange> =
+        sequence {
+            var start = 0
+            var batchesRemaining = min(DISTMULT_BATCHES_PER_EPOCH, plan.numTriplesInt)
+            while (start < plan.numTriplesInt) {
+                val remaining = plan.numTriplesInt - start
+                val size = if (distMult != null) (remaining - 1) / batchesRemaining + 1 else min(plan.batchSize, remaining)
+                val end = start + size
+                yield(start until end)
+                start = end
+                batchesRemaining--
+            }
+        }
 
     private fun trainBatch(
         plan: TrainingPlan,
@@ -460,9 +468,9 @@ class EmbeddingTrainer(
         plan: TrainingPlan,
     ): Float {
         var lossSum = 0f
-        var start = 0
-        while (start < plan.numTriplesInt) {
-            val end = min(start + plan.batchSize, plan.numTriplesInt)
+        for (batch in epochBatches(plan)) {
+            val start = batch.first
+            val end = batch.last + 1
             manager.newSubManager().use { batchManager ->
                 val sample =
                     data.get(NDIndex("$start:$end")).also {
@@ -532,7 +540,6 @@ class EmbeddingTrainer(
                     }
                 }
             }
-            start = end
         }
         return lossSum / plan.numTriplesInt
     }
