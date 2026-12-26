@@ -81,16 +81,7 @@ class ResultEvalDistMult(
                                 val scores = baseMul.matMul(entityChunkT)
                                 scores.use { sc ->
                                     requireFiniteScores(sc)
-                                    batchManager.arange(chunkStart, chunkEnd, 1, DataType.INT64).use { ids ->
-                                        batch.trueEntityCol.neq(ids).use { otherEntities ->
-                                            val cmp = if (higherIsBetter) sc.gt(trueScore) else sc.lt(trueScore)
-                                            cmp.use {
-                                                it.logicalAnd(otherEntities).use { better ->
-                                                    better.sum(intArrayOf(1)).use { countBetter.addi(it) }
-                                                }
-                                            }
-                                        }
-                                    }
+                                    accumulateBetter(countBetter, sc, trueScore, trueEntityCol, batch.trueIds, chunkStart)
                                 }
                             }
                         }

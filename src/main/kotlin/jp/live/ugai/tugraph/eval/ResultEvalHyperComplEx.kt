@@ -18,7 +18,8 @@ class ResultEvalHyperComplEx(
     val hyperComplEx: HyperComplEx,
     higherIsBetter: Boolean = true,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     private val sumAxis2d = intArrayOf(1)
     private val sumAxis3d = intArrayOf(2)
 
@@ -174,14 +175,7 @@ class ResultEvalHyperComplEx(
                                             }
                                         scores.use { sc ->
                                             requireFiniteScores(sc)
-                                            val countBetterNd =
-                                                if (higherIsBetter) {
-                                                    sc.gt(trueScore).sum(intArrayOf(1))
-                                                } else {
-                                                    sc.lt(trueScore).sum(intArrayOf(1))
-                                                }
-                                            countBetter.addi(countBetterNd)
-                                            countBetterNd.close()
+                                            accumulateBetter(countBetter, sc, trueScore, trueEntityCol, batch.trueIds, chunkStart)
                                         }
                                     }
                                 }

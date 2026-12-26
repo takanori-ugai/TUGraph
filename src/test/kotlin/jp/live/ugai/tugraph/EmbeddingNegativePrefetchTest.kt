@@ -24,8 +24,8 @@ class EmbeddingNegativePrefetchTest {
             val triples = manager.create(flat.toLongArray(), Shape(flat.size / TRIPLE, TRIPLE))
 
             fun train(prefetch: Boolean): Pair<FloatArray, FloatArray> {
-                Model.newInstance("transe", manager.device).use { model ->
-                    val block = TransE(2, 1, 2)
+                Model.newInstance("transr", manager.device).use { model ->
+                    val block = TransR(2, 1, 2)
                     model.block = block
                     val config =
                         DefaultTrainingConfig(Loss.l1Loss())
@@ -34,6 +34,7 @@ class EmbeddingNegativePrefetchTest {
                     newTrainer(model, config, Shape(BATCH_SIZE.toLong(), TRIPLE)).use { trainer ->
                         manager.create(floatArrayOf(0.8f, 0.6f, 0.6f, 0.8f), Shape(2, 2)).use { it.copyTo(block.getEntities()) }
                         manager.create(floatArrayOf(0.3f, 0.4f), Shape(1, 2)).use { it.copyTo(block.getEdges()) }
+                        manager.create(floatArrayOf(1f, 0f, 0f, 1f), Shape(1, 2, 2)).use { it.copyTo(block.getMatrix()) }
                         EmbeddingTrainer(
                             manager.newSubManager(),
                             triples,
@@ -44,7 +45,7 @@ class EmbeddingNegativePrefetchTest {
                         ).use { training ->
                             training.training()
                             return training.lossList.toFloatArray() to
-                                (block.getEntities().toFloatArray() + block.getEdges().toFloatArray())
+                                (block.getEntities().toFloatArray() + block.getEdges().toFloatArray() + block.getMatrix().toFloatArray())
                         }
                     }
                 }

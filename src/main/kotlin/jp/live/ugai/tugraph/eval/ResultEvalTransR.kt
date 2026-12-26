@@ -111,6 +111,9 @@ class ResultEvalTransR(
                                         base.add(hP).abs().sum(intArrayOf(1))
                                     }.reshape(idxArr.size.toLong(), 1).also { it.attach(relManager) }
 
+                                val targetIds = if (mode == EvalMode.TAIL) tIds else hIds
+                                val hostTargetIds = IntArray(idxArr.size) { batch.trueIds[idxArr[it]] }
+                                val targetCol = targetIds.expandDims(1).also { it.attach(relManager) }
                                 val countBetter =
                                     batchManager.zeros(
                                         Shape(idxArr.size.toLong()),
@@ -138,14 +141,7 @@ class ResultEvalTransR(
                                                     }.also { it.attach(chunkManager) }
                                                 val scores = diff.abs().sum(intArrayOf(2)).also { it.attach(chunkManager) }
                                                 requireFiniteScores(scores)
-                                                val countBetterNd =
-                                                    if (higherIsBetter) {
-                                                        scores.gt(ts2d).sum(intArrayOf(1))
-                                                    } else {
-                                                        scores.lt(ts2d).sum(intArrayOf(1))
-                                                    }
-                                                countBetter.addi(countBetterNd)
-                                                countBetterNd.close()
+                                                accumulateBetter(countBetter, scores, ts2d, targetCol, hostTargetIds, chunkStart)
                                             }
                                         }
                                     chunkStart = chunkEnd
