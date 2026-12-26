@@ -17,7 +17,9 @@ class ResultEvalComplEx(
     val complEx: ComplEx,
     higherIsBetter: Boolean = true,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+    private val checkFiniteScores: Boolean = false,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Compute 1-based ranks for each input example using ComplEx scoring.
      *
@@ -91,6 +93,7 @@ class ResultEvalComplEx(
                             .sum(intArrayOf(1))
                             .reshape(batchSize.toLong(), 1)
                             .also { it.attach(batchManager) }
+                    if (checkFiniteScores) checkFinite(trueScore)
                     val countBetter = batchManager.zeros(Shape(batchSize.toLong()), DataType.INT64)
                     accumulateCountBetter(
                         entities = entities,
@@ -164,6 +167,7 @@ class ResultEvalComplEx(
                 val sc = a.matMul(erT).also { it.attach(chunkManager) }
                 val sc2 = b.matMul(eiT).also { it.attach(chunkManager) }
                 sc.addi(sc2)
+                if (checkFiniteScores) checkFinite(sc)
                 val cmp =
                     if (higherIsBetter) {
                         sc.gt(trueScore)
@@ -174,6 +178,16 @@ class ResultEvalComplEx(
                 countBetter.addi(countBetterNd)
             }
             chunkStart = chunkEnd
+        }
+    }
+
+    private fun checkFinite(scores: NDArray) {
+        scores.isNaN().use { nan ->
+            scores.isInfinite().use { infinite ->
+                nan.logicalOr(infinite).use { invalid ->
+                    invalid.any().use { check(!it.getBoolean()) { "ComplEx ranking encountered a non-finite score." } }
+                }
+            }
         }
     }
 }
