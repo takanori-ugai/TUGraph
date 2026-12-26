@@ -16,12 +16,20 @@ import java.util.concurrent.ConcurrentHashMap
  * @param learningRateTracker Tracker that provides per-parameter learning rates.
  * @param epsilon Numerical stability term added to the denominator.
  * @param builder Optimizer builder used to configure base optimizer settings.
+ * @param epsilonInsideSqrt Places epsilon inside the square root, as in Downhill's AdaGrad.
  */
 class DenseAdagrad(
     private val learningRateTracker: ParameterTracker,
     private val epsilon: Float,
     builder: Optimizer.OptimizerBuilder<*>,
+    private val epsilonInsideSqrt: Boolean,
 ) : Optimizer(builder) {
+    constructor(
+        learningRateTracker: ParameterTracker,
+        epsilon: Float,
+        builder: Optimizer.OptimizerBuilder<*>,
+    ) : this(learningRateTracker, epsilon, builder, false)
+
     private val history: MutableMap<String, MutableMap<Device, NDArray>> = ConcurrentHashMap()
 
     /**
@@ -81,12 +89,16 @@ class DenseAdagrad(
             gradWork.mul(gradWork).use { gradSq ->
                 state.addi(gradSq)
             }
-            state.sqrt().use { sqrtState ->
-                sqrtState.add(epsilon).use { denom ->
-                    gradWork.mul(lr).use { scaled ->
-                        scaled.div(denom).use { update ->
-                            weight.subi(update)
-                        }
+            val denominator =
+                if (epsilonInsideSqrt) {
+                    state.add(epsilon).use { it.sqrt() }
+                } else {
+                    state.sqrt().use { it.add(epsilon) }
+                }
+            denominator.use { denom ->
+                gradWork.mul(lr).use { scaled ->
+                    scaled.div(denom).use { update ->
+                        weight.subi(update)
                     }
                 }
             }
@@ -96,6 +108,7 @@ class DenseAdagrad(
     class Builder : Optimizer.OptimizerBuilder<Builder>() {
         private var learningRateTracker: ParameterTracker = Tracker.fixed(0.001f)
         private var epsilon: Float = 1.0e-8f
+        private var epsilonInsideSqrt: Boolean = false
 
         /**
          * Sets the tracker used to obtain per-parameter learning rates.
@@ -119,6 +132,11 @@ class DenseAdagrad(
             return this
         }
 
+        internal fun optEpsilonInsideSqrt(): Builder {
+            epsilonInsideSqrt = true
+            return this
+        }
+
         /**
          * Provide the current builder instance for method chaining.
          *
@@ -131,7 +149,7 @@ class DenseAdagrad(
          *
          * @return A new DenseAdagrad instance configured with the builder's learningRateTracker and epsilon.
          */
-        fun build(): DenseAdagrad = DenseAdagrad(learningRateTracker, epsilon, this)
+        fun build(): DenseAdagrad = DenseAdagrad(learningRateTracker, epsilon, this, epsilonInsideSqrt)
     }
 
     companion object {

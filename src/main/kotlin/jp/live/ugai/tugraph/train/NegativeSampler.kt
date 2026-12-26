@@ -30,6 +30,69 @@ internal class NegativeSampler(
         (knownHeads[triple[1] to triple[2]] ?: 0).toLong() < numEntities ||
             (knownTails[triple[0] to triple[1]] ?: 0).toLong() < numEntities
 
+    fun hasBothCorruptions(triple: LongArray): Boolean =
+        (knownHeads[triple[1] to triple[2]] ?: 0).toLong() < numEntities &&
+            (knownTails[triple[0] to triple[1]] ?: 0).toLong() < numEntities
+
+    /** Samples one head corruption and one tail corruption per training triple. */
+    fun samplePaired(
+        manager: NDManager,
+        input: NDArray,
+    ): NDArray = samplePaired(manager, input.toLongArray())
+
+    fun samplePaired(
+        manager: NDManager,
+        input: LongArray,
+    ): NDArray {
+        val flat = input
+        val negatives = LongArray(Math.multiplyExact(flat.size, 2))
+        val random = ThreadLocalRandom.current()
+        for (start in flat.indices step TRIPLE.toInt()) {
+            val head = flat[start]
+            val relation = flat[start + 1]
+            val tail = flat[start + 2]
+            val base = start * 2
+            negatives[base] = sampleReplacement(head, relation, tail, true, random)
+            negatives[base + 1] = relation
+            negatives[base + 2] = tail
+            negatives[base + 3] = head
+            negatives[base + 4] = relation
+            negatives[base + 5] = sampleReplacement(head, relation, tail, false, random)
+        }
+        return manager.create(negatives, Shape(input.size.toLong() / TRIPLE * 2, TRIPLE))
+    }
+
+    private fun sampleReplacement(
+        head: Long,
+        relation: Long,
+        tail: Long,
+        replaceHead: Boolean,
+        random: ThreadLocalRandom,
+    ): Long {
+        val original = if (replaceHead) head else tail
+
+        fun isAvailable(id: Long): Boolean =
+            id != original &&
+                (if (replaceHead) TripleKey(id, relation, tail) else TripleKey(head, relation, id)) !in inputSet
+
+        repeat(maxResample) {
+            val candidate = random.nextLong(numEntities)
+            if (isAvailable(candidate)) return candidate
+        }
+        val known = if (replaceHead) knownHeads[relation to tail] else knownTails[head to relation]
+        val unchanged = if (TripleKey(head, relation, tail) in inputSet) 0 else 1
+        val available = numEntities - (known ?: 0) - unchanged
+        check(available > 0) { "No valid DistMult replacement for ($head, $relation, $tail)." }
+        var selected = random.nextLong(available)
+        for (candidate in 0 until numEntities) {
+            if (isAvailable(candidate)) {
+                if (selected == 0L) return candidate
+                selected--
+            }
+        }
+        error("Could not select a valid DistMult replacement.")
+    }
+
     private fun findNegative(
         head: Long,
         rel: Long,

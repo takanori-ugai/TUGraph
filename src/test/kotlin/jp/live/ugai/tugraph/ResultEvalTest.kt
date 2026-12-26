@@ -37,6 +37,31 @@ class ResultEvalTest {
     }
 
     @Test
+    fun filtersSingletonCompetitorsWhenQueryIsAbsentFromKnownTriples() {
+        val block = DistMult(2, 1, 1)
+        block.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
+        block.getEntities().set(floatArrayOf(1f, 2f))
+        block.getEdges().set(floatArrayOf(1f))
+        Model.newInstance("distmult", manager.device).use { model ->
+            model.block = block
+            model.newPredictor(NoopTranslator()).use { predictor ->
+                ResultEvalDistMult(
+                    listOf(longArrayOf(0, 0, 0)),
+                    manager.newSubManager(),
+                    predictor,
+                    2,
+                    block,
+                    filtered = true,
+                    knownTriples = listOf(longArrayOf(0, 0, 1), longArrayOf(1, 0, 0)),
+                ).use {
+                    assertEquals(1f, it.getTailResult().getValue("MRR"))
+                    assertEquals(1f, it.getHeadResult().getValue("MRR"))
+                }
+            }
+        }
+    }
+
+    @Test
     fun testResultEvalWithTransE() {
         val numEntities = 10L
         val numEdges = 3L

@@ -30,6 +30,18 @@ internal class EmbeddingLosses(
 ) {
     private val margin = 1.0f
 
+    fun computeDistMultLoss(
+        pos: NDArray,
+        neg: NDArray,
+    ): NDArray =
+        pos.expandDims(1).use { positive ->
+            neg.sub(positive).use { difference ->
+                difference.add(margin).use { shifted ->
+                    shifted.maximum(0f).use { it.sum(intArrayOf(1)) }
+                }
+            }
+        }
+
     /**
      * Compute per-sample loss from positive and negative scores using either a similarity-based
      * objective or a hinge (margin) objective.
