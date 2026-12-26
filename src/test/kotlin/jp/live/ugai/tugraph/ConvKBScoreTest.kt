@@ -7,9 +7,28 @@ import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class ConvKBScoreTest {
+    @Test
+    fun initializesEveryWeightWithinTheUniformBound() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val dimension = 32L
+            val bound = 1f / kotlin.math.sqrt(dimension.toFloat())
+            val block = ConvKB(32, 8, dimension)
+            block.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
+            for (name in listOf("entities", "relations", "kernel", "outputWeights")) {
+                val weights =
+                    block.parameters
+                        .get(name)
+                        .array
+                        .toFloatArray()
+                assertTrue(weights.all { it in -bound..bound }, "$name must be initialized within ±$bound")
+            }
+        }
+    }
+
     @Test
     fun matchesHandCalculatedScore() {
         NDManager.newBaseManager(Device.cpu()).use { manager ->
