@@ -12,6 +12,7 @@ The following runnable examples are in the `jp.live.ugai.tugraph` package.
 | TransD | Dynamic relation-space projection and translation distance | `TestTransDKt` |
 | TransR | Translation in relation-specific spaces | `TestTransRKt` |
 | ComplEx | Complex-valued similarity | `TestComplExKt` |
+| HolE | Circular correlation similarity | `TestHolEKt` |
 | DistMult | Bilinear similarity | `TestDistMultKt` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` |
 | ConvKB | Convolution across head, relation, and tail embeddings | `TestConvKBKt` |
