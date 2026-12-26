@@ -7,6 +7,7 @@ import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.RotatE
+import jp.live.ugai.tugraph.rotateDistance
 
 class ResultEvalRotatE(
     inputList: List<LongArray>,
@@ -16,7 +17,15 @@ class ResultEvalRotatE(
     val rotatE: RotatE,
     higherIsBetter: Boolean = false,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    filterTriples: List<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, filterTriples) {
+    override fun computeMetrics(ranks: IntArray): Map<String, Float> =
+        super.computeMetrics(ranks) +
+            mapOf(
+                "MR" to if (ranks.isEmpty()) 0f else ranks.average().toFloat(),
+                "HIT@3" to if (ranks.isEmpty()) 0f else ranks.count { it <= 3 }.toFloat() / ranks.size,
+            )
+
     /**
      * Compute 1-based ranks for each evaluation triple using the RotatE scoring function.
      *
@@ -80,11 +89,11 @@ class ResultEvalRotatE(
                     val trueScore =
                         rotRe
                             .sub(tailRe)
-                            .abs()
-                            .add(rotIm.sub(tailIm).abs())
-                            .sum(intArrayOf(1))
-                            .reshape(batchSize.toLong(), 1)
-                            .also { it.attach(batchManager) }
+                            .use { real ->
+                                rotIm.sub(tailIm).use { imaginary ->
+                                    rotateDistance(real, imaginary, intArrayOf(1))
+                                }
+                            }.use { it.reshape(batchSize.toLong(), 1) }
                     val countBetter = batchManager.zeros(Shape(batchSize.toLong()), DataType.INT64)
                     val rotReExp = rotRe.expandDims(1).also { it.attach(batchManager) }
                     val rotImExp = rotIm.expandDims(1).also { it.attach(batchManager) }
@@ -113,13 +122,13 @@ class ResultEvalRotatE(
                                     } else {
                                         reExp.mul(sinExp).add(imExp.mul(cosExp)).sub(fixedImExp)
                                     }.also { it.attach(chunkManager) }
-                                val scores = diffRe.abs().add(diffIm.abs()).sum(intArrayOf(2))
+                                val scores = rotateDistance(diffRe, diffIm, intArrayOf(2))
                                 scores.use { sc ->
                                     val countBetterNd =
                                         if (higherIsBetter) {
-                                            sc.gt(trueScore).sum(intArrayOf(1))
+                                            sc.gt(trueScore).use { it.sum(intArrayOf(1)) }
                                         } else {
-                                            sc.lt(trueScore).sum(intArrayOf(1))
+                                            sc.lt(trueScore).use { it.sum(intArrayOf(1)) }
                                         }
                                     countBetter.addi(countBetterNd)
                                     countBetterNd.close()

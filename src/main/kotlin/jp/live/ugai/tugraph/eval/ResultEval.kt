@@ -32,6 +32,7 @@ open class ResultEval(
     val higherIsBetter: Boolean = false,
     /** Whether to perform filtered evaluation by removing other true triples from candidate sets. */
     val filtered: Boolean = false,
+    private val filterTriples: List<LongArray> = inputList,
 ) : AutoCloseable {
     protected val col0Index = NDIndex(":, 0")
     protected val col1Index = NDIndex(":, 1")
@@ -43,7 +44,7 @@ open class ResultEval(
 
     private val tailFilter: Map<PairKey, IntArray> by lazy {
         val map = mutableMapOf<PairKey, MutableSet<Int>>()
-        for (triple in inputList) {
+        for (triple in filterTriples) {
             validateEvaluationTriple(triple)
             val head = triple[0]
             val rel = triple[1]
@@ -55,7 +56,7 @@ open class ResultEval(
 
     private val headFilter: Map<PairKey, IntArray> by lazy {
         val map = mutableMapOf<PairKey, MutableSet<Int>>()
-        for (triple in inputList) {
+        for (triple in filterTriples) {
             validateEvaluationTriple(triple)
             val rel = triple[1]
             val tail = triple[2]
@@ -104,7 +105,7 @@ open class ResultEval(
             val rel = triple[1]
             val tail = triple[2].toInt()
             val candidates = tailFilter[PairKey(head, rel)] ?: continue
-            if (candidates.size <= 1) continue
+            if (candidates.size == 1 && candidates[0] == tail) continue
             manager.newSubManager().use { sm ->
                 val trueInput = sm.create(longArrayOf(head, rel, tail.toLong())).reshape(1, 3)
                 val trueScore = predictGenerated(trueInput, rel + 1)
@@ -163,7 +164,7 @@ open class ResultEval(
             val rel = triple[1]
             val tail = triple[2]
             val candidates = headFilter[PairKey(rel, tail)] ?: continue
-            if (candidates.size <= 1) continue
+            if (candidates.size == 1 && candidates[0] == head) continue
             manager.newSubManager().use { sm ->
                 val trueInput = sm.create(longArrayOf(head.toLong(), rel, tail)).reshape(1, 3)
                 val trueScore = predictGenerated(trueInput, rel + 1)
@@ -434,7 +435,7 @@ open class ResultEval(
      *  - "HIT@100": proportion of ranks <= 100,
      *  - "MRR": mean reciprocal rank (mean of 1 / rank).
      */
-    private fun computeMetrics(ranks: IntArray): Map<String, Float> {
+    protected open fun computeMetrics(ranks: IntArray): Map<String, Float> {
         val total = ranks.size.toFloat()
         if (total == 0f) {
             return mapOf(

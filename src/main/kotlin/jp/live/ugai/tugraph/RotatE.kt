@@ -2,6 +2,7 @@ package jp.live.ugai.tugraph
 
 import ai.djl.Device
 import ai.djl.ndarray.NDArray
+import ai.djl.ndarray.NDArrays
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.Shape
@@ -11,7 +12,6 @@ import ai.djl.training.ParameterStore
 import ai.djl.training.initializer.UniformInitializer
 import ai.djl.util.PairList
 import kotlin.math.PI
-import kotlin.math.sqrt
 
 /**
  * A class representing the RotatE model.
@@ -27,19 +27,23 @@ class RotatE(
     val numEdge: Long,
     /** Embedding dimensionality per complex component. */
     val dim: Long,
+    val gamma: Float = 12f,
+    val adversarialTemperature: Float = 1f,
+    val numNegatives: Int = 256,
+    val batchSize: Int = 512,
 ) : AbstractBlock() {
     private val entities: Parameter
     private val edges: Parameter
     private val headIndex = NDIndex(":, 0")
     private val relationIndex = NDIndex(":, 1")
     private val tailIndex = NDIndex(":, 2")
-    private val realIndex = NDIndex(":, 0:$dim")
-    private val imagIndex = NDIndex(":, $dim:")
     private val sumAxis = intArrayOf(1)
 
     init {
-        val bound = 6.0f / sqrt(dim.toDouble()).toFloat()
-        setInitializer(UniformInitializer(bound), Parameter.Type.WEIGHT)
+        require(dim > 0L && gamma.isFinite() && gamma > 0f)
+        require(adversarialTemperature.isFinite() && adversarialTemperature > 0f)
+        require(numNegatives > 1 && batchSize > 0)
+        val bound = (gamma + 2f) / dim
         entities =
             addParameter(
                 Parameter
@@ -47,6 +51,7 @@ class RotatE(
                     .setName("entities")
                     .setType(Parameter.Type.WEIGHT)
                     .optShape(Shape(numEnt, dim * 2))
+                    .optInitializer(UniformInitializer(bound))
                     .build(),
             )
         edges =
@@ -94,7 +99,7 @@ class RotatE(
     /**
      * Compute RotatE scores for a batch of triples using the provided entity and relation embeddings.
      *
-     * Scores are L1 distances between rotated head embeddings and tail embeddings (lower is better).
+     * Scores are sums of complex residual magnitudes (lower is better).
      *
      * @param input NDArray of triples where each row is (head, relation, tail) indices.
      * @param entities NDArray of entity embeddings with real and imaginary components concatenated.
@@ -110,7 +115,7 @@ class RotatE(
     /**
      * Compute RotatE scores for a batch of triples with a configurable total embedding dimension.
      *
-     * The score is the L1 distance ||h ∘ r - t|| where r is a phase rotation (lower is better).
+     * The score is the sum of complex residual magnitudes for the phase rotation (lower is better).
      *
      * @param input NDArray of triples where each row is (head, relation, tail) indices.
      * @param entities NDArray of entity embeddings with real and imaginary components concatenated.
@@ -134,7 +139,9 @@ class RotatE(
         edges: NDArray,
         totalDim: Long,
     ): NDArray {
-        require(totalDim % 2L == 0L) { "RotatE totalDim must be even, was $totalDim." }
+        require(totalDim in 2..dim * 2 && totalDim % 2L == 0L) {
+            "RotatE totalDim must be positive, even and at most ${dim * 2}, was $totalDim."
+        }
         val numTriples = input.size() / TRIPLE
         val realDim = totalDim / 2L
         val realIndex = NDIndex(":, 0:$realDim")
@@ -162,11 +169,7 @@ class RotatE(
             val rotIm = hRe.mul(rSin).add(hIm.mul(rCos)).also { it.attach(sm) }
             val diffRe = rotRe.sub(tRe).also { it.attach(sm) }
             val diffIm = rotIm.sub(tIm).also { it.attach(sm) }
-            val absRe = diffRe.abs().also { it.attach(sm) }
-            val absIm = diffIm.abs().also { it.attach(sm) }
-            val sum = absRe.add(absIm).also { it.attach(sm) }
-            val result = sum.sum(sumAxis).also { it.attach(parent) }
-            result
+            rotateDistance(diffRe, diffIm, sumAxis).also { it.attach(parent) }
         }
     }
 
@@ -230,3 +233,12 @@ class RotatE(
         training: Boolean,
     ): NDArray = parameterStore.getValue(edges, device, training)
 }
+
+internal fun rotateDistance(
+    real: NDArray,
+    imaginary: NDArray,
+    axes: IntArray,
+): NDArray =
+    NDArrays.stack(NDList(real, imaginary)).use { components ->
+        components.norm(intArrayOf(0)).use { it.sum(axes) }
+    }

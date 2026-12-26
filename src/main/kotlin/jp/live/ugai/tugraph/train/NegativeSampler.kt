@@ -49,6 +49,30 @@ internal class NegativeSampler(
         return null
     }
 
+    private fun sampleOnSide(
+        triple: TripleKey,
+        preferHead: Boolean,
+    ): TripleKey {
+        val headChoices = numEntities - (knownHeads[triple.rel to triple.tail] ?: 0)
+        val tailChoices = numEntities - (knownTails[triple.head to triple.rel] ?: 0)
+        val replaceHead = if (preferHead) headChoices > 0 else tailChoices == 0L
+        val choices = if (replaceHead) headChoices else tailChoices
+        check(choices > 0) { "No valid negative exists for $triple." }
+
+        fun candidate(id: Long): TripleKey = if (replaceHead) triple.copy(head = id) else triple.copy(tail = id)
+        val rng = ThreadLocalRandom.current()
+        repeat(maxResample) {
+            val item = candidate(rng.nextLong(numEntities))
+            if (item !in inputSet) return item
+        }
+        var rank = rng.nextLong(choices)
+        for (id in 0 until numEntities) {
+            val item = candidate(id)
+            if (item !in inputSet && rank-- == 0L) return item
+        }
+        error("No valid negative exists for $triple.")
+    }
+
     /**
      * Samples negative triples for the provided batch.
      *
@@ -75,6 +99,7 @@ internal class NegativeSampler(
         flat: LongArray,
         numNegatives: Int,
         useBernoulli: Boolean,
+        corruptHead: Boolean? = null,
     ): NDArray {
         require(numEntities > 1L) { "numEntities must be > 1 for negative sampling, was $numEntities." }
         require(flat.size % TRIPLE == 0L) { "Input must contain complete triples." }
@@ -93,6 +118,14 @@ internal class NegativeSampler(
             val trd = flat[base + 2]
             val headProb = if (useBernoulli) bernoulliProb[sec] ?: 0.5f else 0.5f
             for (n in 0 until numNegatives) {
+                val negBase = (i * numNegatives + n) * TRIPLE.toInt()
+                if (corruptHead != null) {
+                    val candidate = sampleOnSide(TripleKey(fst, sec, trd), corruptHead)
+                    negatives[negBase] = candidate.head
+                    negatives[negBase + 1] = candidate.rel
+                    negatives[negBase + 2] = candidate.tail
+                    continue
+                }
                 var replaceHeadFlag = ThreadLocalRandom.current().nextFloat() < headProb
                 var ran: Long
                 var checkTriplet = TripleKey(0L, 0L, 0L)
@@ -120,8 +153,6 @@ internal class NegativeSampler(
                     replaceHeadFlag = !replaceHeadFlag
                     attempts += 1
                 }
-                val negIndex = i * numNegatives + n
-                val negBase = negIndex * TRIPLE.toInt()
                 if (found) {
                     negatives[negBase] = checkTriplet.head
                     negatives[negBase + 1] = checkTriplet.rel
