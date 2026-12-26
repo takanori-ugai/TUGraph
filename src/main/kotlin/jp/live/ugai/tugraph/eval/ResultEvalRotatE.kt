@@ -16,7 +16,8 @@ class ResultEvalRotatE(
     val rotatE: RotatE,
     higherIsBetter: Boolean = false,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Compute 1-based ranks for each evaluation triple using the RotatE scoring function.
      *

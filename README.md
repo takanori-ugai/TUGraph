@@ -79,6 +79,29 @@ Run ComplEx with the authors' FB15k configuration by passing three TSV splits wi
 
 This configuration uses 200 complex dimensions, standard normal initialization, AdaGrad with initial learning rate 0.5, and roughly 100 randomly sampled minibatches per epoch. Each positive is paired with 10 uniformly generated head or tail corruptions. The objective averages logistic loss across all triples and uses batch-local L2 regularization with weight 0.01. Validation checks filtered MRR every 50 epochs for at most 1,000 epochs and restores the best embeddings after the first check without improvement. Test output includes raw and filtered MRR and Hits@1, Hits@3, and Hits@10.
 
+### Common embedding runner
+
+Use the same entry point to select any embedding model and dataset.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model rotate --train train.tsv --valid valid.tsv --test test.tsv --device cpu --epochs 10"
+```
+
+Use `--help` to list model names and options. The existing main classes
+continue to run their respective bundled examples. The common runner uses
+`data/sample.csv` when no training path is supplied. It infers CSV from the
+`.csv` extension and otherwise reads whitespace-separated triples.
+`--format csv|tsv` overrides inference for all inputs.
+
+Use disjoint splits with a shared zero-based ID mapping. Training reads
+only training triples. The runner reports filtered rankings for each
+supplied validation or test split using known facts from all splits.
+With no held-out split, the results are labeled as training data.
+Validation is reported after training. Use `--rank raw` to rank without
+excluding other known facts. `--seed` sets DJL's seed and the ConvE shuffle
+seed. The shared trainer's negative sampler retains its own random draws.
+
 ## Data
 
 The embedding models consume triples in `(head, relation, tail)` order, using non-negative integer IDs for entities and relations.
