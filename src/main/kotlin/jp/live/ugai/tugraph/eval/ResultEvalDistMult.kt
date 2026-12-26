@@ -16,7 +16,8 @@ class ResultEvalDistMult(
     val distMult: DistMult,
     higherIsBetter: Boolean = true,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Computes per-input ranks by comparing true entity scores against all entity scores in chunks.
      *

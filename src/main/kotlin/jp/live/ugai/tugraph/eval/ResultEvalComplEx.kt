@@ -17,7 +17,9 @@ class ResultEvalComplEx(
     val complEx: ComplEx,
     higherIsBetter: Boolean = true,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+    private val checkFiniteScores: Boolean = false,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Compute 1-based ranks for each input example using ComplEx scoring.
      *
@@ -151,7 +153,7 @@ class ResultEvalComplEx(
         numEntitiesInt: Int,
         batchManager: NDManager,
     ) {
-        requireFiniteScores(trueScore)
+        if (checkFiniteScores) checkFinite(trueScore) else requireFiniteScores(trueScore)
         var chunkStart = 0
         while (chunkStart < numEntitiesInt) {
             val chunkEnd = minOf(chunkStart + chunkSize, numEntitiesInt)
@@ -165,7 +167,7 @@ class ResultEvalComplEx(
                 val sc = a.matMul(erT).also { it.attach(chunkManager) }
                 val sc2 = b.matMul(eiT).also { it.attach(chunkManager) }
                 sc.addi(sc2)
-                requireFiniteScores(sc)
+                if (checkFiniteScores) checkFinite(sc) else requireFiniteScores(sc)
                 val cmp =
                     if (higherIsBetter) {
                         sc.gt(trueScore)
@@ -176,6 +178,16 @@ class ResultEvalComplEx(
                 countBetter.addi(countBetterNd)
             }
             chunkStart = chunkEnd
+        }
+    }
+
+    private fun checkFinite(scores: NDArray) {
+        scores.isNaN().use { nan ->
+            scores.isInfinite().use { infinite ->
+                nan.logicalOr(infinite).use { invalid ->
+                    invalid.any().use { check(!it.getBoolean()) { "ComplEx ranking encountered a non-finite score." } }
+                }
+            }
         }
     }
 }
