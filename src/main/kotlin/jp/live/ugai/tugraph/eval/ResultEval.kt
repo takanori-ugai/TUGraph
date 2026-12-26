@@ -32,6 +32,7 @@ open class ResultEval(
     val higherIsBetter: Boolean = false,
     /** Whether to perform filtered evaluation by removing other true triples from candidate sets. */
     val filtered: Boolean = false,
+    private val knownTriples: Iterable<LongArray> = inputList,
 ) : AutoCloseable {
     protected val col0Index = NDIndex(":, 0")
     protected val col1Index = NDIndex(":, 1")
@@ -43,7 +44,7 @@ open class ResultEval(
 
     private val tailFilter: Map<PairKey, IntArray> by lazy {
         val map = mutableMapOf<PairKey, MutableSet<Int>>()
-        for (triple in inputList) {
+        for (triple in knownTriples) {
             validateEvaluationTriple(triple)
             val head = triple[0]
             val rel = triple[1]
@@ -55,7 +56,7 @@ open class ResultEval(
 
     private val headFilter: Map<PairKey, IntArray> by lazy {
         val map = mutableMapOf<PairKey, MutableSet<Int>>()
-        for (triple in inputList) {
+        for (triple in knownTriples) {
             validateEvaluationTriple(triple)
             val rel = triple[1]
             val tail = triple[2]
@@ -104,7 +105,7 @@ open class ResultEval(
             val rel = triple[1]
             val tail = triple[2].toInt()
             val candidates = tailFilter[PairKey(head, rel)] ?: continue
-            if (candidates.size <= 1) continue
+            if (candidates.size == 1 && candidates[0] == tail) continue
             manager.newSubManager().use { sm ->
                 val trueInput = sm.create(longArrayOf(head, rel, tail.toLong())).reshape(1, 3)
                 val trueScore = predictGenerated(trueInput, rel + 1)
@@ -163,7 +164,7 @@ open class ResultEval(
             val rel = triple[1]
             val tail = triple[2]
             val candidates = headFilter[PairKey(rel, tail)] ?: continue
-            if (candidates.size <= 1) continue
+            if (candidates.size == 1 && candidates[0] == head) continue
             manager.newSubManager().use { sm ->
                 val trueInput = sm.create(longArrayOf(head.toLong(), rel, tail)).reshape(1, 3)
                 val trueScore = predictGenerated(trueInput, rel + 1)
@@ -271,13 +272,16 @@ open class ResultEval(
                         val batchSize = basePair.shape[0]
                         val chunkSize = entityChunk.shape[0]
                         val repeatedHeadRel =
-                            basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
-                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
-                        val modelInput = repeatedHeadRel.concat(entityRangeRepeated, 1)
-                        ChunkInput(
-                            modelInput = modelInput,
-                            closeables = listOf(modelInput, entityRangeRepeated, repeatedHeadRel),
-                        )
+                            basePair.expandDims(1).use { expanded ->
+                                expanded.repeat(1, chunkSize).use { it.reshape(batchSize * chunkSize, 2) }
+                            }
+                        val modelInput =
+                            repeatedHeadRel.use { pairs ->
+                                entityChunk.tile(longArrayOf(batchSize, 1)).use { entities ->
+                                    pairs.concat(entities, 1)
+                                }
+                            }
+                        ChunkInput(modelInput, listOf(modelInput))
                     },
                 )
             }
@@ -294,13 +298,16 @@ open class ResultEval(
                         val batchSize = basePair.shape[0]
                         val chunkSize = entityChunk.shape[0]
                         val repeatedRelTail =
-                            basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
-                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
-                        val modelInput = entityRangeRepeated.concat(repeatedRelTail, 1)
-                        ChunkInput(
-                            modelInput = modelInput,
-                            closeables = listOf(modelInput, entityRangeRepeated, repeatedRelTail),
-                        )
+                            basePair.expandDims(1).use { expanded ->
+                                expanded.repeat(1, chunkSize).use { it.reshape(batchSize * chunkSize, 2) }
+                            }
+                        val modelInput =
+                            repeatedRelTail.use { pairs ->
+                                entityChunk.tile(longArrayOf(batchSize, 1)).use { entities ->
+                                    entities.concat(pairs, 1)
+                                }
+                            }
+                        ChunkInput(modelInput, listOf(modelInput))
                     },
                 )
             }
@@ -373,35 +380,28 @@ open class ResultEval(
                         val entityChunk =
                             manager
                                 .arange(chunkStart, chunkEnd, 1, DataType.INT64)
-                                .reshape((chunkEnd - chunkStart).toLong(), 1)
-                        val chunkInput = buildChunkInput(batch.basePair, entityChunk)
-                        chunkInput.use {
-                            val prediction =
-                                if (relationBound != null) {
-                                    predictGenerated(chunkInput.modelInput, relationBound)
-                                } else {
-                                    predictor.predict(NDList(chunkInput.modelInput)).singletonOrThrow()
+                                .use { it.reshape((chunkEnd - chunkStart).toLong(), 1) }
+                        entityChunk.use {
+                            buildChunkInput(batch.basePair, entityChunk).use { chunkInput ->
+                                val prediction =
+                                    if (relationBound != null) {
+                                        predictGenerated(chunkInput.modelInput, relationBound)
+                                    } else {
+                                        predictor.predict(NDList(chunkInput.modelInput)).singletonOrThrow()
+                                    }
+                                prediction.use {
+                                    prediction.reshape(batch.batchSize.toLong(), (chunkEnd - chunkStart).toLong()).use { scores ->
+                                        val countBetterNd =
+                                            if (higherIsBetter) {
+                                                scores.gt(trueScores2d).use { it.sum(intArrayOf(1)) }
+                                            } else {
+                                                scores.lt(trueScores2d).use { it.sum(intArrayOf(1)) }
+                                            }
+                                        countBetterNd.use { countBetter.addi(it) }
+                                    }
                                 }
-                            val scores =
-                                prediction.reshape(
-                                    batch.batchSize.toLong(),
-                                    (chunkEnd - chunkStart).toLong(),
-                                )
-                            val countBetterNd =
-                                if (higherIsBetter) {
-                                    scores.gt(trueScores2d).sum(intArrayOf(1))
-                                } else {
-                                    scores.lt(trueScores2d).sum(intArrayOf(1))
-                                }
-                            try {
-                                countBetter.addi(countBetterNd)
-                            } finally {
-                                countBetterNd.close()
-                                scores.close()
-                                prediction.close()
                             }
                         }
-                        entityChunk.close()
                         chunkStart = chunkEnd
                     }
                     val ranksNd = countBetter.add(1)
@@ -502,7 +502,7 @@ open class ResultEval(
             val trueTailCol =
                 manager
                     .create(LongArray(batchSize) { tailIds[it].toLong() })
-                    .reshape(batchSize.toLong(), 1)
+                    .use { it.reshape(batchSize.toLong(), 1) }
             EvalBatch(
                 basePair = headRel,
                 trueIds = tailIds,
@@ -559,7 +559,7 @@ open class ResultEval(
             val trueHeadCol =
                 manager
                     .create(LongArray(batchSize) { headIds[it].toLong() })
-                    .reshape(batchSize.toLong(), 1)
+                    .use { it.reshape(batchSize.toLong(), 1) }
             EvalBatch(
                 basePair = relTail,
                 trueIds = headIds,
@@ -578,6 +578,16 @@ open class ResultEval(
             )
 
         return applyFilteredHead(ranks)
+    }
+
+    internal fun linkPredictionSummary(): Map<String, Double> {
+        val heads = headRanks()
+        val tails = tailRanks()
+        val queryCount = heads.size.toLong() + tails.size
+        require(queryCount > 0) { "Link prediction requires evaluation triples." }
+        val totalRank = heads.sumOf { it.toLong() } + tails.sumOf { it.toLong() }
+        val hits = heads.count { it <= 10 }.toLong() + tails.count { it <= 10 }
+        return mapOf("MR" to totalRank.toDouble() / queryCount, "Hits@10" to hits.toDouble() / queryCount)
     }
 
     internal fun meanRank(): Double = (headRanks().average() + tailRanks().average()) / 2

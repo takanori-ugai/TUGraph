@@ -7,6 +7,7 @@ import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.TransR
+import jp.live.ugai.tugraph.clipEmbeddingRows
 
 class ResultEvalTransR(
     inputList: List<LongArray>,
@@ -16,7 +17,8 @@ class ResultEvalTransR(
     val transR: TransR,
     higherIsBetter: Boolean = false,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Computes 1-based ranks for the evaluation inputs using TransR scoring.
      *
@@ -94,8 +96,8 @@ class ResultEvalTransR(
                                 val matrixRel =
                                     matrix.get(relIdNd).reshape(r.shape[1], h.shape[1]).also { it.attach(relManager) }
                                 val mT = matrixRel.transpose().also { it.attach(relManager) }
-                                val hP = h.matMul(mT).also { it.attach(relManager) }
-                                val tP = t.matMul(mT).also { it.attach(relManager) }
+                                val hP = h.matMul(mT).use { clipEmbeddingRows(it) }.also { it.attach(relManager) }
+                                val tP = t.matMul(mT).use { clipEmbeddingRows(it) }.also { it.attach(relManager) }
                                 val base =
                                     if (mode == EvalMode.TAIL) {
                                         hP.add(r)
@@ -121,7 +123,10 @@ class ResultEvalTransR(
                                         .get(NDIndex("$chunkStart:$chunkEnd, :"))
                                         .use { entityChunk ->
                                             relManager.newSubManager().use { chunkManager ->
-                                                val projChunk = entityChunk.matMul(mT).also { it.attach(chunkManager) }
+                                                val projChunk =
+                                                    entityChunk.matMul(mT).use { clipEmbeddingRows(it) }.also {
+                                                        it.attach(chunkManager)
+                                                    }
                                                 val baseExp = base.expandDims(1).also { it.attach(chunkManager) }
                                                 val projExp = projChunk.expandDims(0).also { it.attach(chunkManager) }
                                                 val diff =

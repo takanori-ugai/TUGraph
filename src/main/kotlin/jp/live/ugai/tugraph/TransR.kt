@@ -155,10 +155,14 @@ class TransR(
             tailsProj = tailsProjLocalRaw.reshape(Shape(numTriples, relDim))
 
             // TransR energy: d(h_r + r, t_r) with L1 distance
-            sum = requireNotNull(headsProj).add(requireNotNull(relations))
-            diff = sum.sub(requireNotNull(tailsProj))
-            abs = diff.abs()
-            return abs.sum(intArrayOf(1))
+            clipEmbeddingRows(headsProj).use { head ->
+                clipEmbeddingRows(tailsProj).use { tail ->
+                    sum = head.add(relations)
+                    diff = sum.sub(tail)
+                    abs = diff.abs()
+                    return abs.sum(intArrayOf(1))
+                }
+            }
         } finally {
             abs?.close()
             diff?.close()
@@ -221,14 +225,24 @@ class TransR(
     fun getMatrix(): NDArray = getParameters().get("matrix").array
 
     /**
-     * Normalize entity and relation embedding rows to unit length.
-     *
-     * Each row of the entity and relation parameter matrices is divided in place by its L2 norm,
-     * with the norm floored to 1e-12 to avoid division by zero.
+     * Constrains entity and relation embedding rows to L2 norms at most one.
      */
     fun normalize() {
-        normalizeEmbeddingRows(getEntities())
-        normalizeEmbeddingRows(getEdges())
+        val allRows = NDIndex(":")
+        clipEmbeddingRows(getEntities()).use { getEntities().set(allRows, it) }
+        clipEmbeddingRows(getEdges()).use { getEdges().set(allRows, it) }
+    }
+
+    /** Transfers learned TransE embeddings into the initialized TransR parameters. */
+    fun initializeFromTransE(transE: TransE) {
+        val entities = getEntities()
+        val relations = getEdges()
+        require(entities.shape == transE.getEntities().shape && relations.shape == transE.getEdges().shape) {
+            "TransE and TransR must share entity and relation counts and embedding dimensions."
+        }
+        entities.set(NDIndex(":"), transE.getEntities())
+        relations.set(NDIndex(":"), transE.getEdges())
+        normalize()
     }
 
     /**
@@ -244,7 +258,12 @@ class TransR(
         dataType: ai.djl.ndarray.types.DataType,
         vararg inputShapes: Shape,
     ) {
+        val initialized = isInitialized
         super.initialize(manager, dataType, *inputShapes)
+        if (initialized) return
+        manager.eye(relDim.toInt(), entDim.toInt(), 0, dataType).use { identity ->
+            identity.broadcast(getMatrix().shape).use { getMatrix().set(NDIndex(":"), it) }
+        }
         normalize()
     }
 }

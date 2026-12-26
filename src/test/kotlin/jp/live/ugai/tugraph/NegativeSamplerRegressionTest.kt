@@ -34,17 +34,32 @@ class NegativeSamplerRegressionTest {
     }
 
     @Test
-    fun transECorruptsOneEndpointEvenWhenAllReplacementsAreKnown() {
+    fun bernoulliFallbackKeepsTheChosenEndpointWhenPossible() {
         NDManager.newBaseManager().use { manager ->
-            val known =
-                setOf(TripleKey(0, 0, 0), TripleKey(1, 0, 0), TripleKey(0, 0, 1))
-            val sampler = NegativeSampler(2, mapOf(0L to 1f), known)
-            val input = manager.create(LongArray(32 * 3), Shape(32, 3))
-            sampler.sampleTransECorruptions(manager, input).use { negatives ->
-                assertEquals(input.shape, negatives.shape)
-                for (row in negatives.toLongArray().asList().chunked(3)) {
-                    val triple = TripleKey(row[0], row[1], row[2])
-                    assertTrue(triple in known && triple != TripleKey(0, 0, 0))
+            val sampler = NegativeSampler(2, mapOf(0L to 0f), setOf(TripleKey(0, 0, 0)), maxResample = 0)
+            manager.create(longArrayOf(0, 0, 0), Shape(1, 3)).use { input ->
+                sampler.sample(manager, input, 1, useBernoulli = true, keepBernoulliSide = true).use { negative ->
+                    assertEquals(listOf(0L, 0L, 1L), negative.toLongArray().toList())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun bernoulliFallbackSamplesValidIdsAcrossUnevenGaps() {
+        NDManager.newBaseManager().use { manager ->
+            val known = setOf(TripleKey(0, 0, 0), TripleKey(0, 0, 3), TripleKey(0, 0, 4))
+            val sampler = NegativeSampler(5, mapOf(0L to 0f), known, maxResample = 0)
+            manager.create(longArrayOf(0, 0, 0), Shape(1, 3)).use { input ->
+                sampler.sample(manager, input, 2_000, useBernoulli = true, keepBernoulliSide = true).use { negatives ->
+                    val tails =
+                        negatives.toLongArray().asList().chunked(3).map { row ->
+                            assertEquals(0L, row[0])
+                            assertEquals(0L, row[1])
+                            row[2]
+                        }
+                    assertEquals(setOf(1L, 2L), tails.toSet())
+                    assertTrue(tails.count { it == 1L } in 800..1_200)
                 }
             }
         }
@@ -75,6 +90,23 @@ class NegativeSamplerRegressionTest {
                                 .assertThrows(IllegalArgumentException::class.java) { it.training() }
                         }
                     }
+            }
+        }
+    }
+
+    @Test
+    fun transECorruptsOneEndpointEvenWhenAllReplacementsAreKnown() {
+        NDManager.newBaseManager().use { manager ->
+            val known =
+                setOf(TripleKey(0, 0, 0), TripleKey(1, 0, 0), TripleKey(0, 0, 1))
+            val sampler = NegativeSampler(2, mapOf(0L to 1f), known)
+            val input = manager.create(LongArray(32 * 3), Shape(32, 3))
+            sampler.sampleTransECorruptions(manager, input).use { negatives ->
+                assertEquals(input.shape, negatives.shape)
+                for (row in negatives.toLongArray().asList().chunked(3)) {
+                    val triple = TripleKey(row[0], row[1], row[2])
+                    assertTrue(triple in known && triple != TripleKey(0, 0, 0))
+                }
             }
         }
     }

@@ -55,17 +55,29 @@ internal class NegativeSampler(
         head: Long,
         rel: Long,
         tail: Long,
+        preferHead: Boolean,
+        uniform: Boolean,
     ): TripleKey? {
-        val start = ThreadLocalRandom.current().nextLong(numEntities)
-        for (offset in 0L until numEntities) {
-            val id = (start + offset) % numEntities
-            val candidate = TripleKey(id, rel, tail)
-            if (id != head && candidate !in inputSet) return candidate
-        }
-        for (offset in 0L until numEntities) {
-            val id = (start + offset) % numEntities
-            val candidate = TripleKey(head, rel, id)
-            if (id != tail && candidate !in inputSet) return candidate
+        val random = ThreadLocalRandom.current()
+        val start = if (uniform) 0L else random.nextLong(numEntities)
+        for (replaceHead in listOf(preferHead, !preferHead)) {
+            val original = if (replaceHead) head else tail
+            var remaining = 0L
+            if (uniform) {
+                val known = if (replaceHead) knownHeads[rel to tail] else knownTails[head to rel]
+                val unchanged = if (TripleKey(head, rel, tail) in inputSet) 0 else 1
+                val validCount = numEntities - (known ?: 0) - unchanged
+                if (validCount <= 0) continue
+                remaining = random.nextLong(validCount)
+            }
+            for (offset in 0L until numEntities) {
+                val id = (start + offset) % numEntities
+                val candidate = if (replaceHead) TripleKey(id, rel, tail) else TripleKey(head, rel, id)
+                if (id != original && candidate !in inputSet) {
+                    if (remaining == 0L) return candidate
+                    remaining--
+                }
+            }
         }
         return null
     }
@@ -84,10 +96,11 @@ internal class NegativeSampler(
         input: NDArray,
         numNegatives: Int,
         useBernoulli: Boolean,
+        keepBernoulliSide: Boolean = false,
     ): NDArray {
         require(numEntities > 1L) { "numEntities must be > 1 for negative sampling, was $numEntities." }
         require(input.size() <= Int.MAX_VALUE.toLong()) { "Batch exceeds host array indexing capacity." }
-        return sample(manager, input.toLongArray(), numNegatives, useBernoulli)
+        return sample(manager, input.toLongArray(), numNegatives, useBernoulli, keepBernoulliSide)
     }
 
     /** Sample from the host-side batch already materialized by the trainer. */
@@ -96,6 +109,7 @@ internal class NegativeSampler(
         flat: LongArray,
         numNegatives: Int,
         useBernoulli: Boolean,
+        keepBernoulliSide: Boolean = false,
     ): NDArray {
         require(numEntities > 1L) { "numEntities must be > 1 for negative sampling, was $numEntities." }
         require(flat.size % TRIPLE == 0L) { "Input must contain complete triples." }
@@ -138,7 +152,7 @@ internal class NegativeSampler(
                         found = true
                         break
                     }
-                    replaceHeadFlag = !replaceHeadFlag
+                    if (!keepBernoulliSide) replaceHeadFlag = !replaceHeadFlag
                     attempts += 1
                 }
                 val negIndex = i * numNegatives + n
@@ -148,7 +162,8 @@ internal class NegativeSampler(
                     negatives[negBase + 1] = checkTriplet.rel
                     negatives[negBase + 2] = checkTriplet.tail
                 } else {
-                    val fallback = findNegative(fst, sec, trd)
+                    val fallback =
+                        findNegative(fst, sec, trd, preferHead = !keepBernoulliSide || replaceHeadFlag, uniform = keepBernoulliSide)
                     checkNotNull(fallback) { "No valid negative exists for ($fst, $sec, $trd)." }
                     negatives[negBase] = fallback.head
                     negatives[negBase + 1] = fallback.rel

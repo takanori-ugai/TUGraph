@@ -24,6 +24,7 @@ import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransE
 import jp.live.ugai.tugraph.TransR
 import jp.live.ugai.tugraph.TripleIdBounds
+import jp.live.ugai.tugraph.TripleScoringBlock
 import jp.live.ugai.tugraph.eval.NonFiniteTransEScore
 import jp.live.ugai.tugraph.eval.ResultEvalTransE
 import jp.live.ugai.tugraph.readLongIds
@@ -137,7 +138,11 @@ class EmbeddingTrainer(
      * The loop batches triples, generates negatives, computes the configured loss, and updates parameters.
      * It also tracks metrics, applies post-update normalization/projection when needed, and logs anomalies.
      */
-    fun training() = train(epoch)
+    fun training() = training(BATCH_SIZE)
+
+    fun training(batchSize: Int) = train(batchSize, epoch)
+
+    internal fun trainingWithValidation(shouldStop: (Int) -> Boolean) = train(BATCH_SIZE, epoch, shouldStop)
 
     /**
      * Selects the TransE parameters with the lowest raw mean validation rank.
@@ -172,7 +177,7 @@ class EmbeddingTrainer(
             var bestEpoch = 0
             var checksWithoutImprovement = 0
             trainer.model.newPredictor(NoopTranslator(), entities.device).use { predictor ->
-                train(minOf(epoch, TRANSE_MAX_EPOCHS)) { epochIndex ->
+                train(BATCH_SIZE, minOf(epoch, TRANSE_MAX_EPOCHS)) { epochIndex ->
                     val rank =
                         try {
                             ResultEvalTransE(
@@ -211,11 +216,13 @@ class EmbeddingTrainer(
     }
 
     private fun train(
+        batchSize: Int,
         maxEpochs: Int,
         shouldStop: ((Int) -> Boolean)? = null,
     ) {
         validateInputs()
-        val plan = buildTrainingPlan()
+        require(batchSize > 0) { "Batch size must be positive." }
+        val plan = buildTrainingPlan(batchSize)
         val state = TrainingState()
         val logEvery = maxOf(1, maxEpochs / 500L)
         val updatesPerEpoch = (plan.numTriplesInt - 1) / plan.batchSize + 1
@@ -248,8 +255,8 @@ class EmbeddingTrainer(
         }
     }
 
-    private fun buildTrainingPlan(): TrainingPlan {
-        val batchSize = minOf(maxOf(1, BATCH_SIZE), numOfTriples.toInt())
+    private fun buildTrainingPlan(requestedBatchSize: Int): TrainingPlan {
+        val batchSize = if (transE != null) minOf(requestedBatchSize, numOfTriples.toInt()) else requestedBatchSize
         val evalEvery = maxOf(1, EVAL_EVERY)
         val numNegatives = if (transE != null) 1 else maxOf(1, NEGATIVE_SAMPLES)
         val numTriplesInt = numOfTriples.toInt()
@@ -263,6 +270,7 @@ class EmbeddingTrainer(
         val higherIsBetter =
             when (block) {
                 is ComplEx, is DistMult, is QuatE, is HyperComplEx -> true
+                is TripleScoringBlock -> block.higherIsBetter
                 else -> false
             }
         val useSelfAdversarial =
@@ -285,7 +293,12 @@ class EmbeddingTrainer(
             } else {
                 false
             }
-        val useBernoulli = block is TransR
+        val useBernoulli =
+            when (block) {
+                is TransR -> true
+                is TripleScoringBlock -> block.useBernoulliSampling
+                else -> false
+            }
         val regWeight =
             when (block) {
                 is ComplEx -> COMPLEX_L2
@@ -348,7 +361,7 @@ class EmbeddingTrainer(
         if (transE != null) {
             sampler.sampleTransECorruptions(batchManager, ids)
         } else {
-            sampler.sample(batchManager, ids, plan.numNegatives, plan.useBernoulli)
+            sampler.sample(batchManager, ids, plan.numNegatives, plan.useBernoulli, keepBernoulliSide = plan.adapter.block is TransR)
         }
 
     private fun <T> withValidatedBatch(
@@ -449,7 +462,7 @@ class EmbeddingTrainer(
                             f0[1].reshape(pos.shape[0], plan.numNegatives.toLong()).also {
                                 it.attach(batchManager)
                             }
-                        var lossValue =
+                        val batchLoss =
                             if (plan.useMatryoshka) {
                                 withValidatedBatch(sample, negativeSample) {
                                     losses.computeMatryoshkaLoss(
@@ -463,22 +476,9 @@ class EmbeddingTrainer(
                                     )
                                 }
                             } else {
-                                losses.computeLossFromScores(
-                                    pos,
-                                    neg,
-                                    plan.useSimilarityLoss,
-                                    plan.useSelfAdversarial,
-                                    plan.higherIsBetter,
-                                )
+                                computeBatchLoss(plan, pos, neg)
                             }
-                        var baseLoss: NDArray? = null
-                        if (plan.regWeight > 0.0f) {
-                            val reg = computeL2Reg(plan.regWeight)
-                            val newLoss = lossValue.add(reg)
-                            reg.close()
-                            baseLoss = lossValue
-                            lossValue = newLoss
-                        }
+                        val lossValue = addTrainingPenalty(plan, batchLoss)
                         if (!state.firstNanReported && logger.isWarnEnabled) {
                             pos.isNaN().any().use { posNaNArr ->
                                 neg.isNaN().any().use { negNaNArr ->
@@ -508,14 +508,13 @@ class EmbeddingTrainer(
                                 val batchLoss = meanLoss.getFloat()
                                 lossValue.sum().use { lossSum ->
                                     batchLossSum += lossSum.getFloat()
-                                    gc.backward(if (transE != null) lossSum else meanLoss)
+                                    gc.backward(if (transE != null || plan.adapter.block is TransR) lossSum else meanLoss)
                                 }
                                 trainer.metrics?.addMetric("train_loss", batchLoss)
                                 trainer.metrics?.addMetric("train_L1Loss", batchLoss)
                             }
                         } finally {
                             lossValue.close()
-                            baseLoss?.close()
                         }
                     }
                 }
@@ -622,7 +621,7 @@ class EmbeddingTrainer(
                             f0[1].reshape(pos.shape[0], plan.numNegatives.toLong()).also {
                                 it.attach(batchManager)
                             }
-                        var lossValue =
+                        val batchLoss =
                             if (plan.useMatryoshka) {
                                 withValidatedBatch(sample, negativeSample) {
                                     losses.computeMatryoshkaLoss(
@@ -636,29 +635,15 @@ class EmbeddingTrainer(
                                     )
                                 }
                             } else {
-                                losses.computeLossFromScores(
-                                    pos,
-                                    neg,
-                                    plan.useSimilarityLoss,
-                                    plan.useSelfAdversarial,
-                                    plan.higherIsBetter,
-                                )
+                                computeBatchLoss(plan, pos, neg)
                             }
-                        var baseLoss: NDArray? = null
-                        if (plan.regWeight > 0.0f) {
-                            val reg = computeL2Reg(plan.regWeight)
-                            val newLoss = lossValue.add(reg)
-                            reg.close()
-                            baseLoss = lossValue
-                            lossValue = newLoss
-                        }
+                        val lossValue = addTrainingPenalty(plan, batchLoss)
                         try {
                             lossValue.sum().use { lossSumNd ->
                                 lossSum += lossSumNd.getFloat()
                             }
                         } finally {
                             lossValue.close()
-                            baseLoss?.close()
                         }
                     }
                 }
@@ -666,6 +651,29 @@ class EmbeddingTrainer(
             start = end
         }
         return lossSum / plan.numTriplesInt
+    }
+
+    private fun computeBatchLoss(
+        plan: TrainingPlan,
+        pos: NDArray,
+        neg: NDArray,
+    ): NDArray =
+        (plan.adapter.block as? TripleScoringBlock)?.trainingLoss(pos, neg)
+            ?: losses.computeLossFromScores(pos, neg, plan.useSimilarityLoss, plan.useSelfAdversarial, plan.higherIsBetter)
+
+    private fun addTrainingPenalty(
+        plan: TrainingPlan,
+        loss: NDArray,
+    ): NDArray {
+        val penalty =
+            if (plan.regWeight >
+                0f
+            ) {
+                computeL2Reg(plan.regWeight)
+            } else {
+                (plan.adapter.block as? TripleScoringBlock)?.trainingPenalty()
+            }
+        return if (penalty == null) loss else penalty.use { loss.use { scores -> scores.add(it) } }
     }
 
     private fun computeL2Reg(regWeight: Float): NDArray {
