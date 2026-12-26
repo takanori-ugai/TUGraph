@@ -5,7 +5,6 @@ import ai.djl.Model
 import ai.djl.engine.Engine
 import ai.djl.metric.Metrics
 import ai.djl.ndarray.NDList
-import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.DefaultTrainingConfig
@@ -21,9 +20,7 @@ import org.junit.jupiter.api.Test
 class GpuMemoryRegressionTest {
     @Test
     fun transETrainingDoesNotGrowGpuMemory() {
-        val engine = Engine.getEngine("PyTorch")
-        assumeTrue(engine.getGpuCount() > 0, "The loaded PyTorch runtime has no CUDA devices.")
-
+        val engine = requireCudaEngine()
         val device = Device.gpu(0)
         val manager = engine.newBaseManager(device)
         var model: Model? = null
@@ -119,10 +116,9 @@ class GpuMemoryRegressionTest {
 
     @Test
     fun repeatedHalfPrecisionNormalizationKeepsGpuMemoryStable() {
-        assumeTrue(CudaUtils.hasCuda())
-        assumeTrue(CudaUtils.getGpuCount() > 0)
+        val engine = requireCudaEngine()
         val device = Device.gpu(0)
-        NDManager.newBaseManager(device).use { manager ->
+        engine.newBaseManager(device).use { manager ->
             val block = TransR(1024, 128, 64)
             block.initialize(manager, DataType.FLOAT16, Shape(1, TRIPLE))
             val entities = block.getEntities()
@@ -144,5 +140,18 @@ class GpuMemoryRegressionTest {
             assertTrue(edges.toFloatArray().all { it.isFinite() })
             assertTrue(after - before <= 200L * 1024L * 1024L)
         }
+    }
+
+    private fun requireCudaEngine(): Engine {
+        val flavor = System.getProperty("PYTORCH_FLAVOR")
+        assumeTrue(flavor != "cpu", "This test requires a CUDA runtime.")
+        assumeTrue(CudaUtils.hasCuda() && CudaUtils.getGpuCount() > 0, "No visible CUDA hardware.")
+        val engine = Engine.getEngine("PyTorch")
+        val hasGpu = engine.getGpuCount() > 0
+        if (flavor == "cu124") {
+            assertTrue(hasGpu, "CUDA was requested but the loaded PyTorch runtime has no CUDA devices.")
+        }
+        assumeTrue(hasGpu, "The loaded PyTorch runtime has no CUDA devices.")
+        return engine
     }
 }
