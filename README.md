@@ -9,14 +9,21 @@ The following runnable examples are in the `jp.live.ugai.tugraph` package.
 | Model | Scoring method | Main class |
 | --- | --- | --- |
 | TransE | Translation distance | `Test6Kt` (default), `TestTransEKt` (TSV dataset) |
+| TransD | Dynamic relation-space projection and translation distance | `TestTransDKt` |
 | TransR | Translation in relation-specific spaces | `TestTransRKt` |
+| TransH | Relation-hyperplane translation distance | `TestTransHKt` |
 | ComplEx | Complex-valued similarity | `TestComplExKt` |
+| HolE | Circular correlation similarity | `TestHolEKt` |
 | DistMult | Bilinear similarity | `TestDistMultKt` |
+| ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` |
+| ConvKB | Convolution across head, relation, and tail embeddings | `TestConvKBKt` |
 | QuatE | Quaternion-valued similarity | `TestQuatEKt` |
 | HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` |
 | QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` |
 | RotatE with Matryoshka training | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` |
+
+Run a listed example with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`. The triple-scoring demos report head and tail rankings on the training triples.
 
 Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExample`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 
@@ -26,7 +33,9 @@ Additional deep learning examples include `TestTransformerKt`, `TransformerEncod
 - Gradle 9.9.4, provided through the Gradle wrapper.
 - Kotlin 2.5.0 and DJL 0.41.0, managed by Gradle.
 
-The [Gradle build](build.gradle.kts) currently declares the PyTorch engine, PyTorch JNI `2.7.1-0.41.0` and the Linux x86-64 PyTorch native runtime `2.5.1` for CUDA 12.4. Running the GPU examples requires a compatible NVIDIA GPU and driver. Other platforms or CPU-only setups may require changing the native runtime dependency.
+The [Gradle build](build.gradle.kts) uses PyTorch JNI `2.5.1-0.41.0` and the matching Linux x86-64 native runtime `2.5.1`. Gradle selects CUDA 12.4 when NVIDIA GPUs are available and CPU otherwise. Override the selection with `-PpytorchFlavor=cpu` or `-PpytorchFlavor=cu124`. GPU execution requires a compatible NVIDIA driver. Other platforms may require changing the native runtime dependency.
+
+When launching a JAR directly, set `-DPYTORCH_VERSION=2.5.1` and `-DPYTORCH_FLAVOR=cpu` or `-DPYTORCH_FLAVOR=cu124` to match its bundled runtime.
 
 ## Quick start
 
@@ -53,6 +62,14 @@ Run another example using the `execute` task and its fully qualified main class.
 ```
 
 The [test.sh](test.sh) script runs a series of eight embedding model demos.
+
+Run the TransR FB15k link-prediction configuration with three TSV splits sharing the same entity and relation IDs.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestTransRKt --args='train.tsv valid.tsv test.tsv'
+```
+
+TransR starts from TransE embeddings selected on the validation split and initializes its relation matrices as identities. It trains for 500 epochs with 50 dimensions, learning rate 0.001, batch size 4,800, L1 distance, margin 1, and Bernoulli corruption. Entity, relation, and projected entity vectors are constrained to the unit L2 ball. Test output includes raw and filtered mean rank and Hits@10, with filtering based on all three splits.
 
 ## Data
 
@@ -131,6 +148,40 @@ The same file defines `HYPERCOMPLEX_*` settings for curvature, loss weights, Ada
 ```
 
 Tests use JUnit Jupiter and Gradle generates a JaCoCo coverage report after the test task. The GPU memory regression test requires CUDA and skips when no GPU is available. Detekt uses [`config/detekt.yml`](config/detekt.yml), and the Gradle `check` task includes ktlint. [GitHub Actions](.github/workflows/main.yml) runs the build on Ubuntu with JDK 17, 21 and 23.
+
+## KGaP
+
+The [KGaP](https://doi.org/10.1016/j.is.2026.102701) example runs graph learning,
+layerwise prompt training, and filtered link prediction in Kotlin/DJL.
+Place a Hugging Face BERT checkpoint under `backbones/encoder/` and a Llama
+checkpoint under `backbones/decoder/`. Each directory needs `config.json`,
+`tokenizer.json`, and either `model.safetensors` or the safetensors index
+and all of its shards. Include `tokenizer_config.json` when the decoder defines
+its special tokens there. The runner loads these files directly.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestKGaP \
+  --args="train.tsv valid.tsv test.tsv entities.tsv relations.tsv backbones build/kgap/model.params"
+```
+
+The runner supports BERT with absolute position embeddings and GELU, and
+Llama with standard or Llama 3 rotary embeddings and SiLU. It loads F32,
+F16, and BF16 weights as FP32 tensors. Provision memory for the FP32 decoder
+weights and the training activations.
+
+The split format is zero-based `head relation tail`. Both description files
+use `ID<TAB>description` with consecutive IDs. Entity descriptions also serve
+as the decoder answer labels and must tokenize distinctly. The optional
+arguments after the output path are clusters, graph epochs, prompt epochs,
+batch size, graph width, prompt length, and scorer (`conve` or `transe`).
+
+DKGL uses training triples, their inverses, and self-loops. Its loss weights
+observed links and detached top-1% confidence targets equally. Stage two
+updates the prompt projector while holding the graph embeddings and Llama
+weights fixed. Evaluation ranks complete dictionary answers by log likelihood
+with known positives filtered across all splits and saves the projector and
+graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
+evaluation require substantial compute on benchmark-scale graphs.
 
 ## License
 

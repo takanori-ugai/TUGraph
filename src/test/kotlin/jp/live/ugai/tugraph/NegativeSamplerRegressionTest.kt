@@ -5,6 +5,7 @@ import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.train.NegativeSampler
 import jp.live.ugai.tugraph.train.TripleKey
 import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -34,15 +35,32 @@ class NegativeSamplerRegressionTest {
     }
 
     @Test
-    fun pairedCorruptionExcludesKnownFactsInBothDirections() {
+    fun bernoulliFallbackKeepsTheChosenEndpointWhenPossible() {
         NDManager.newBaseManager().use { manager ->
-            val known = setOf(TripleKey(0, 0, 0), TripleKey(1, 0, 0), TripleKey(0, 0, 2))
-            val sampler = NegativeSampler(3, emptyMap(), known, maxResample = 0)
-            val triple = longArrayOf(0, 0, 0)
-            assertTrue(sampler.hasBothCorruptions(triple))
-            manager.create(triple, Shape(1, 3)).use { input ->
-                sampler.samplePaired(manager, input).use { negatives ->
-                    assertArrayEquals(longArrayOf(2, 0, 0, 0, 0, 1), negatives.toLongArray())
+            val sampler = NegativeSampler(2, mapOf(0L to 0f), setOf(TripleKey(0, 0, 0)), maxResample = 0)
+            manager.create(longArrayOf(0, 0, 0), Shape(1, 3)).use { input ->
+                sampler.sample(manager, input, 1, useBernoulli = true, keepBernoulliSide = true).use { negative ->
+                    assertEquals(listOf(0L, 0L, 1L), negative.toLongArray().toList())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun bernoulliFallbackSamplesValidIdsAcrossUnevenGaps() {
+        NDManager.newBaseManager().use { manager ->
+            val known = setOf(TripleKey(0, 0, 0), TripleKey(0, 0, 3), TripleKey(0, 0, 4))
+            val sampler = NegativeSampler(5, mapOf(0L to 0f), known, maxResample = 0)
+            manager.create(longArrayOf(0, 0, 0), Shape(1, 3)).use { input ->
+                sampler.sample(manager, input, 2_000, useBernoulli = true, keepBernoulliSide = true).use { negatives ->
+                    val tails =
+                        negatives.toLongArray().asList().chunked(3).map { row ->
+                            assertEquals(0L, row[0])
+                            assertEquals(0L, row[1])
+                            row[2]
+                        }
+                    assertEquals(setOf(1L, 2L), tails.toSet())
+                    assertTrue(tails.count { it == 1L } in 800..1_200)
                 }
             }
         }
@@ -73,6 +91,21 @@ class NegativeSamplerRegressionTest {
                                 .assertThrows(IllegalArgumentException::class.java) { it.training() }
                         }
                     }
+            }
+        }
+    }
+
+    @Test
+    fun pairedCorruptionExcludesKnownFactsInBothDirections() {
+        NDManager.newBaseManager().use { manager ->
+            val known = setOf(TripleKey(0, 0, 0), TripleKey(1, 0, 0), TripleKey(0, 0, 2))
+            val sampler = NegativeSampler(3, emptyMap(), known, maxResample = 0)
+            val triple = longArrayOf(0, 0, 0)
+            assertTrue(sampler.hasBothCorruptions(triple))
+            manager.create(triple, Shape(1, 3)).use { input ->
+                sampler.samplePaired(manager, input).use { negatives ->
+                    assertArrayEquals(longArrayOf(2, 0, 0, 0, 0, 1), negatives.toLongArray())
+                }
             }
         }
     }
