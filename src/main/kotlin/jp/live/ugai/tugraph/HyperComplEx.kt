@@ -194,6 +194,7 @@ class HyperComplEx(
         parameterStore: ParameterStore,
         training: Boolean,
     ): ScoreParts {
+        validateTripleIds(input, numEnt, numEdge)
         val device = input.device
         val attnArr = parameterStore.getValue(attnW, device, training)
         val numTriples = input.size() / TRIPLE
