@@ -8,10 +8,10 @@ import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.listener.EpochTrainingListener
 import ai.djl.training.loss.Loss
 import ai.djl.training.tracker.Tracker
-import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.demo.newTrainer
 import jp.live.ugai.tugraph.eval.ResultEvalComplEx
+import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.DenseAdagrad
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import jp.live.ugai.tugraph.train.HingeLossLoggingListener
@@ -38,7 +38,7 @@ fun main() {
             Model.newInstance("complex").also {
                 it.block = complex
             }
-        val predictor = model.newPredictor(NoopTranslator())
+        val predictor = TriplePredictor(model)
 
         val lrt = Tracker.fixed(ADAGRAD_LEARNING_RATE)
         val adagrad = DenseAdagrad.builder().optLearningRateTracker(lrt).build()
