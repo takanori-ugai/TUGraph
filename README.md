@@ -14,6 +14,7 @@ The following runnable examples are in the `jp.live.ugai.tugraph` package.
 | ComplEx | Complex-valued similarity | `TestComplExKt` |
 | HolE | Circular correlation similarity | `TestHolEKt` |
 | DistMult | Bilinear similarity | `TestDistMultKt` |
+| ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` |
 | ConvKB | Convolution across head, relation, and tail embeddings | `TestConvKBKt` |
 | QuatE | Quaternion-valued similarity | `TestQuatEKt` |
