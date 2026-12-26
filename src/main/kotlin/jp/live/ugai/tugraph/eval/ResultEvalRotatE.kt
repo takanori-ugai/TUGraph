@@ -17,8 +17,8 @@ class ResultEvalRotatE(
     val rotatE: RotatE,
     higherIsBetter: Boolean = false,
     filtered: Boolean = false,
-    filterTriples: List<LongArray> = inputList,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, filterTriples) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     override fun computeMetrics(ranks: IntArray): Map<String, Float> =
         super.computeMetrics(ranks) +
             mapOf(

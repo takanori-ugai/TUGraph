@@ -76,7 +76,7 @@ fun main(args: Array<String>) {
                                 entities,
                                 block,
                                 filtered = true,
-                                filterTriples = reference,
+                                knownTriples = reference,
                             ).use { it.getHeadResult() to it.getTailResult() }
 
                         if (valid == null) {

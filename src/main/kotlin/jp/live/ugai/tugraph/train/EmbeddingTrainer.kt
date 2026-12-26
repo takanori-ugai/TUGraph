@@ -129,17 +129,29 @@ class EmbeddingTrainer(
      * The loop batches triples, generates negatives, computes the configured loss, and updates parameters.
      * It also tracks metrics, applies post-update normalization/projection when needed, and logs anomalies.
      */
-    fun training() = training {}
+    fun training() = training((trainer.model.block as? RotatE)?.batchSize ?: BATCH_SIZE)
 
-    internal fun training(onEpoch: (Int) -> Unit) {
+    fun training(batchSize: Int) = train(batchSize)
+
+    internal fun trainingWithValidation(shouldStop: (Int) -> Boolean) = train(BATCH_SIZE, shouldStop)
+
+    internal fun training(onEpoch: (Int) -> Unit) = train((trainer.model.block as? RotatE)?.batchSize ?: BATCH_SIZE, onEpoch = onEpoch)
+
+    private fun train(
+        batchSize: Int,
+        shouldStop: ((Int) -> Boolean)? = null,
+        onEpoch: (Int) -> Unit = {},
+    ) {
         validateInputs()
-        val plan = buildTrainingPlan()
+        require(batchSize > 0) { "Batch size must be positive." }
+        val plan = buildTrainingPlan(batchSize)
         val state = TrainingState()
         val logEvery = maxOf(1, epoch / 500L)
         for (epochIndex in 1..epoch) {
             val epochLoss = trainEpoch(plan, state, epochIndex)
             val trainAvg = epochLoss / numOfTriples
-            if (epochIndex % plan.evalEvery == 0 || epochIndex == epoch) {
+            val checkValidation = epochIndex % plan.evalEvery == 0 || epochIndex == epoch
+            if (checkValidation && shouldStop == null) {
                 state.lastValidate =
                     evaluateEpochLoss(plan)
             }
@@ -148,6 +160,7 @@ class EmbeddingTrainer(
             reportMetrics(trainAvg, state.lastValidate)
             trainer.notifyListeners { listener -> listener.onEpoch(trainer) }
             onEpoch(epochIndex)
+            if (checkValidation && shouldStop?.invoke(epochIndex) == true) break
         }
     }
 
@@ -156,9 +169,8 @@ class EmbeddingTrainer(
         require(numTriplesInt > 0) { "No triples with valid negative candidates are available for training." }
     }
 
-    private fun buildTrainingPlan(): TrainingPlan {
+    private fun buildTrainingPlan(batchSize: Int): TrainingPlan {
         val rotate = trainer.model.block as? RotatE
-        val batchSize = rotate?.batchSize ?: maxOf(1, BATCH_SIZE)
         val evalEvery = maxOf(1, EVAL_EVERY)
         val numNegatives = rotate?.numNegatives ?: maxOf(1, NEGATIVE_SAMPLES)
         val numTriplesInt = numOfTriples.toInt()
@@ -282,7 +294,8 @@ class EmbeddingTrainer(
                     ids,
                     plan.numNegatives,
                     plan.useBernoulli,
-                    corruptHead,
+                    corruptHead = corruptHead,
+                    keepBernoulliSide = plan.adapter.block is TransR,
                 )
             trainer.newGradientCollector().use { gc ->
                 if (plan.adapter is HyperComplExAdapter) {
@@ -406,10 +419,10 @@ class EmbeddingTrainer(
                                 val batchLoss = meanLoss.getFloat()
                                 lossValue.sum().use { lossSum ->
                                     batchLossSum += lossSum.getFloat()
+                                    gc.backward(if (plan.adapter.block is TransR) lossSum else meanLoss)
                                 }
                                 trainer.metrics?.addMetric("train_loss", batchLoss)
                                 trainer.metrics?.addMetric("train_L1Loss", batchLoss)
-                                gc.backward(meanLoss)
                             }
                         } finally {
                             lossValue.close()
@@ -500,7 +513,8 @@ class EmbeddingTrainer(
                         ids,
                         plan.numNegatives,
                         plan.useBernoulli,
-                        plan.rotateHeadBatch(start.toLong() / plan.batchSize),
+                        corruptHead = plan.rotateHeadBatch(start.toLong() / plan.batchSize),
+                        keepBernoulliSide = plan.adapter.block is TransR,
                     )
                 if (plan.adapter is HyperComplExAdapter) {
                     val lossValue =

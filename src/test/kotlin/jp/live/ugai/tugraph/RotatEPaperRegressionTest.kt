@@ -45,7 +45,7 @@ class RotatEPaperRegressionTest {
                         3,
                         block,
                         filtered = true,
-                        filterTriples = listOf(competitor),
+                        knownTriples = listOf(competitor),
                     ).use {
                         assertEquals(2f, it.getTailResult().getValue("MR"))
                     }
