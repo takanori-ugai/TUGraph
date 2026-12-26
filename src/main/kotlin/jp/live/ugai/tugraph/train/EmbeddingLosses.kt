@@ -16,8 +16,9 @@ import jp.live.ugai.tugraph.MATRYOSHKA_ROTATE_WEIGHTS
 import jp.live.ugai.tugraph.QuatE
 import jp.live.ugai.tugraph.RotatE
 import jp.live.ugai.tugraph.SELF_ADVERSARIAL_TEMP
-import jp.live.ugai.tugraph.matryoshkaQuatEScore
+import jp.live.ugai.tugraph.matryoshkaQuatEScoreValidated
 import jp.live.ugai.tugraph.resolveQuatEComponentDimsWithWeights
+import jp.live.ugai.tugraph.validateTripleIds
 
 /**
  * Loss helpers for embedding models trained by [EmbeddingTrainer].
@@ -177,7 +178,10 @@ internal class EmbeddingLosses(
             val rankLoss = computeHyperComplExRankingLoss(posScores, negScores)
 
             val posConsistency = computeConsistencyLoss(posParts)
-            val negConsistency = computeConsistencyLoss(negParts)
+            val negConsistency =
+                computeConsistencyLoss(negParts).use { flat ->
+                    weightedNegativeConsistency(flat, negScores, HYPERCOMPLEX_BETA)
+                }
             val consistency = posConsistency.use { p -> negConsistency.use { n -> p.add(n) } }
 
             val regLoss = block.l2RegLoss(parameterStore, device, training)
@@ -348,19 +352,21 @@ internal class EmbeddingLosses(
             }
         require(usable.isNotEmpty()) { "No valid Matryoshka dims for $dimLabel." }
 
+        validateTripleIds(sample, entities.shape[0], edges.shape[0])
+        validateTripleIds(negativeSample, entities.shape[0], edges.shape[0])
         var total: NDArray? = null
         try {
             for ((dim, weight) in usable) {
                 val posScores =
                     when (block) {
-                        is RotatE -> block.score(sample, entities, edges, dim)
-                        is QuatE -> matryoshkaQuatEScore(sample, entities, edges, dim, fullCompDim)
+                        is RotatE -> block.scoreValidated(sample, entities, edges, dim)
+                        is QuatE -> matryoshkaQuatEScoreValidated(sample, entities, edges, dim, fullCompDim)
                         else -> error("Matryoshka loss used with unsupported block.")
                     }
                 val negScores =
                     when (block) {
-                        is RotatE -> block.score(negativeSample, entities, edges, dim)
-                        is QuatE -> matryoshkaQuatEScore(negativeSample, entities, edges, dim, fullCompDim)
+                        is RotatE -> block.scoreValidated(negativeSample, entities, edges, dim)
+                        is QuatE -> matryoshkaQuatEScoreValidated(negativeSample, entities, edges, dim, fullCompDim)
                         else -> error("Matryoshka loss used with unsupported block.")
                     }
                 val negReshaped = negScores.reshape(posScores.shape[0], numNegatives.toLong())
@@ -404,3 +410,16 @@ internal class EmbeddingLosses(
         val edges: NDArray,
     )
 }
+
+internal fun weightedNegativeConsistency(
+    flat: NDArray,
+    scores: NDArray,
+    beta: Float,
+): NDArray =
+    flat.reshape(scores.shape).use { perPositive ->
+        scores.mul(beta).use { scaled ->
+            scaled.softmax(1).use { weights ->
+                perPositive.mul(weights).use { it.sum(intArrayOf(1)) }
+            }
+        }
+    }

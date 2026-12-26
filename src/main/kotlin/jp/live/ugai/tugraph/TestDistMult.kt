@@ -7,10 +7,10 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.loss.Loss
 import ai.djl.training.tracker.Tracker
-import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.demo.newTrainer
 import jp.live.ugai.tugraph.eval.ResultEvalDistMult
+import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.DenseAdagrad
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import jp.live.ugai.tugraph.train.TripleKey
@@ -59,7 +59,7 @@ internal fun runDistMultDemo(args: Array<String>) {
                 }
             }
 
-            model.newPredictor(NoopTranslator(), manager.device).use { predictor ->
+            TriplePredictor(model).use { predictor ->
                 for (filtered in if (paper) listOf(false, true) else listOf(false)) {
                     ResultEvalDistMult(
                         test.inputList,

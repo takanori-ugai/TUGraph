@@ -115,6 +115,7 @@ class TransR(
         edges: NDArray,
         matrix: NDArray,
     ): NDArray {
+        validateTripleIds(input, entities.shape[0], edges.shape[0])
         val numTriples = input.size() / TRIPLE
         var triples: NDArray? = null
         var headIds: NDArray? = null

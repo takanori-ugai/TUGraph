@@ -124,6 +124,7 @@ class QuatE(
         totalDim: Long,
     ): NDArray {
         require(totalDim % 4L == 0L) { "QuatE totalDim must be divisible by 4, was $totalDim." }
+        validateTripleIds(input, entities.shape[0], edges.shape[0])
         val numTriples = input.size() / TRIPLE
         val compDim = totalDim / 4L
         val rIndex = NDIndex(":, 0:$compDim")
