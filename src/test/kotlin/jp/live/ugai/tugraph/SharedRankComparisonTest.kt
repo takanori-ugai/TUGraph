@@ -41,12 +41,14 @@ class SharedRankComparisonTest {
                                     val first = this.manager.create(FloatArray(scores.size) { scores[it] * sign }, Shape(2, 3))
                                     val later = this.manager.create(floatArrayOf(0f, 0f, 0f, 3f * sign), Shape(2, 2))
                                     val counts = this.manager.zeros(Shape(2), DataType.INT64)
-                                    accumulateBetter(counts, first, references, targets, chunkStart)
-                                    accumulateBetter(counts, later, references, targets, chunkStart + 3)
+                                    val hostTargets = intArrayOf(chunkStart + 1, chunkStart + 4)
+                                    accumulateBetter(counts, first, references, targets, hostTargets, chunkStart)
+                                    accumulateBetter(counts, later, references, targets, hostTargets, chunkStart + 3)
+                                    accumulateBetter(counts, first, references, targets, hostTargets, chunkStart + 8)
                                     return counts.toLongArray()
                                 }
                             }
-                        evaluator.use { assertArrayEquals(longArrayOf(1, 1), it.compareChunks()) }
+                        evaluator.use { assertArrayEquals(longArrayOf(3, 2), it.compareChunks()) }
                     }
                 }
             }

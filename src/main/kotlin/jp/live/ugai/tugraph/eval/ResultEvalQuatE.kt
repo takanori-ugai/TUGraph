@@ -118,6 +118,7 @@ class ResultEvalQuatE(
                                 batchManager,
                             )
                         }
+                    requireFiniteScores(trueScore)
                     val countBetter = batchManager.zeros(Shape(batchSize.toLong()), DataType.INT64)
                     EvalQuatE.forEachScoreChunk(
                         entities,
@@ -129,7 +130,7 @@ class ResultEvalQuatE(
                         chunkSize,
                         numEntitiesInt,
                     ) { scores, chunkStart ->
-                        accumulateBetter(countBetter, scores, trueScore, trueEntityCol, chunkStart)
+                        accumulateBetter(countBetter, scores, trueScore, trueEntityCol, batch.trueIds, chunkStart)
                     }
                     val ranksNd = countBetter.add(1)
                     val batchRanks = ranksNd.toLongArray()

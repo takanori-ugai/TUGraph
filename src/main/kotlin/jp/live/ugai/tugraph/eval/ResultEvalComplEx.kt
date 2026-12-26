@@ -93,7 +93,6 @@ class ResultEvalComplEx(
                             .sum(intArrayOf(1))
                             .reshape(batchSize.toLong(), 1)
                             .also { it.attach(batchManager) }
-                    if (checkFiniteScores) checkFinite(trueScore)
                     val countBetter = batchManager.zeros(Shape(batchSize.toLong()), DataType.INT64)
                     accumulateCountBetter(
                         entities = entities,
@@ -104,6 +103,7 @@ class ResultEvalComplEx(
                         trueScore = trueScore,
                         countBetter = countBetter,
                         targetIds = trueEntityCol,
+                        hostTargetIds = batch.trueIds,
                         chunkSize = chunkSize,
                         numEntitiesInt = numEntitiesInt,
                         batchManager = batchManager,
@@ -137,6 +137,7 @@ class ResultEvalComplEx(
      * @param trueScore True entity scores shaped (batchSize, 1) used as the comparison baseline.
      * @param countBetter 1-D integer array shaped (batchSize) that is updated in-place with counts of better-scoring entities.
      * @param targetIds Column of target entity IDs to exclude.
+     * @param hostTargetIds The same IDs on the host, for checking chunk membership.
      * @param chunkSize Maximum number of entities processed per chunk to limit memory usage.
      * @param numEntitiesInt Total number of entities to iterate over (as an Int).
      * @param batchManager NDManager used to create sub-managers for chunk-scoped tensors.
@@ -150,10 +151,12 @@ class ResultEvalComplEx(
         trueScore: NDArray,
         countBetter: NDArray,
         targetIds: NDArray,
+        hostTargetIds: IntArray,
         chunkSize: Int,
         numEntitiesInt: Int,
         batchManager: NDManager,
     ) {
+        if (checkFiniteScores) checkFinite(trueScore) else requireFiniteScores(trueScore)
         var chunkStart = 0
         while (chunkStart < numEntitiesInt) {
             val chunkEnd = minOf(chunkStart + chunkSize, numEntitiesInt)
@@ -167,8 +170,8 @@ class ResultEvalComplEx(
                 val sc = a.matMul(erT).also { it.attach(chunkManager) }
                 val sc2 = b.matMul(eiT).also { it.attach(chunkManager) }
                 sc.addi(sc2)
-                if (checkFiniteScores) checkFinite(sc)
-                accumulateBetter(countBetter, sc, trueScore, targetIds, chunkStart)
+                if (checkFiniteScores) checkFinite(sc) else requireFiniteScores(sc)
+                accumulateBetter(countBetter, sc, trueScore, targetIds, hostTargetIds, chunkStart)
             }
             chunkStart = chunkEnd
         }

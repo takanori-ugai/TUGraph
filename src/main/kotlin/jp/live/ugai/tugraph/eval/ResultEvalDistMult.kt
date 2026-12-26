@@ -72,6 +72,7 @@ class ResultEvalDistMult(
                             .reshape(batchSize.toLong(), 1)
                             .also { it.attach(batchManager) }
                     val countBetter = batchManager.zeros(Shape(batchSize.toLong()), DataType.INT64)
+                    requireFiniteScores(trueScore)
                     var chunkStart = 0
                     while (chunkStart < numEntitiesInt) {
                         val chunkEnd = minOf(chunkStart + chunkSize, numEntitiesInt)
@@ -79,7 +80,8 @@ class ResultEvalDistMult(
                             entityChunk.transpose().use { entityChunkT ->
                                 val scores = baseMul.matMul(entityChunkT)
                                 scores.use { sc ->
-                                    accumulateBetter(countBetter, sc, trueScore, trueEntityCol, chunkStart)
+                                    requireFiniteScores(sc)
+                                    accumulateBetter(countBetter, sc, trueScore, trueEntityCol, batch.trueIds, chunkStart)
                                 }
                             }
                         }

@@ -109,8 +109,8 @@ open class ResultEval(
             manager.newSubManager().use { sm ->
                 val trueInput = sm.create(longArrayOf(head, rel, tail.toLong())).reshape(1, 3)
                 val trueScore = predictGenerated(trueInput, rel + 1)
-                val trueVal = trueScore.getFloat()
-                trueScore.close()
+                val trueVal = trueScore.use { it.getFloat() }
+                require(trueVal.isFinite()) { "Ranking requires finite model scores." }
                 trueInput.close()
                 var count = 0
                 val filteredCount = candidates.count { it != tail }
@@ -127,7 +127,8 @@ open class ResultEval(
                     }
                     val candInput = sm.create(data, Shape(filteredCount.toLong(), 3))
                     val candScores = predictGenerated(candInput, rel + 1)
-                    val scores = candScores.toFloatArray()
+                    val scores = candScores.use { it.toFloatArray() }
+                    require(scores.all { it.isFinite() }) { "Ranking requires finite model scores." }
                     for (score in scores) {
                         if (higherIsBetter) {
                             if (score > trueVal) count++
@@ -135,7 +136,6 @@ open class ResultEval(
                             if (score < trueVal) count++
                         }
                     }
-                    candScores.close()
                     candInput.close()
                 }
                 adjusted[i] = maxOf(1, adjusted[i] - count)
@@ -168,8 +168,8 @@ open class ResultEval(
             manager.newSubManager().use { sm ->
                 val trueInput = sm.create(longArrayOf(head.toLong(), rel, tail)).reshape(1, 3)
                 val trueScore = predictGenerated(trueInput, rel + 1)
-                val trueVal = trueScore.getFloat()
-                trueScore.close()
+                val trueVal = trueScore.use { it.getFloat() }
+                require(trueVal.isFinite()) { "Ranking requires finite model scores." }
                 trueInput.close()
                 var count = 0
                 val filteredCount = candidates.count { it != head }
@@ -186,7 +186,8 @@ open class ResultEval(
                     }
                     val candInput = sm.create(data, Shape(filteredCount.toLong(), 3))
                     val candScores = predictGenerated(candInput, rel + 1)
-                    val scores = candScores.toFloatArray()
+                    val scores = candScores.use { it.toFloatArray() }
+                    require(scores.all { it.isFinite() }) { "Ranking requires finite model scores." }
                     for (score in scores) {
                         if (higherIsBetter) {
                             if (score > trueVal) count++
@@ -194,7 +195,6 @@ open class ResultEval(
                             if (score < trueVal) count++
                         }
                     }
-                    candScores.close()
                     candInput.close()
                 }
                 adjusted[i] = maxOf(1, adjusted[i] - count)
@@ -247,11 +247,17 @@ open class ResultEval(
         scores: NDArray,
         targetScores: NDArray,
         targetIds: NDArray,
+        hostTargetIds: IntArray,
         chunkStart: Int,
     ) {
         val width = scores.shape[1].toInt()
         val better = if (higherIsBetter) scores.gt(targetScores) else scores.lt(targetScores)
         better.use {
+            val chunkEnd = chunkStart.toLong() + width
+            if (hostTargetIds.none { it >= chunkStart && it < chunkEnd }) {
+                better.sum(intArrayOf(1)).use { counts.addi(it) }
+                return
+            }
             scores.manager.arange(0, width, 1, DataType.INT64).use { offsets ->
                 offsets.add(chunkStart).use { candidateIds ->
                     targetIds.neq(candidateIds).use { otherEntities ->
@@ -394,6 +400,7 @@ open class ResultEval(
                         } else {
                             predictor.predict(NDList(trueInput)).singletonOrThrow()
                         }
+                    requireFiniteScores(trueScores)
                     trueScores2d = trueScores.reshape(batch.batchSize.toLong(), 1)
                     countBetter = manager.zeros(Shape(batch.batchSize.toLong()), DataType.INT64)
                     val chunkSize = maxOf(1, entityChunkSize)
@@ -414,7 +421,8 @@ open class ResultEval(
                                     }
                                 prediction.use {
                                     prediction.reshape(batch.batchSize.toLong(), (chunkEnd - chunkStart).toLong()).use { scores ->
-                                        accumulateBetter(countBetter, scores, trueScores2d, batch.trueEntityCol, chunkStart)
+                                        requireFiniteScores(scores)
+                                        accumulateBetter(countBetter, scores, trueScores2d, batch.trueEntityCol, batch.trueIds, chunkStart)
                                     }
                                 }
                             }
