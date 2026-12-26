@@ -3,9 +3,11 @@ package jp.live.ugai.tugraph.train
 import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.Trainer
+import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.BATCH_SIZE
 import jp.live.ugai.tugraph.COMPLEX_L2
 import jp.live.ugai.tugraph.ComplEx
@@ -17,14 +19,18 @@ import jp.live.ugai.tugraph.NEGATIVE_SAMPLES
 import jp.live.ugai.tugraph.QuatE
 import jp.live.ugai.tugraph.RotatE
 import jp.live.ugai.tugraph.SELF_ADVERSARIAL_TEMP
+import jp.live.ugai.tugraph.TRANSE_MAX_EPOCHS
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransE
 import jp.live.ugai.tugraph.TransR
 import jp.live.ugai.tugraph.TripleIdBounds
 import jp.live.ugai.tugraph.TripleScoringBlock
+import jp.live.ugai.tugraph.eval.NonFiniteTransEScore
+import jp.live.ugai.tugraph.eval.ResultEvalTransE
 import jp.live.ugai.tugraph.readLongIds
 import jp.live.ugai.tugraph.tripleIdCapacity
 import jp.live.ugai.tugraph.withValidatedTripleIds
+import java.util.concurrent.ThreadLocalRandom
 import kotlin.math.min
 
 /**
@@ -47,6 +53,8 @@ class EmbeddingTrainer(
 ) : java.io.Closeable {
     private val triples: LongArray
     private val validatedBounds: TripleIdBounds
+    private val transE = trainer.model.block as? TransE
+    private val transEBatchIndices: IntArray?
     private val distMult = trainer.model.block as? DistMult
 
     private val logger = org.slf4j.LoggerFactory.getLogger(EmbeddingTrainer::class.java)
@@ -112,7 +120,12 @@ class EmbeddingTrainer(
             }
         sampler = NegativeSampler(numOfEntities, bernoulliProb, inputSet)
         val usable =
-            if (distMult != null) inputList.filter(sampler::hasBothCorruptions) else inputList.filter(sampler::hasNegative)
+            when {
+                transE != null -> inputList
+                distMult != null -> inputList.filter(sampler::hasBothCorruptions)
+                else -> inputList.filter(sampler::hasNegative)
+            }
+        transEBatchIndices = transE?.let { IntArray(totalTriples) { it } }
         numOfTriples = usable.size.toLong()
         triples =
             if (usable.isEmpty() || usable.size == totalTriples) {
@@ -133,23 +146,98 @@ class EmbeddingTrainer(
      */
     fun training() = training(BATCH_SIZE)
 
-    fun training(batchSize: Int) = train(batchSize)
+    fun training(batchSize: Int) = train(batchSize, epoch)
 
-    internal fun trainingWithValidation(shouldStop: (Int) -> Boolean) = train(BATCH_SIZE, shouldStop)
+    internal fun trainingWithValidation(shouldStop: (Int) -> Boolean) = train(BATCH_SIZE, epoch, shouldStop)
+
+    /**
+     * Selects the TransE parameters with the lowest raw mean validation rank.
+     * Patience counts consecutive validation checks without a strict improvement.
+     */
+    fun training(
+        validationTriples: List<LongArray>,
+        patience: Int = 5,
+    ) {
+        val block = requireNotNull(transE) { "Mean-rank early stopping is supported for TransE." }
+        validateInputs()
+        require(epoch > 0 && patience > 0) { "Epochs and validation patience must be positive." }
+        require(validationTriples.isNotEmpty()) { "TransE early stopping requires validation triples." }
+        for (row in validationTriples) {
+            require(row.size.toLong() == TRIPLE) { "Validation rows must contain three IDs." }
+            val (head, relation, tail) = row
+            require(head in 0 until numOfEntities && relation in 0 until block.numEdge && tail in 0 until numOfEntities) {
+                "Validation triple must use the model's entity and relation IDs: ${row.contentToString()}."
+            }
+            require(TripleKey(head, relation, tail) !in inputSet) {
+                "Validation triple also appears in the training set: ${row.contentToString()}."
+            }
+        }
+
+        val entities = block.getEntities()
+        val relations = block.getEdges()
+        manager.newSubManager().use { snapshots ->
+            val bestEntities = entities.duplicate().also { it.attach(snapshots) }
+            val bestRelations = relations.duplicate().also { it.attach(snapshots) }
+            val allRows = NDIndex(":")
+            var bestRank = Double.POSITIVE_INFINITY
+            var bestEpoch = 0
+            var checksWithoutImprovement = 0
+            trainer.model.newPredictor(NoopTranslator(), entities.device).use { predictor ->
+                train(BATCH_SIZE, minOf(epoch, TRANSE_MAX_EPOCHS)) { epochIndex ->
+                    val rank =
+                        try {
+                            ResultEvalTransE(
+                                validationTriples,
+                                snapshots.newSubManager(),
+                                predictor,
+                                numOfEntities,
+                                block,
+                                checkFiniteScores = true,
+                            ).use { it.meanRank() }
+                        } catch (e: NonFiniteTransEScore) {
+                            logger.warn("Skipping TransE checkpoint at epoch {}: {}", epochIndex, e.message)
+                            Double.POSITIVE_INFINITY
+                        }
+                    if (rank.isFinite()) {
+                        logger.info("TransE epoch {} raw validation mean rank: {}", epochIndex, rank)
+                        trainer.metrics?.addMetric("validation_mean_rank", rank)
+                    }
+                    if (rank < bestRank) {
+                        bestRank = rank
+                        bestEpoch = epochIndex
+                        checksWithoutImprovement = 0
+                        bestEntities.set(allRows, entities)
+                        bestRelations.set(allRows, relations)
+                    } else {
+                        checksWithoutImprovement++
+                    }
+                    checksWithoutImprovement >= patience
+                }
+            }
+            check(bestEpoch > 0) { "No TransE checkpoint had finite validation scores." }
+            entities.set(allRows, bestEntities)
+            relations.set(allRows, bestRelations)
+            logger.info("Restored TransE parameters from epoch {} (raw validation mean rank {}).", bestEpoch, bestRank)
+        }
+    }
 
     private fun train(
         batchSize: Int,
+        maxEpochs: Int,
         shouldStop: ((Int) -> Boolean)? = null,
     ) {
         validateInputs()
         require(batchSize > 0) { "Batch size must be positive." }
         val plan = buildTrainingPlan(batchSize)
         val state = TrainingState()
-        val logEvery = maxOf(1, epoch / 500L)
-        for (epochIndex in 1..epoch) {
+        val logEvery = maxOf(1, maxEpochs / 500L)
+        val updatesPerEpoch = (plan.numTriplesInt - 1) / plan.batchSize + 1
+        val samplesPerEpoch =
+            if (transE != null) updatesPerEpoch.toLong() * plan.batchSize else numOfTriples
+        for (epochIndex in 1..maxEpochs) {
             val epochLoss = trainEpoch(plan, state)
-            val trainAvg = epochLoss / numOfTriples
-            val checkValidation = epochIndex % plan.evalEvery == 0 || epochIndex == epoch
+            val trainAvg = epochLoss / samplesPerEpoch
+            val checkValidation = epochIndex % plan.evalEvery == 0 || epochIndex == maxEpochs
             if (checkValidation && shouldStop == null) {
                 state.lastValidate =
                     evaluateEpochLoss(plan)
@@ -165,12 +253,30 @@ class EmbeddingTrainer(
     private fun validateInputs() {
         val numTriplesInt = numOfTriples.toInt()
         require(numTriplesInt > 0) { "No triples with valid negative candidates are available for training." }
+        transE?.let { block ->
+            val device = trainer.devices.singleOrNull()
+            require(device == manager.device && device == block.getEntities().device && device == block.getEdges().device) {
+                "TransE training requires one device shared by the trainer, batches, and embedding parameters."
+            }
+        }
     }
 
     private fun buildTrainingPlan(requestedBatchSize: Int): TrainingPlan {
-        val batchSize = if (distMult != null) (numOfTriples.toInt() - 1) / DISTMULT_BATCHES_PER_EPOCH + 1 else requestedBatchSize
+        val batchSize =
+            when {
+                distMult != null -> (numOfTriples.toInt() - 1) / DISTMULT_BATCHES_PER_EPOCH + 1
+                transE != null -> minOf(requestedBatchSize, numOfTriples.toInt())
+                else -> requestedBatchSize
+            }
         val evalEvery = maxOf(1, EVAL_EVERY)
-        val numNegatives = if (distMult != null) 2 else maxOf(1, NEGATIVE_SAMPLES)
+        val numNegatives =
+            if (distMult != null) {
+                2
+            } else if (transE != null) {
+                1
+            } else {
+                maxOf(1, NEGATIVE_SAMPLES)
+            }
         val numTriplesInt = numOfTriples.toInt()
         val adapter = ModelAdapter.from(trainer.model.block)
         val block = adapter.block
@@ -207,7 +313,7 @@ class EmbeddingTrainer(
             }
         val useBernoulli =
             when (block) {
-                is TransE, is TransR -> true
+                is TransR -> true
                 is TripleScoringBlock -> block.useBernoulliSampling
                 else -> false
             }
@@ -239,10 +345,28 @@ class EmbeddingTrainer(
         var epochLoss = 0f
         for (batch in epochBatches(plan)) {
             val end = batch.last + 1
+            transE?.normalize()
             epochLoss += trainBatch(plan, state, batch.first, end)
             stepAndPostUpdate(plan, batch.first, end)
         }
         return epochLoss
+    }
+
+    /** Draws a fresh minibatch without replacement using a partial Fisher–Yates shuffle. */
+    private fun sampleTransEBatch(
+        indices: IntArray,
+        batchSize: Int,
+    ): LongArray {
+        val random = ThreadLocalRandom.current()
+        val rows = LongArray(batchSize * TRIPLE.toInt())
+        for (i in 0 until batchSize) {
+            val selected = random.nextInt(i, indices.size)
+            val rowIndex = indices[selected]
+            indices[selected] = indices[i]
+            indices[i] = rowIndex
+            _inputList[rowIndex].copyInto(rows, i * TRIPLE.toInt())
+        }
+        return rows
     }
 
     private fun epochBatches(plan: TrainingPlan): Sequence<IntRange> =
@@ -273,8 +397,13 @@ class EmbeddingTrainer(
     ): Float {
         var batchLossSum = 0f
         manager.newSubManager().use { batchManager ->
-            val ids = triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
-            val sample = batchManager.create(ids, Shape((end - start).toLong(), TRIPLE))
+            val ids =
+                if (transEBatchIndices != null) {
+                    sampleTransEBatch(transEBatchIndices, plan.batchSize)
+                } else {
+                    triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
+                }
+            val sample = batchManager.create(ids, Shape((ids.size / TRIPLE.toInt()).toLong(), TRIPLE))
             val negativeSample = sampleNegatives(batchManager, ids, plan)
             trainer.newGradientCollector().use { gc ->
                 if (plan.adapter is HyperComplExAdapter) {
@@ -400,7 +529,10 @@ class EmbeddingTrainer(
                                 val batchLoss = meanLoss.getFloat()
                                 lossValue.sum().use { lossSum ->
                                     batchLossSum += lossSum.getFloat()
-                                    gc.backward(if (distMult != null || plan.adapter.block is TransR) lossSum else meanLoss)
+                                    gc
+                                        .backward(
+                                            if (transE != null || distMult != null || plan.adapter.block is TransR) lossSum else meanLoss,
+                                        )
                                 }
                                 trainer.metrics?.addMetric("train_loss", batchLoss)
                                 trainer.metrics?.addMetric("train_L1Loss", batchLoss)
@@ -551,10 +683,10 @@ class EmbeddingTrainer(
         ids: LongArray,
         plan: TrainingPlan,
     ): NDArray =
-        if (distMult != null) {
-            sampler.samplePaired(manager, ids)
-        } else {
-            sampler.sample(manager, ids, plan.numNegatives, plan.useBernoulli, keepBernoulliSide = plan.adapter.block is TransR)
+        when {
+            transE != null -> sampler.sampleTransECorruptions(manager, ids)
+            distMult != null -> sampler.samplePaired(manager, ids)
+            else -> sampler.sample(manager, ids, plan.numNegatives, plan.useBernoulli, keepBernoulliSide = plan.adapter.block is TransR)
         }
 
     private fun computeBatchLoss(
