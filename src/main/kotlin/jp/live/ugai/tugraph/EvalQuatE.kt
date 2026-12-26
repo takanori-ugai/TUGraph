@@ -214,6 +214,7 @@ internal object EvalQuatE {
         chunkSize: Int,
         numEntitiesInt: Int,
     ) {
+        requireFiniteScores(trueScore)
         var chunkStart = 0
         while (chunkStart < numEntitiesInt) {
             val chunkEnd = minOf(chunkStart + chunkSize, numEntitiesInt)
@@ -233,7 +234,6 @@ internal object EvalQuatE {
                                         .add(a.j.matMul(ej.transpose()))
                                         .add(a.k.matMul(ek.transpose()))
                                 scores.use { sc ->
-                                    requireFiniteScores(trueScore)
                                     requireFiniteScores(sc)
                                     val countBetterNd =
                                         if (higherIsBetter) {

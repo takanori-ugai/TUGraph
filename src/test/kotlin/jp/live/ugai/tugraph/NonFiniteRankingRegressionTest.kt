@@ -88,7 +88,7 @@ class NonFiniteRankingRegressionTest {
             block.getEdges().set(NDIndex(":"), 1f)
             Model.newInstance("distmult").use { model ->
                 model.block = block
-                for (bad in listOf(Float.NaN, Float.NEGATIVE_INFINITY)) {
+                for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
                     manager.create(floatArrayOf(1f, 2f, bad), Shape(3, 1)).use { it.copyTo(block.getEntities()) }
                     model.newPredictor(NoopTranslator()).use { predictor ->
                         jp.live.ugai.tugraph.eval
@@ -125,10 +125,9 @@ class NonFiniteRankingRegressionTest {
                         is ComplEx -> block.getEntities()
                         is RotatE -> block.getEntities()
                         is TransR -> block.getEntities()
-                        is HyperComplEx -> block.getEntitiesE()
+                        is HyperComplEx -> block.parameters.get("entE-0").array
                         else -> error("Unsupported model")
                     }
-                entities.set(NDIndex("2, :"), Float.NaN)
                 Model.newInstance("ranking").use { model ->
                     model.block = block
                     model.newPredictor(NoopTranslator()).use { predictor ->
@@ -160,7 +159,11 @@ class NonFiniteRankingRegressionTest {
                                 }
                             }
                         eval.use {
-                            assertThrows<IllegalArgumentException> { it.getTailResult() }
+                            for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+                                entities.set(NDIndex("2, :"), bad)
+                                assertThrows<IllegalArgumentException>("${block.javaClass.simpleName} tail $bad") { it.getTailResult() }
+                                assertThrows<IllegalArgumentException>("${block.javaClass.simpleName} head $bad") { it.getHeadResult() }
+                            }
                         }
                     }
                 }

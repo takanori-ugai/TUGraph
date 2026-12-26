@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 /**
  * Test class for EvalQuatE internal utility functions.
@@ -253,6 +254,40 @@ class EvalQuatETest {
         entities.close()
         aEmb.close()
         trueIds.close()
+    }
+
+    @Test
+    fun rejectsNonFiniteReferenceOrCandidateScores() {
+        val part = manager.ones(Shape(1, 1))
+        val a = EvalQuatE.Parts(part, part, part, part)
+        val count = manager.zeros(Shape(1))
+        val reference = manager.ones(Shape(1, 1))
+        val entities = manager.ones(Shape(1, 4))
+        val indexes = (0..3).map { NDIndex(":, $it:${it + 1}") }
+
+        fun countBetter() =
+            EvalQuatE.accumulateCountBetter(
+                entities,
+                indexes[0],
+                indexes[1],
+                indexes[2],
+                indexes[3],
+                a,
+                reference,
+                count,
+                true,
+                1,
+                1,
+            )
+
+        for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            reference.set(floatArrayOf(bad))
+            assertThrows<IllegalArgumentException> { countBetter() }
+            reference.set(floatArrayOf(1f))
+            entities.set(floatArrayOf(bad, 1f, 1f, 1f))
+            assertThrows<IllegalArgumentException> { countBetter() }
+            entities.set(floatArrayOf(1f, 1f, 1f, 1f))
+        }
     }
 
     @Test
