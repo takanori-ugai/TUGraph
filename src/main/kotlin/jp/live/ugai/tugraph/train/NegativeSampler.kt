@@ -5,7 +5,12 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.NEGATIVE_RESAMPLE_CAP
 import jp.live.ugai.tugraph.TRIPLE
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
+import java.util.concurrent.Executors
 import java.util.concurrent.ThreadLocalRandom
+
+private const val MIN_PARALLEL_INDEX_TRIPLES = 65_536
 
 /**
  * Generates negative samples for a batch of triples.
@@ -15,16 +20,48 @@ import java.util.concurrent.ThreadLocalRandom
  * @param numEntities Total number of entities available for sampling.
  * @param bernoulliProb Relation-specific probabilities for head corruption.
  * @param inputSet Set of known triples used to avoid false negatives.
+ * @param filteredCorruptions Whether to prepare candidate counts for filtered corruptions.
  */
 internal class NegativeSampler(
     private val numEntities: Long,
     private val bernoulliProb: Map<Long, Float>,
     private val inputSet: Set<TripleKey>,
     private val maxResample: Int = NEGATIVE_RESAMPLE_CAP,
+    filteredCorruptions: Boolean = true,
 ) {
-    // Count distinct known corruptions for each fixed pair.
-    private val knownHeads = inputSet.groupingBy { it.rel to it.tail }.eachCount()
-    private val knownTails = inputSet.groupingBy { it.head to it.rel }.eachCount()
+    private val counts = if (filteredCorruptions) buildCorruptionCounts() else null
+    private val knownHeads get() = checkNotNull(counts).first
+    private val knownTails get() = checkNotNull(counts).second
+
+    // Each count map is independent. Both workers only read the trainer's completed host snapshot.
+    private fun buildCorruptionCounts(): Pair<Map<Pair<Long, Long>, Int>, Map<Pair<Long, Long>, Int>> {
+        fun countHeads() = inputSet.groupingBy { it.rel to it.tail }.eachCount()
+
+        fun countTails() = inputSet.groupingBy { it.head to it.rel }.eachCount()
+
+        if (inputSet.size < MIN_PARALLEL_INDEX_TRIPLES || Runtime.getRuntime().availableProcessors() == 1) {
+            return countHeads() to countTails()
+        }
+
+        val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "tugraph-negative-index") }
+        try {
+            val heads = CompletableFuture.supplyAsync(::countHeads, worker)
+            val tails =
+                try {
+                    countTails()
+                } catch (failure: Throwable) {
+                    heads.handle { _, _ -> Unit }.join()
+                    throw failure
+                }
+            return try {
+                heads.join() to tails
+            } catch (failure: CompletionException) {
+                throw failure.cause ?: failure
+            }
+        } finally {
+            worker.shutdown()
+        }
+    }
 
     fun hasNegative(triple: LongArray): Boolean =
         (knownHeads[triple[1] to triple[2]] ?: 0).toLong() < numEntities ||
