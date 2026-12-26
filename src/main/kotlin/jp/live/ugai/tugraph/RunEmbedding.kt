@@ -1,10 +1,13 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.Device
+import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.KGaPRunOptions
 import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.embeddingModels
 import jp.live.ugai.tugraph.demo.runEmbedding
+import java.nio.file.Path
 
 /** Command-line entry point for the registered knowledge graph embedding models. */
 object RunEmbedding {
@@ -14,6 +17,12 @@ object RunEmbedding {
             println(
                 "Usage: RunEmbedding --model <name> [--train <path>] [--valid <path>] [--test <path>] " +
                     "[--format csv|tsv] [--epochs <n>] [--device cpu|gpu:0] [--rank raw|filtered] [--seed <int>]",
+            )
+            println("CustomizE: [--dimensions 64,128,256,512,768] [--batch-size 512]")
+            println(
+                "KGaP: --entities <path> --relations <path> --bundle <dir> [--output <path>] " +
+                    "[--graph-epochs 15] [--clusters 2] [--batch-size 8] [--width 200] " +
+                    "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
             println("Models: ${embeddingModels.joinToString()}")
             return
@@ -30,7 +39,22 @@ object RunEmbedding {
 
 internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     require(args.size % 2 == 0) { "Each option requires a value. See --help." }
-    val allowed = setOf("--model", "--train", "--valid", "--test", "--format", "--epochs", "--device", "--rank", "--seed")
+    val shared = setOf("--model", "--train", "--valid", "--test", "--format", "--epochs", "--device", "--rank", "--seed")
+    val kgapOnly =
+        setOf(
+            "--entities",
+            "--relations",
+            "--bundle",
+            "--output",
+            "--graph-epochs",
+            "--clusters",
+            "--width",
+            "--prefix-length",
+            "--graph-scorer",
+        )
+    val customizEOnly = setOf("--dimensions")
+    val specialized = kgapOnly + customizEOnly + "--batch-size"
+    val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
     for (index in args.indices step 2) {
         val key = args[index]
@@ -40,8 +64,47 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         require(value.isNotBlank() && !value.startsWith("--")) { "Missing value for $key." }
         values[key] = value
     }
+    val model = requireNotNull(values["--model"]) { "--model is required. See --help." }
+    val modelName = model.lowercase()
+    val modelOptions =
+        when (modelName) {
+            "kgap" -> kgapOnly + "--batch-size"
+            "customize" -> customizEOnly + "--batch-size"
+            else -> emptySet()
+        }
+    require(values.keys.all { it in shared || it in modelOptions }) { "Invalid options for model $model." }
+
+    fun requiredPath(key: String): Path = Path.of(requireNotNull(values[key]) { "$key is required for KGaP." })
+
+    val kgap =
+        if (modelName == "kgap") {
+            KGaPRunOptions(
+                entityDescriptions = requiredPath("--entities"),
+                relationDescriptions = requiredPath("--relations"),
+                bundle = requiredPath("--bundle"),
+                output = values["--output"]?.let(Path::of),
+                graphEpochs = values["--graph-epochs"]?.toInt() ?: 15,
+                clusters = values["--clusters"]?.toLong() ?: 2,
+                batchSize = values["--batch-size"]?.toInt() ?: 8,
+                width = values["--width"]?.toLong() ?: 200,
+                prefixLength = values["--prefix-length"]?.toLong() ?: 10,
+                graphScorer = values["--graph-scorer"] ?: "conve",
+            )
+        } else {
+            null
+        }
+    val customize =
+        if (modelName == "customize") {
+            val defaults = CustomizERunOptions()
+            CustomizERunOptions(
+                dimensions = values["--dimensions"]?.split(",")?.map(String::toInt) ?: defaults.dimensions,
+                batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
+            )
+        } else {
+            null
+        }
     return EmbeddingRunOptions(
-        model = requireNotNull(values["--model"]) { "--model is required. See --help." },
+        model = model,
         train = values["--train"] ?: "data/sample.csv",
         valid = values["--valid"],
         test = values["--test"],
@@ -53,7 +116,12 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                     else -> error("--format must be csv or tsv.")
                 }
             },
-        epochs = values["--epochs"]?.toInt() ?: NEPOCH,
+        epochs =
+            values["--epochs"]?.toInt() ?: when (modelName) {
+                "kgap" -> 15;
+                "customize" -> 20;
+                else -> NEPOCH
+            },
         device = values["--device"]?.let(::parseEmbeddingDevice),
         filtered =
             when (values["--rank"]) {
@@ -62,6 +130,8 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                 else -> error("--rank must be raw or filtered.")
             },
         seed = values["--seed"]?.toInt(),
+        kgap = kgap,
+        customize = customize,
     )
 }
 

@@ -30,14 +30,77 @@ class SharedEmbeddingDemoTest {
     }
 
     @Test
-    fun everyRegisteredModelCanTrainAndRank() {
-        assertEquals(14, embeddingModels.size)
-        for (model in embeddingModels) {
+    fun modelsWithoutExtraAssetsCanTrainAndRank() {
+        assertEquals(16, embeddingModels.size)
+        for (model in embeddingModels - setOf("kgap", "customize")) {
             val options = EmbeddingRunOptions(model, epochs = 1, device = Device.cpu())
             val result = runEmbedding(options).single()
             assertEquals(EvaluationSplit.TRAIN, result.split, model)
             assertTrue(result.head.getValue("MRR").isFinite() && result.tail.getValue("MRR").isFinite(), model)
         }
+    }
+
+    @Test
+    fun customizEUsesCommonSplitsAndRawRanking(
+        @TempDir directory: Path,
+    ) {
+        val train = Files.writeString(directory.resolve("train.csv"), "0,0,1\n1,0,2\n")
+        val valid = Files.writeString(directory.resolve("valid.tsv"), "0\t0\t2\n")
+        val test = Files.writeString(directory.resolve("test.tsv"), "1\t0\t3\n")
+        val options =
+            parseEmbeddingOptions(
+                arrayOf(
+                    "--model",
+                    "customize",
+                    "--train",
+                    train.toString(),
+                    "--valid",
+                    valid.toString(),
+                    "--test",
+                    test.toString(),
+                    "--device",
+                    "cpu",
+                    "--epochs",
+                    "1",
+                    "--dimensions",
+                    "2,4",
+                    "--batch-size",
+                    "2",
+                    "--rank",
+                    "raw",
+                ),
+            )
+        val results = runEmbedding(options)
+        assertEquals(listOf(EvaluationSplit.VALID, EvaluationSplit.TEST), results.map { it.split })
+        assertTrue(results.all { !it.filtered && it.head.getValue("MRR").isFinite() && it.tail.getValue("HIT@3").isFinite() })
+    }
+
+    @Test
+    fun parsesKGaPAssetsAndStageSettings() {
+        val args =
+            arrayOf(
+                "--model",
+                "kgap",
+                "--entities",
+                "entities.tsv",
+                "--relations",
+                "relations.tsv",
+                "--bundle",
+                "backbones",
+                "--output",
+                "model.params",
+                "--graph-epochs",
+                "3",
+                "--epochs",
+                "2",
+            )
+        val options = parseEmbeddingOptions(args)
+        val kgap = requireNotNull(options.kgap)
+        assertEquals(Path.of("backbones"), kgap.bundle)
+        assertEquals(Path.of("model.params"), kgap.output)
+        assertEquals(3, kgap.graphEpochs)
+        assertEquals(2, options.epochs)
+        assertThrows(IllegalArgumentException::class.java) { parseEmbeddingOptions(args + arrayOf("--dimensions", "2,4")) }
     }
 
     @Test

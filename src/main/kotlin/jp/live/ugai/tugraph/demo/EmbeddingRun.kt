@@ -40,6 +40,8 @@ data class EmbeddingRunOptions(
     val device: Device? = null,
     val filtered: Boolean = true,
     val seed: Int? = null,
+    val kgap: KGaPRunOptions? = null,
+    val customize: CustomizERunOptions? = null,
 )
 
 internal data class RotatERunSettings(
@@ -60,7 +62,7 @@ data class LinkPredictionResult(
     val tail: Map<String, Float>,
 )
 
-private class EmbeddingDataset(
+internal class EmbeddingDataset(
     val train: TriplesInfo,
     val valid: TriplesInfo?,
     val test: TriplesInfo?,
@@ -108,20 +110,27 @@ internal fun runEmbedding(
     rotateSettings: RotatERunSettings? = null,
     reportTraining: Boolean = false,
     onExampleScore: ((Float) -> Unit)? = null,
+    onCustomizEDimensions: (Map<Int, Int>) -> Unit = {},
     afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
 ): List<LinkPredictionResult> {
     require(options.epochs > 0) { "Epochs must be positive." }
     val modelName = options.model.lowercase()
     require(modelName in embeddingModels) { "Unknown model ${options.model}. Available models: ${embeddingModels.joinToString()}." }
+    require(options.kgap == null || modelName == "kgap") { "KGaP options require model kgap." }
+    require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
-        options.seed?.let { seed -> manager.engine.setRandomSeed(seed) }
+        (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
         val data =
             EmbeddingDataset(
                 loadSplit(manager, options.train, options.format),
                 options.valid?.let { path -> loadSplit(manager, path, options.format) },
                 options.test?.let { path -> loadSplit(manager, path, options.format) },
             )
+        when (modelName) {
+            "kgap" -> return@use runKGaP(manager, data, options)
+            "customize" -> return@use runCustomizE(manager, data, options, onCustomizEDimensions)
+        }
         val block =
             if (rotateSettings == null) {
                 createEmbeddingBlock(modelName, data.numEntities, data.numRelations)

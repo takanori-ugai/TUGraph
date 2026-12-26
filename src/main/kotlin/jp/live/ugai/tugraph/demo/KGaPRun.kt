@@ -1,0 +1,142 @@
+package jp.live.ugai.tugraph.demo
+
+import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer
+import ai.djl.ndarray.NDArray
+import ai.djl.ndarray.NDArrays
+import ai.djl.ndarray.NDList
+import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.types.Shape
+import jp.live.ugai.tugraph.kgap.KGaPBert
+import jp.live.ugai.tugraph.kgap.KGaPGraph
+import jp.live.ugai.tugraph.kgap.KGaPPrompt
+import jp.live.ugai.tugraph.train.TripleKey
+import java.nio.file.Path
+import kotlin.random.Random
+
+data class KGaPRunOptions(
+    val entityDescriptions: Path,
+    val relationDescriptions: Path,
+    val bundle: Path,
+    val output: Path? = null,
+    val clusters: Long = 2,
+    val graphEpochs: Int = 15,
+    val batchSize: Int = 8,
+    val width: Long = 200,
+    val prefixLength: Long = 10,
+    val graphScorer: String = "conve",
+)
+
+private fun descriptions(path: Path): List<String> {
+    val descriptions =
+        path
+            .toFile()
+            .readLines()
+            .filter { it.isNotBlank() }
+            .map { row ->
+                val fields = row.split('\t', limit = 2)
+                require(fields.size == 2 && fields[1].isNotBlank()) { "$path must contain ID<TAB>description." }
+                fields[0].toInt() to fields[1].trim()
+            }.sortedBy { it.first }
+    require(descriptions.isNotEmpty() && descriptions.withIndex().all { (i, row) -> i == row.first })
+    return descriptions.map { it.second }
+}
+
+private fun encodeKGaPText(
+    manager: NDManager,
+    bundle: Path,
+    descriptions: List<String>,
+    batchSize: Int,
+): NDArray =
+    manager.newSubManager().use { encoderManager ->
+        val directory = bundle.resolve("encoder")
+        val encoder = KGaPBert(encoderManager, directory)
+        HuggingFaceTokenizer.newInstance(directory.resolve("tokenizer.json")).use { tokenizer ->
+            val batches =
+                descriptions.chunked(batchSize).map { texts ->
+                    encoderManager.newSubManager().use { scope ->
+                        val rows = texts.map { tokenizer.encode(it, true, false).ids.take(128) }
+                        val width = rows.maxOf { it.size }.coerceAtLeast(1)
+                        val ids = LongArray(rows.size * width)
+                        val mask = LongArray(ids.size)
+                        rows.forEachIndexed { i, tokens ->
+                            tokens.forEachIndexed { j, id -> ids[i * width + j] = id }
+                            mask.fill(1, i * width, i * width + tokens.size)
+                        }
+                        val shape = Shape(rows.size.toLong(), width.toLong())
+                        encoder
+                            .encode(scope, scope.create(ids, shape), scope.create(mask, shape))
+                            .also { it.attach(encoderManager) }
+                    }
+                }
+            NDArrays.concat(NDList(batches)).also { it.attach(manager) }
+        }
+    }
+
+internal fun runKGaP(
+    manager: NDManager,
+    data: EmbeddingDataset,
+    options: EmbeddingRunOptions,
+): List<LinkPredictionResult> {
+    val settings = requireNotNull(options.kgap) { "KGaP requires entity descriptions, relation descriptions and a model bundle." }
+    require(settings.graphScorer in setOf("conve", "transe")) { "KGaP graph scorer must be conve or transe." }
+    require(
+        listOf(settings.clusters, settings.graphEpochs.toLong(), settings.batchSize.toLong(), settings.width, settings.prefixLength).all {
+            it > 0
+        },
+    )
+    val entities = descriptions(settings.entityDescriptions)
+    val originalRelations = descriptions(settings.relationDescriptions)
+    require(data.numEntities <= entities.size && data.numRelations <= originalRelations.size) {
+        "KGaP triple IDs exceed the description tables."
+    }
+    val relations = originalRelations + originalRelations.map { "reverse $it" }
+    val random = Random(options.seed ?: 42)
+
+    fun inverse(row: TripleKey) = TripleKey(row.tail, row.rel + originalRelations.size, row.head)
+    val rawTrain = data.train.keys()
+    val train = rawTrain + rawTrain.map(::inverse)
+    val text = encodeKGaPText(manager, settings.bundle, entities + relations, settings.batchSize)
+    val graph =
+        KGaPGraph(
+            manager,
+            text,
+            entities.size,
+            relations.size,
+            train,
+            settings.width,
+            settings.clusters,
+            2,
+            useConvE = settings.graphScorer == "conve",
+        )
+    repeat(settings.graphEpochs) { epoch ->
+        val loss =
+            train
+                .shuffled(random)
+                .chunked(settings.batchSize)
+                .map(graph::step)
+                .average()
+        println("DKGL epoch ${epoch + 1}: loss=$loss")
+    }
+    return graph.embeddings().use { embeddings ->
+        KGaPPrompt(manager, settings.bundle, embeddings, entities, relations, settings.prefixLength).use { prompt ->
+            repeat(options.epochs) { epoch ->
+                val loss =
+                    train
+                        .shuffled(random)
+                        .chunked(settings.batchSize)
+                        .map(prompt::step)
+                        .average()
+                println("Prompt epoch ${epoch + 1}: loss=$loss")
+            }
+            val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
+            val results =
+                data.evaluationSplits().map { (split, queries) ->
+                    rankScoredTriples(split, queries.keys(), known, entities.size, settings.batchSize) { head, rows ->
+                        prompt.scores(if (head) rows.map(::inverse) else rows)
+                    }
+                }
+            settings.output?.let(prompt::save)
+            results
+        }
+    }
+}
