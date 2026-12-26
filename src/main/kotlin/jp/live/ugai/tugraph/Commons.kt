@@ -29,6 +29,9 @@ const val DIMENSION = 200L
 /** Default number of epochs for example training runs. */
 const val NEPOCH = 30
 
+/** Maximum epochs for TransE when selecting a model on a validation split. */
+const val TRANSE_MAX_EPOCHS = 1000
+
 /** Default batch size for example datasets. */
 const val BATCH_SIZE = 1000
 

@@ -24,16 +24,27 @@ import jp.live.ugai.tugraph.train.HingeLossLoggingListener
  * performs prediction and head/tail evaluations, prints progress and results, and ensures all DJL/NDManager resources
  * are closed before exit.
  */
-fun main() {
+fun main(args: Array<String>) = runTransEDemo(args)
+
+internal fun runTransEDemo(args: Array<String>) {
+    require(args.isEmpty() || args.size == 2) { "Usage: TestTransE [train.tsv valid.tsv]" }
     NDManager.newBaseManager().use { manager ->
         val tsvReader = TsvToNdarray(manager)
-        val input = tsvReader.read("data/ex/train2id-hrt.txt")
-        println(input.get("0:10"))
+        val input = tsvReader.read(args.getOrElse(0) { "data/ex/train2id-hrt.txt" })
         val triples = buildTriplesInfo(input)
+        val validation =
+            args.getOrNull(1)?.let { path ->
+                tsvReader.read(path).use {
+                    require(it.size() > 0) { "The validation split is empty." }
+                    buildTriplesInfo(it)
+                }
+            }
+        val numEntities = maxOf(triples.numEntities, validation?.numEntities ?: 0)
+        val numRelations = maxOf(triples.numEdges, validation?.numEdges ?: 0)
         println("End Loading")
         println("End Loading2")
         val transe =
-            TransE(triples.numEntities, triples.numEdges, DIMENSION).also {
+            TransE(numEntities, numRelations, DIMENSION).also {
                 it.initialize(manager, DataType.FLOAT16, input.shape)
             }
         println("End Loading3")
@@ -56,10 +67,11 @@ fun main() {
         val trainer = newTrainer(model, config, Shape(BATCH_SIZE.toLong(), TRIPLE))
 
         println("End Loading5")
-        val eTrainer = EmbeddingTrainer(manager.newSubManager(), input, triples.numEntities, trainer, NEPOCH)
         println("Training Start")
-        eTrainer.training()
-        eTrainer.close()
+        val maxEpochs = if (validation == null) NEPOCH else TRANSE_MAX_EPOCHS
+        EmbeddingTrainer(manager.newSubManager(), input, numEntities, trainer, maxEpochs).use {
+            if (validation == null) it.training() else it.training(validation.inputList)
+        }
         println("Training Result")
         println(trainer.trainingResult)
 
@@ -68,10 +80,10 @@ fun main() {
         println("Entities")
         println(transe.getEntities())
 
-        val test = manager.create(longArrayOf(1, 1, 2))
-        test.use {
-            print("Predict (False):")
-            println(predictor.predict(NDList(it)).singletonOrThrow().toFloatArray()[0])
+        manager.create(triples.inputList.first()).use { example ->
+            predictor.predict(NDList(example)).use { scores ->
+                println("Example training triple score: ${scores.singletonOrThrow().toFloatArray()[0]}")
+            }
         }
 
         val result =
@@ -79,7 +91,7 @@ fun main() {
                 triples.inputList,
                 manager.newSubManager(),
                 predictor,
-                triples.numEntities,
+                numEntities,
                 transE = transe,
             )
         println("Tail")

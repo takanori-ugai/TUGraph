@@ -601,6 +601,8 @@ open class ResultEval(
         return mapOf("MR" to totalRank.toDouble() / queryCount, "Hits@10" to hits.toDouble() / queryCount)
     }
 
+    internal fun meanRank(): Double = (headRanks().average() + tailRanks().average()) / 2
+
     /**
      * Releases resources held by this evaluator by closing its NDManager.
      */
