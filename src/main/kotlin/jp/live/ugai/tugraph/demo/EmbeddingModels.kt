@@ -87,7 +87,11 @@ internal fun embeddingOptimizer(block: Block): Optimizer =
             DenseAdagrad.builder().optLearningRateTracker(Tracker.fixed(0.1f)).build()
         }
 
-        is RotatE, is QuatE -> {
+        is RotatE -> {
+            Optimizer.adam().optLearningRateTracker(Tracker.fixed(0.0001f)).build()
+        }
+
+        is QuatE -> {
             DenseAdagrad.builder().optLearningRateTracker(Tracker.fixed(ADAGRAD_LEARNING_RATE)).build()
         }
 

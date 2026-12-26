@@ -2,6 +2,8 @@ package jp.live.ugai.tugraph.eval
 
 import ai.djl.ndarray.NDArray
 
+internal class NonFiniteRankingScore : IllegalArgumentException("Ranking requires finite model scores.")
+
 /** Fail explicitly when a model returns a non-finite score for a ranking query. */
 internal fun requireFiniteScores(scores: NDArray) {
     val invalid =
@@ -10,5 +12,5 @@ internal fun requireFiniteScores(scores: NDArray) {
                 nan.logicalOr(infinity).use { it.any().use { result -> result.getBoolean() } }
             }
         }
-    require(!invalid) { "Ranking requires finite model scores." }
+    if (invalid) throw NonFiniteRankingScore()
 }

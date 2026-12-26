@@ -15,7 +15,8 @@ internal fun runLegacyEmbeddingDemo(
     afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
 ) {
     val device = Engine.getInstance().getDevices(1).first()
-    val result = runEmbedding(EmbeddingRunOptions(model, train = train, device = device, filtered = false), afterTraining).single()
+    val result =
+        runEmbedding(EmbeddingRunOptions(model, train = train, device = device, filtered = false), afterTraining = afterTraining).single()
     println("Tail")
     result.tail.forEach { (metric, value) -> println("$metric : $value") }
     println("Head")
