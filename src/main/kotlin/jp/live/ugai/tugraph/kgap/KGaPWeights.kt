@@ -2,6 +2,8 @@ package jp.live.ugai.tugraph.kgap
 
 import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.index.NDIndex
+import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.util.Float16Utils
 import com.google.gson.JsonObject
@@ -32,6 +34,7 @@ internal class KGaPWeights(
             } else {
                 listOf("model.safetensors")
             }
+        val reader = TensorReader(manager)
         for (shard in shards) {
             val path = directory.resolve(shard).normalize()
             require(path.parent == directory.normalize()) { "Invalid safetensors shard path: $shard" }
@@ -64,27 +67,9 @@ internal class KGaPWeights(
                     ) {
                         "Invalid safetensors offsets for $name"
                     }
-                    val bytes =
-                        channel
-                            .map(FileChannel.MapMode.READ_ONLY, 8 + headerSize + start, end - start)
-                            .order(ByteOrder.LITTLE_ENDIAN)
-                    val values =
-                        when (dtype) {
-                            "F32" -> {
-                                bytes.asFloatBuffer()
-                            }
-
-                            else -> {
-                                val floats = manager.allocateDirect(Math.toIntExact(Math.multiplyExact(shape.size(), 4L))).asFloatBuffer()
-                                while (bytes.hasRemaining()) {
-                                    val bits = bytes.short
-                                    floats.put(if (dtype == "BF16") Float.fromBits(bits.toInt() shl 16) else Float16Utils.halfToFloat(bits))
-                                }
-                                floats.flip()
-                            }
-                        }
                     require(name !in tensors) { "Duplicate safetensors weight $name" }
-                    tensors[name] = manager.create(values, shape)
+                    channel.position(8 + headerSize + start)
+                    tensors[name] = reader.read(channel, shape, dtype, elementBytes)
                 }
             }
         }
@@ -98,12 +83,55 @@ internal class KGaPWeights(
 
     fun optional(name: String): NDArray? = tensors[name]
 
-    private fun channelRead(
-        channel: FileChannel,
-        buffer: ByteBuffer,
+    private class TensorReader(
+        private val manager: NDManager,
     ) {
-        while (buffer.hasRemaining()) {
-            require(channel.read(buffer) >= 0) { "Truncated safetensors file" }
+        private val capacity = 1_048_576
+        private val bytes = ByteBuffer.allocateDirect(capacity * Float.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        private val converted = manager.allocateDirect(capacity * Float.SIZE_BYTES).asFloatBuffer()
+
+        fun read(
+            channel: FileChannel,
+            shape: Shape,
+            dtype: String,
+            elementBytes: Int,
+        ): NDArray {
+            val count = shape.size()
+            return manager.create(Shape(count), DataType.FLOAT32).use { result ->
+                var offset = 0L
+                while (offset < count) {
+                    val length = minOf(count - offset, capacity.toLong()).toInt()
+                    bytes.clear().limit(length * elementBytes)
+                    channelRead(channel, bytes)
+                    bytes.flip()
+                    val values =
+                        if (dtype == "F32") {
+                            bytes.asFloatBuffer()
+                        } else {
+                            converted.clear()
+                            repeat(length) {
+                                val bits = bytes.short
+                                converted.put(if (dtype == "BF16") Float.fromBits(bits.toInt() shl 16) else Float16Utils.halfToFloat(bits))
+                            }
+                            converted.flip()
+                        }
+                    val end = offset + length
+                    manager.create(values, Shape(length.toLong())).use { chunk ->
+                        result.set(NDIndex().addSliceDim(offset, end), chunk)
+                    }
+                    offset = end
+                }
+                result.reshape(shape)
+            }
         }
+    }
+}
+
+private fun channelRead(
+    channel: FileChannel,
+    buffer: ByteBuffer,
+) {
+    while (buffer.hasRemaining()) {
+        require(channel.read(buffer) >= 0) { "Truncated safetensors file" }
     }
 }
