@@ -14,24 +14,27 @@ class EvaluationResourceRegressionTest {
     @Test
     fun regression() {
         NDManager.newBaseManager().use { manager ->
-            val block = TransE(3, 1, 1)
+            val count = RESULT_EVAL_ENTITY_CHUNK_SIZE + 2
+            val block = TransE(count.toLong(), 1, 1)
             block.initialize(manager, DataType.FLOAT32, Shape(1, 3))
-            manager.create(floatArrayOf(0f, 1f, 2f), Shape(3, 1)).copyTo(block.getEntities())
+            manager.create(FloatArray(count) { it.toFloat() }, Shape(count.toLong(), 1)).use { it.copyTo(block.getEntities()) }
             block.getEdges().set(NDIndex(":, :"), 1f)
             Model.newInstance("transe").use { model ->
                 model.block = block
                 model.newPredictor(NoopTranslator()).use { predictor ->
                     val triples = listOf(longArrayOf(0, 0, 2), longArrayOf(1, 0, 0))
-                    val evalManager = manager.newSubManager()
-                    ResultEval(triples, evalManager, predictor, 3).use { eval ->
-                        eval.getHeadResult()
-                        eval.getTailResult()
-                        val before = evalManager.managedArrays.size
-                        repeat(10) {
+                    for (higherIsBetter in listOf(false, true)) {
+                        val evalManager = manager.newSubManager()
+                        ResultEval(triples, evalManager, predictor, count.toLong(), higherIsBetter = higherIsBetter).use { eval ->
                             eval.getHeadResult()
                             eval.getTailResult()
+                            val before = evalManager.managedArrays.size
+                            repeat(10) {
+                                eval.getHeadResult()
+                                eval.getTailResult()
+                            }
+                            assertEquals(before, evalManager.managedArrays.size)
                         }
-                        assertEquals(before, evalManager.managedArrays.size)
                     }
                 }
             }

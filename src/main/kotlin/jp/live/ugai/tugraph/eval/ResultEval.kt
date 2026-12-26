@@ -274,12 +274,13 @@ open class ResultEval(
                             basePair.expandDims(1).use { expanded ->
                                 expanded.repeat(1, chunkSize).use { it.reshape(batchSize * chunkSize, 2) }
                             }
-                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
-                        val modelInput = repeatedHeadRel.concat(entityRangeRepeated, 1)
-                        ChunkInput(
-                            modelInput = modelInput,
-                            closeables = listOf(modelInput, entityRangeRepeated, repeatedHeadRel),
-                        )
+                        val modelInput =
+                            repeatedHeadRel.use { pairs ->
+                                entityChunk.tile(longArrayOf(batchSize, 1)).use { entities ->
+                                    pairs.concat(entities, 1)
+                                }
+                            }
+                        ChunkInput(modelInput, listOf(modelInput))
                     },
                 )
             }
@@ -299,12 +300,13 @@ open class ResultEval(
                             basePair.expandDims(1).use { expanded ->
                                 expanded.repeat(1, chunkSize).use { it.reshape(batchSize * chunkSize, 2) }
                             }
-                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
-                        val modelInput = entityRangeRepeated.concat(repeatedRelTail, 1)
-                        ChunkInput(
-                            modelInput = modelInput,
-                            closeables = listOf(modelInput, entityRangeRepeated, repeatedRelTail),
-                        )
+                        val modelInput =
+                            repeatedRelTail.use { pairs ->
+                                entityChunk.tile(longArrayOf(batchSize, 1)).use { entities ->
+                                    entities.concat(pairs, 1)
+                                }
+                            }
+                        ChunkInput(modelInput, listOf(modelInput))
                     },
                 )
             }
