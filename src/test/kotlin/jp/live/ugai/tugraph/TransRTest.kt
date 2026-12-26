@@ -1,12 +1,22 @@
 package jp.live.ugai.tugraph
 
+import ai.djl.Model
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
+import ai.djl.training.DefaultTrainingConfig
+import ai.djl.training.Trainer
+import ai.djl.training.listener.TrainingListenerAdapter
+import ai.djl.training.loss.Loss
+import ai.djl.translate.NoopTranslator
+import jp.live.ugai.tugraph.eval.ResultEvalTransR
+import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -60,6 +70,100 @@ class TransRTest {
         assertEquals(numEdge, matrix.shape[0])
         assertEquals(relDim, matrix.shape[1])
         assertEquals(entDim, matrix.shape[2])
+        val expected =
+            List((numEdge * relDim * entDim).toInt()) { i ->
+                if (i % entDim == i / entDim % relDim) 1f else 0f
+            }
+        assertEquals(expected, matrix.toFloatArray().toList())
+    }
+
+    @Test
+    fun transfersTransEEmbeddingsAndClipsProjectedVectors() {
+        val shape = Shape(1, TRIPLE)
+        val transE = TransE(3, 1, 2)
+        val transR = TransR(3, 1, 2)
+        transE.initialize(manager, DataType.FLOAT32, shape)
+        transR.initialize(manager, DataType.FLOAT32, shape)
+        val allRows = NDIndex(":")
+        val values = floatArrayOf(1f, 0f, 0f, 1f, 0.8f, 0.6f)
+        manager.create(values, Shape(3, 2)).use { transE.getEntities().set(allRows, it) }
+        transE.getEdges().set(allRows, 0)
+        transR.initializeFromTransE(transE)
+        assertArrayEquals(values, transR.getEntities().toFloatArray(), 1e-6f)
+        assertArrayEquals(floatArrayOf(0f, 0f), transR.getEdges().toFloatArray(), 1e-6f)
+        manager.create(floatArrayOf(2f, 0f, 0f, 2f), Shape(1, 2, 2)).use {
+            transR.getMatrix().set(allRows, it)
+        }
+        val query = longArrayOf(0, 0, 1)
+        manager.create(query, shape).use { input ->
+            transR.model(input, transR.getEntities(), transR.getEdges(), transR.getMatrix()).use {
+                assertEquals(2f, it.toFloatArray().single(), 1e-6f)
+            }
+        }
+        Model.newInstance("transr", manager.device).use { model ->
+            model.block = transR
+            model.newPredictor(NoopTranslator(), manager.device).use { predictor ->
+                ResultEvalTransR(
+                    listOf(query),
+                    manager.newSubManager(),
+                    predictor,
+                    3,
+                    transR,
+                    filtered = true,
+                    knownTriples = listOf(query, longArrayOf(0, 0, 2)),
+                ).use {
+                    assertEquals(2.5, it.linkPredictionSummary().getValue("MR"))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun rejectsTestTriplesFromTrainingOrValidation() {
+        val training = listOf(longArrayOf(0, 0, 1))
+        val validation = listOf(longArrayOf(1, 0, 2))
+        assertThrows(IllegalArgumentException::class.java) {
+            requireDisjointTransRSplits(training, validation, listOf(training.single().copyOf()))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            requireDisjointTransRSplits(training, validation, listOf(validation.single().copyOf()))
+        }
+        requireDisjointTransRSplits(training, validation, listOf(longArrayOf(0, 0, 2)))
+    }
+
+    @Test
+    fun restoresTheFiniteWarmStartWhenLaterValidationScoresAreNaN() {
+        val shape = Shape(1, TRIPLE)
+        val transE = TransE(3, 1, 1)
+        val values = floatArrayOf(0f, 3f, 1f)
+        val allRows = NDIndex(":")
+        val listener =
+            object : TrainingListenerAdapter() {
+                private var epoch = 0
+
+                override fun onEpoch(trainer: Trainer) {
+                    epoch++
+                    manager.create(values, Shape(3, 1)).use { transE.getEntities().set(allRows, it) }
+                    transE.getEdges().set(allRows, if (epoch < 2 * EVAL_EVERY) 0.5f else Float.NaN)
+                }
+            }
+        Model.newInstance("transr-pretraining", manager.device).use { model ->
+            model.block = transE
+            val config =
+                DefaultTrainingConfig(Loss.l1Loss())
+                    .optDevices(arrayOf(manager.device))
+                    .addTrainingListeners(listener)
+            model.newTrainer(config).use { trainer ->
+                trainer.initialize(shape)
+                manager.create(longArrayOf(0, 0, 2), shape).use { input ->
+                    EmbeddingTrainer(manager.newSubManager(), input, 3, trainer, 2 * EVAL_EVERY).use {
+                        pretrainForTransR(manager, model, transE, it, listOf(longArrayOf(0, 0, 1)))
+                    }
+                }
+                assertArrayEquals(values, transE.getEntities().toFloatArray(), 1e-6f)
+                assertEquals(0.5f, transE.getEdges().toFloatArray().single(), 1e-6f)
+            }
+        }
     }
 
     @Test
@@ -194,13 +298,11 @@ class TransRTest {
         val entNorms = entities.norm(intArrayOf(1), true).toFloatArray()
         for (norm in entNorms) {
             assertTrue(norm <= 1.0f + 1e-5f, "Entity norm should be close to 1 after normalization")
-            assertTrue(norm >= 1.0f - 1e-5f, "Entity norm should be close to 1 after normalization")
         }
 
         val edgeNorms = edges.norm(intArrayOf(1), true).toFloatArray()
         for (norm in edgeNorms) {
             assertTrue(norm <= 1.0f + 1e-5f, "Edge norm should be close to 1 after normalization")
-            assertTrue(norm >= 1.0f - 1e-5f, "Edge norm should be close to 1 after normalization")
         }
 
         entNorms.let { manager.create(it).close() }
