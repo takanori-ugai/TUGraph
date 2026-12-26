@@ -1,6 +1,7 @@
 package jp.live.ugai.tugraph.kgap
 
 import ai.djl.ndarray.NDArray
+import ai.djl.ndarray.NDArrays
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
@@ -135,7 +136,7 @@ internal class KGaPGraph(
                         .sum(intArrayOf(1))
                         .tanh()
                 }
-            entityVectors = groups.reduce { left, right -> left.concat(right) }.get(originalOrder)
+            entityVectors = NDArrays.concat(NDList(groups)).get(originalOrder)
             relationVectors = relationVectors.matMul(update[layer])
         }
         return NDList(entityVectors, relationVectors.get("0:$relations, :"))
