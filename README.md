@@ -4,26 +4,28 @@ A Kotlin/JVM playground for knowledge graph embeddings and deep learning experim
 
 ## Models and examples
 
-The following runnable examples are in the `jp.live.ugai.tugraph` package.
+Use the model ID with `RunEmbedding --model` on the command line or with `EmbeddingRunOptions.model` in Kotlin.
 
-| Model | Scoring method | Main class |
-| --- | --- | --- |
-| TransE | Translation distance | `Test6Kt` (default), `TestTransEKt` (TSV dataset) |
-| TransD | Dynamic relation-space projection and translation distance | `TestTransDKt` |
-| TransR | Translation in relation-specific spaces | `TestTransRKt` |
-| TransH | Relation-hyperplane translation distance | `TestTransHKt` |
-| ComplEx | Complex-valued similarity | `TestComplExKt` |
-| HolE | Circular correlation similarity | `TestHolEKt` |
-| DistMult | Bilinear similarity | `TestDistMultKt` |
-| ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` |
-| RotatE | Complex-valued rotation distance | `TestRotatEKt` |
-| ConvKB | Convolution across head, relation, and tail embeddings | `TestConvKBKt` |
-| QuatE | Quaternion-valued similarity | `TestQuatEKt` |
-| HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` |
-| QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` |
-| RotatE with Matryoshka training | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` |
+| Model | Scoring method | Example main class | Model ID |
+| --- | --- | --- | --- |
+| TransE | Translation distance | `Test6Kt` (default), `TestTransEKt` (TSV dataset) | `transe` |
+| TransD | Dynamic relation-space projection and translation distance | `TestTransDKt` | `transd` |
+| TransR | Translation in relation-specific spaces | `TestTransRKt` | `transr` |
+| TransH | Relation-hyperplane translation distance | `TestTransHKt` | `transh` |
+| ComplEx | Complex-valued similarity | `TestComplExKt` | `complex` |
+| HolE | Circular correlation similarity | `TestHolEKt` | `hole` |
+| DistMult | Bilinear similarity | `TestDistMultKt` | `distmult` |
+| ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` | `conve` |
+| RotatE | Complex-valued rotation distance | `TestRotatEKt` | `rotate` |
+| ConvKB | Convolution across head, relation, and tail embeddings | `TestConvKBKt` | `convkb` |
+| QuatE | Quaternion-valued similarity | `TestQuatEKt` | `quate` |
+| HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` | `hypercomplex` |
+| QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` | `quate-matryoshka` |
+| RotatE with Matryoshka training | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` | `rotate-matryoshka` |
+| KGaP | Graph-conditioned language model log likelihood | `TestKGaP` | `kgap` |
+| CustomizE | ComplEx similarity with adaptive embedding dimensions | `TestCustomizE` | `customize` |
 
-Run a listed example with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`. The triple-scoring demos report head and tail rankings on the training triples.
+The example main classes are in the `jp.live.ugai.tugraph` package and can be launched with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`.
 
 Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExample`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 
@@ -47,18 +49,11 @@ Compile the Kotlin sources.
 ./gradlew compileKotlin
 ```
 
-Run the default TransE example using `data/sample.csv`.
+Train TransE with the common CLI on the bundled `data/sample.csv` dataset.
 
 ```sh
-./gradlew run
-```
-
-Run another example using the `execute` task and its fully qualified main class.
-
-```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestComplExKt
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestMatryoshkaRotatEKt
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestTransEKt
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model transe --epochs 10 --device cpu"
 ```
 
 The [test.sh](test.sh) script runs a series of eight embedding model demos.
@@ -86,6 +81,55 @@ To enable TransE early stopping, pass separate training and validation TSV files
 ```
 
 This mode checks raw mean head/tail rank on the validation file every 5 epochs, stops after 5 checks without improvement, and restores the embeddings with the lowest validation mean rank. Training is capped at 1,000 epochs. The original TransE paper specifies the metric and cap. The check interval and patience are implementation defaults.
+
+## Common CLI and Kotlin API
+
+Use `RunEmbedding` to select a registered model and dataset.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model rotate --train train.tsv --valid valid.tsv --test test.tsv --device cpu --epochs 10"
+```
+
+Use `--help` to list model names and options. The existing main classes
+continue to run their respective bundled examples. The common runner uses
+`data/sample.csv` when no training path is supplied. It infers CSV from the
+`.csv` extension and otherwise reads whitespace-separated triples.
+`--format csv|tsv` overrides inference for all inputs.
+
+Use disjoint splits with a shared zero-based ID mapping. Training reads
+only training triples. The runner reports filtered rankings for each
+supplied validation or test split using known facts from all splits.
+With no held-out split, the results are labeled as training data.
+TransE uses validation for early stopping, and RotatE restores its best validation checkpoint.
+Validation rankings are also reported after training. Use `--rank raw` to include other known facts among the candidates. `--seed` sets DJL's seed and the run-specific random generator for ConvE, KGaP, and CustomizE. The shared trainer's negative sampler retains its own random draws.
+
+For the same run from Kotlin, pass an `EmbeddingRunOptions` instance to `runEmbedding`.
+
+```kotlin
+import ai.djl.Device
+import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.LinkPredictionResult
+import jp.live.ugai.tugraph.demo.runEmbedding
+
+val rankings: List<LinkPredictionResult> = runEmbedding(
+    EmbeddingRunOptions(
+        model = "rotate",
+        train = "train.tsv",
+        valid = "valid.tsv",
+        test = "test.tsv",
+        epochs = 10,
+        device = Device.cpu(),
+        filtered = true,
+    ),
+)
+for (result in rankings) {
+    println("${result.split} head MRR = ${result.head.getValue("MRR")}")
+    println("${result.split} tail MRR = ${result.tail.getValue("MRR")}")
+}
+```
+
+Each result contains its evaluation split, the ranking mode, and separate head and tail metric maps. These maps include `MRR` and Hits metrics such as `HIT@1` and `HIT@10`. Additional metric keys depend on the model.
 
 ## Data
 
@@ -200,8 +244,34 @@ and all of its shards. Include `tokenizer_config.json` when the decoder defines
 its special tokens there. The runner loads these files directly.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestKGaP \
-  --args="train.tsv valid.tsv test.tsv entities.tsv relations.tsv backbones build/kgap/model.params"
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model kgap --train train.tsv --valid valid.tsv --test test.tsv --entities entities.tsv --relations relations.tsv --bundle backbones --output build/kgap/model.params"
+```
+
+The Kotlin API takes the description paths and the backbone directory in `KGaPRunOptions`.
+
+```kotlin
+import java.nio.file.Path
+import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.KGaPRunOptions
+import jp.live.ugai.tugraph.demo.runEmbedding
+
+val rankings = runEmbedding(
+    EmbeddingRunOptions(
+        model = "kgap",
+        train = "train.tsv",
+        valid = "valid.tsv",
+        test = "test.tsv",
+        epochs = 15,
+        kgap = KGaPRunOptions(
+            entityDescriptions = Path.of("entities.tsv"),
+            relationDescriptions = Path.of("relations.tsv"),
+            bundle = Path.of("backbones"),
+            output = Path.of("build/kgap/model.params"),
+            graphEpochs = 15,
+        ),
+    ),
+)
 ```
 
 The runner supports BERT with absolute position embeddings and GELU, and
@@ -211,16 +281,17 @@ weights and the training activations.
 
 The split format is zero-based `head relation tail`. Both description files
 use `ID<TAB>description` with consecutive IDs. Entity descriptions also serve
-as the decoder answer labels and must tokenize distinctly. The optional
-arguments after the output path are clusters, graph epochs, prompt epochs,
-batch size, graph width, prompt length, and scorer (`conve` or `transe`).
+as the decoder answer labels and must tokenize distinctly. Use `--graph-epochs`
+for graph training and `--epochs` for prompt training. The shared Kotlin API
+takes these settings through `EmbeddingRunOptions.kgap`. The positional
+`TestKGaP` command also calls the shared runner.
 
 DKGL uses training triples, their inverses, and self-loops. Its loss weights
 observed links and detached top-1% confidence targets equally. Stage two
 updates the prompt projector while holding the graph embeddings and Llama
 weights fixed. Evaluation ranks complete dictionary answers by log likelihood
-with known positives filtered across all splits and saves the projector and
-graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
+with known positives filtered across all splits. Head ranking scores the inverse relation.
+With `--output`, the runner saves the projector and graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
 evaluation require substantial compute on benchmark-scale graphs.
 
 ## CustomizE
@@ -231,12 +302,35 @@ It trains the selector and the ComplEx parameters on separate splits of each shu
 The outer update uses the paper's one-step approximation with a central finite difference for the mixed derivative.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestCustomizE \
-  --args="train.tsv valid.tsv test.tsv 20 64,128,256,512,768 512"
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model customize --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --dimensions 64,128,256,512,768 --batch-size 512"
 ```
 
-Inputs are zero-based, whitespace-separated `head relation tail` files. The optional arguments are epochs, complex dimensions, and batch size.
-The example reports filtered head/tail MRR and Hits@1/3/10, together with a histogram of selected dimensions.
+Set the candidate dimensions and batch size through `CustomizERunOptions` in Kotlin.
+
+```kotlin
+import jp.live.ugai.tugraph.demo.CustomizERunOptions
+import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.runEmbedding
+
+val rankings = runEmbedding(
+    EmbeddingRunOptions(
+        model = "customize",
+        train = "train.tsv",
+        valid = "valid.tsv",
+        test = "test.tsv",
+        epochs = 20,
+        customize = CustomizERunOptions(
+            dimensions = listOf(64, 128, 256, 512, 768),
+            batchSize = 512,
+        ),
+    ),
+)
+```
+
+The shared loader accepts zero-based triples in head, relation, tail order.
+The Kotlin API takes dimensions and batch size through `EmbeddingRunOptions.customize`.
+The positional `TestCustomizE` command also calls the shared runner and prints the selected dimension histogram.
 The candidate embedding tables remain dense during optimization. The example uses the repository's DenseAdagrad optimizer.
 
 ## License

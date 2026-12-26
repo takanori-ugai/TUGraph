@@ -1,0 +1,172 @@
+package jp.live.ugai.tugraph
+
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.PrintStream
+import java.nio.file.Files
+import java.nio.file.Path
+
+@ResourceLock(Resources.SYSTEM_OUT)
+class SharedEmbeddingCliTest {
+    @Test
+    fun kgapCliTrainsRanksAndExports(
+        @TempDir directory: Path,
+    ) {
+        val splits = splits(directory)
+        val entities = Files.writeString(directory.resolve("entities.tsv"), "0\talpha\n1\tbeta\n2\tgamma\n3\tdelta\n")
+        val relations = Files.writeString(directory.resolve("relations.tsv"), "0\tjoins\n1\tlinked\n")
+        val bundle = Path.of(requireNotNull(javaClass.getResource("/kgap-tiny/encoder/config.json")).toURI()).parent.parent
+        val output = Files.writeString(directory.resolve("graph.params"), "previous export")
+
+        val raw =
+            capture {
+                RunEmbedding.main(
+                    arrayOf(
+                        "--model",
+                        "kgap",
+                        "--train",
+                        splits[0],
+                        "--valid",
+                        splits[1],
+                        "--test",
+                        splits[2],
+                        "--entities",
+                        entities.toString(),
+                        "--relations",
+                        relations.toString(),
+                        "--bundle",
+                        bundle.toString(),
+                        "--output",
+                        output.toString(),
+                        "--graph-epochs",
+                        "1",
+                        "--epochs",
+                        "1",
+                        "--batch-size",
+                        "2",
+                        "--width",
+                        "4",
+                        "--prefix-length",
+                        "1",
+                        "--graph-scorer",
+                        "transe",
+                        "--device",
+                        "cpu",
+                        "--rank",
+                        "raw",
+                        "--seed",
+                        "42",
+                    ),
+                )
+            }
+        assertTrue(raw.contains("valid raw head {MRR="), raw)
+        assertTrue(raw.contains("test raw tail {MRR="), raw)
+        assertTrue(Files.size(output) > "previous export".length)
+
+        val legacyOutput = directory.resolve("legacy.params")
+        val filtered =
+            capture {
+                TestKGaP.main(
+                    splits +
+                        arrayOf(
+                            entities.toString(),
+                            relations.toString(),
+                            bundle.toString(),
+                            legacyOutput.toString(),
+                            "2",
+                            "1",
+                            "1",
+                            "2",
+                            "4",
+                            "1",
+                            "conve",
+                        ),
+                )
+            }
+        assertTrue(filtered.contains("Test {MRR="), filtered)
+        assertTrue(Files.size(legacyOutput) > 0)
+
+        val exportFailure =
+            capture {
+                assertThrows(IOException::class.java) {
+                    TestKGaP.main(
+                        splits +
+                            arrayOf(
+                                entities.toString(),
+                                relations.toString(),
+                                bundle.toString(),
+                                directory.toString(),
+                                "2",
+                                "1",
+                                "1",
+                                "2",
+                                "4",
+                                "1",
+                                "transe",
+                            ),
+                    )
+                }
+            }
+        assertTrue(exportFailure.contains("Test {MRR="), exportFailure)
+        Files.list(directory).use { paths ->
+            assertTrue(paths.noneMatch { it.fileName.toString().startsWith(".kgap-") })
+        }
+    }
+
+    @Test
+    fun positionalCliUsesSharedTrainingAndResults(
+        @TempDir directory: Path,
+    ) {
+        val splits = splits(directory)
+        val customize = capture { TestCustomizE.main(splits + arrayOf("1", "2,4", "2")) }
+        assertTrue(customize.contains("Valid {MRR="), customize)
+        assertTrue(customize.contains("Test {MRR="), customize)
+        assertTrue(customize.contains("Selected dimensions"), customize)
+
+        val rotate = capture { runRotatEDemo(splits + arrayOf("2", "4", "12", "1", "4", "2", "0.001")) }
+        assertTrue(rotate.contains("Validation epoch 2 filtered MRR"), rotate)
+        assertTrue(rotate.contains("Test filtered overall {MR="), rotate)
+    }
+
+    @Test
+    fun helpAndMalformedModelOptions() {
+        val help = capture { RunEmbedding.main(arrayOf("--help")) }
+        assertTrue(help.contains("KGaP: --entities") && help.contains("CustomizE: [--dimensions"), help)
+        for (args in listOf(
+            arrayOf("--model"),
+            arrayOf("--model", "kgap"),
+            arrayOf("--model", "transe", "--dimensions", "2,4"),
+            arrayOf("--model", "transe", "--model", "transe"),
+            arrayOf("--model", "--epochs"),
+        )) {
+            assertThrows(IllegalArgumentException::class.java) { parseEmbeddingOptions(args) }
+        }
+    }
+
+    private fun splits(directory: Path): Array<String> =
+        arrayOf(
+            Files.writeString(directory.resolve("train.tsv"), "0\t0\t1\n1\t1\t2\n").toString(),
+            Files.writeString(directory.resolve("valid.tsv"), "0\t0\t2\n").toString(),
+            Files.writeString(directory.resolve("test.tsv"), "1\t1\t3\n").toString(),
+        )
+
+    private fun capture(action: () -> Unit): String {
+        val original = System.out
+        val output = ByteArrayOutputStream()
+        PrintStream(output, true, Charsets.UTF_8).use { stream ->
+            try {
+                System.setOut(stream)
+                action()
+            } finally {
+                System.setOut(original)
+            }
+        }
+        return output.toString(Charsets.UTF_8)
+    }
+}

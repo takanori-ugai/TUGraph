@@ -1,0 +1,267 @@
+package jp.live.ugai.tugraph.demo
+
+import ai.djl.Device
+import ai.djl.Model
+import ai.djl.ndarray.NDList
+import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.types.Shape
+import ai.djl.nn.Block
+import ai.djl.training.DefaultTrainingConfig
+import ai.djl.training.loss.Loss
+import ai.djl.training.optimizer.Optimizer
+import ai.djl.training.tracker.Tracker
+import jp.live.ugai.tugraph.BATCH_SIZE
+import jp.live.ugai.tugraph.ComplEx
+import jp.live.ugai.tugraph.ConvE
+import jp.live.ugai.tugraph.CsvToNdarray
+import jp.live.ugai.tugraph.NEPOCH
+import jp.live.ugai.tugraph.RotatE
+import jp.live.ugai.tugraph.TRIPLE
+import jp.live.ugai.tugraph.TransE
+import jp.live.ugai.tugraph.TsvToNdarray
+import jp.live.ugai.tugraph.eval.NonFiniteRankingScore
+import jp.live.ugai.tugraph.eval.TriplePredictor
+import jp.live.ugai.tugraph.train.ComplExTrainer
+import jp.live.ugai.tugraph.train.EmbeddingTrainer
+import jp.live.ugai.tugraph.train.TripleKey
+import kotlin.random.Random
+
+/** File format for triples in head, relation, tail order. */
+enum class TripleFormat { CSV, TSV }
+
+/** Options shared by the knowledge graph embedding demos. */
+data class EmbeddingRunOptions(
+    val model: String,
+    val train: String = "data/sample.csv",
+    val valid: String? = null,
+    val test: String? = null,
+    val format: TripleFormat? = null,
+    val epochs: Int = NEPOCH,
+    val device: Device? = null,
+    val filtered: Boolean = true,
+    val seed: Int? = null,
+    val kgap: KGaPRunOptions? = null,
+    val customize: CustomizERunOptions? = null,
+)
+
+internal data class RotatERunSettings(
+    val dimensions: Long,
+    val gamma: Float,
+    val temperature: Float,
+    val negatives: Int,
+    val batchSize: Int,
+    val learningRate: Float,
+)
+
+enum class EvaluationSplit { TRAIN, VALID, TEST }
+
+data class LinkPredictionResult(
+    val split: EvaluationSplit,
+    val filtered: Boolean,
+    val head: Map<String, Float>,
+    val tail: Map<String, Float>,
+)
+
+internal class EmbeddingDataset(
+    val train: TriplesInfo,
+    val valid: TriplesInfo?,
+    val test: TriplesInfo?,
+) {
+    private val splits = listOfNotNull(train, valid, test)
+    val numEntities = splits.maxOf { it.numEntities }
+    val numRelations = splits.maxOf { it.numEdges }
+    val knownTriples = splits.flatMap { it.inputList }
+
+    init {
+        val seen = HashSet<TripleKey>()
+        for (split in splits) {
+            val keys = split.inputList.mapTo(HashSet()) { TripleKey(it[0], it[1], it[2]) }
+            require(keys.none { it in seen }) { "Train, validation and test splits must be disjoint." }
+            seen.addAll(keys)
+        }
+    }
+
+    fun evaluationSplits(): List<Pair<EvaluationSplit, TriplesInfo>> =
+        listOfNotNull(
+            valid?.let { EvaluationSplit.VALID to it },
+            test?.let { EvaluationSplit.TEST to it },
+        ).ifEmpty { listOf(EvaluationSplit.TRAIN to train) }
+}
+
+private fun loadSplit(
+    manager: NDManager,
+    path: String,
+    format: TripleFormat?,
+): TriplesInfo {
+    val input =
+        when (format ?: if (path.endsWith(".csv", ignoreCase = true)) TripleFormat.CSV else TripleFormat.TSV) {
+            TripleFormat.CSV -> CsvToNdarray(manager).read(path)
+            TripleFormat.TSV -> TsvToNdarray(manager).read(path)
+        }
+    require(input.size() > 0) { "Empty triple file: $path" }
+    return buildTriplesInfo(input)
+}
+
+/** Train a registered model and report rankings on the requested splits. */
+fun runEmbedding(options: EmbeddingRunOptions): List<LinkPredictionResult> = runEmbedding(options) { _, _ -> }
+
+internal fun runEmbedding(
+    options: EmbeddingRunOptions,
+    rotateSettings: RotatERunSettings? = null,
+    reportTraining: Boolean = false,
+    onExampleScore: ((Float) -> Unit)? = null,
+    kgapTestOnly: Boolean = false,
+    onKGaPResult: (LinkPredictionResult) -> Unit = {},
+    onCustomizEDimensions: (Map<Int, Int>) -> Unit = {},
+    afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
+): List<LinkPredictionResult> {
+    require(options.epochs > 0) { "Epochs must be positive." }
+    val modelName = options.model.lowercase()
+    require(modelName in embeddingModels) { "Unknown model ${options.model}. Available models: ${embeddingModels.joinToString()}." }
+    require(options.kgap == null || modelName == "kgap") { "KGaP options require model kgap." }
+    require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
+    val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
+    return manager.use {
+        (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
+        val data =
+            EmbeddingDataset(
+                loadSplit(manager, options.train, options.format),
+                options.valid?.let { path -> loadSplit(manager, path, options.format) },
+                options.test?.let { path -> loadSplit(manager, path, options.format) },
+            )
+        when (modelName) {
+            "kgap" -> return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
+            "customize" -> return@use runCustomizE(manager, data, options, onCustomizEDimensions)
+        }
+        val block =
+            if (rotateSettings == null) {
+                createEmbeddingBlock(modelName, data.numEntities, data.numRelations)
+            } else {
+                require(modelName == "rotate" && rotateSettings.learningRate.isFinite() && rotateSettings.learningRate > 0f)
+                RotatE(
+                    data.numEntities,
+                    data.numRelations,
+                    rotateSettings.dimensions,
+                    rotateSettings.gamma,
+                    rotateSettings.temperature,
+                    rotateSettings.negatives,
+                    rotateSettings.batchSize,
+                )
+            }
+        Model.newInstance(modelName, manager.device).use { model ->
+            model.block = block
+            if (block is ConvE) {
+                val training =
+                    TriplesInfo(
+                        data.train.input,
+                        data.train.inputList,
+                        data.numEntities,
+                        data.numRelations,
+                        data.train.numTriples,
+                    )
+                trainConvE(model, block, training, manager, options.epochs, options.seed?.let(::Random) ?: Random.Default)
+            } else if (block is ComplEx) {
+                val batchSize = maxOf(1, data.train.numTriples / 100)
+                val shape = Shape(batchSize.toLong(), TRIPLE)
+                block.initialize(manager, embeddingDataType(block), shape)
+                val config =
+                    DefaultTrainingConfig(Loss.l1Loss())
+                        .optOptimizer(embeddingOptimizer(block))
+                        .optDevices(arrayOf(manager.device))
+                newTrainer(model, config, shape).use { trainer ->
+                    val loop = ComplExTrainer(block, trainer, data.train.inputList, batchSize)
+                    repeat(options.epochs) { loop.trainEpoch(manager) }
+                }
+            } else {
+                val batchSize = (block as? RotatE)?.batchSize ?: BATCH_SIZE
+                val shape = Shape(batchSize.toLong(), TRIPLE)
+                val optimizer =
+                    rotateSettings?.let { Optimizer.adam().optLearningRateTracker(Tracker.fixed(it.learningRate)).build() }
+                        ?: embeddingOptimizer(block)
+                block.initialize(manager, embeddingDataType(block), shape)
+                val config =
+                    DefaultTrainingConfig(Loss.l1Loss())
+                        .optOptimizer(optimizer)
+                        .optDevices(arrayOf(manager.device))
+                newTrainer(model, config, shape).use { trainer ->
+                    EmbeddingTrainer(
+                        manager.newSubManager(),
+                        data.train.input,
+                        data.numEntities,
+                        trainer,
+                        options.epochs,
+                        enableMatryoshka = modelName.endsWith("-matryoshka"),
+                    ).use { trainerLoop ->
+                        when {
+                            block is TransE && data.valid != null -> trainerLoop.training(data.valid.inputList)
+                            block is RotatE && data.valid != null -> trainRotatE(trainerLoop, model, block, data, manager)
+                            else -> trainerLoop.training(batchSize)
+                        }
+                    }
+                }
+            }
+            afterTraining(block, data.train)
+            TriplePredictor(model).use { predictor ->
+                onExampleScore?.let { report ->
+                    manager.create(data.train.inputList.first()).use { example ->
+                        predictor.predict(NDList(example)).use { report(it.singletonOrThrow().toFloatArray()[0]) }
+                    }
+                }
+                val splits =
+                    if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
+                splits.map { (split, queries) ->
+                    manager.newSubManager().use { scope ->
+                        embeddingEvaluator(
+                            queries.inputList,
+                            scope,
+                            predictor,
+                            data.numEntities,
+                            block,
+                            options.filtered,
+                            data.knownTriples,
+                        ).use { evaluator ->
+                            LinkPredictionResult(split, options.filtered, evaluator.getHeadResult(), evaluator.getTailResult())
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun trainRotatE(
+    training: EmbeddingTrainer,
+    model: Model,
+    block: RotatE,
+    data: EmbeddingDataset,
+    manager: NDManager,
+) {
+    val validation = checkNotNull(data.valid).inputList
+    val known = data.train.inputList + validation
+    TriplePredictor(model).use { predictor ->
+        block.getEntities().duplicate().use { bestEntities ->
+            block.getEdges().duplicate().use { bestRelations ->
+                var bestMrr = Float.NEGATIVE_INFINITY
+                training.training { epoch ->
+                    val mrr =
+                        try {
+                            embeddingEvaluator(validation, manager.newSubManager(), predictor, data.numEntities, block, true, known)
+                                .use { (it.getHeadResult().getValue("MRR") + it.getTailResult().getValue("MRR")) / 2f }
+                        } catch (e: NonFiniteRankingScore) {
+                            println("Skipping RotatE validation epoch $epoch with non-finite scores.")
+                            return@training
+                        }
+                    if (mrr > bestMrr) {
+                        bestMrr = mrr
+                        block.getEntities().copyTo(bestEntities)
+                        block.getEdges().copyTo(bestRelations)
+                    }
+                    println("Validation epoch $epoch filtered MRR $mrr")
+                }
+                check(bestMrr.isFinite()) { "No RotatE checkpoint had finite validation scores." }
+                bestEntities.copyTo(block.getEntities())
+                bestRelations.copyTo(block.getEdges())
+            }
+        }
+    }
+}

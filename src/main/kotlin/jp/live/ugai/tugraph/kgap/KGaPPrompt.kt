@@ -8,8 +8,10 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.train.TripleKey
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 
 internal class KGaPPrompt(
     private val manager: NDManager,
@@ -123,8 +125,19 @@ internal class KGaPPrompt(
     fun scores(rows: List<TripleKey>): FloatArray = manager.newSubManager().use { tokenLosses(it, rows).first.neg().toFloatArray() }
 
     fun save(path: Path) {
-        path.toAbsolutePath().parent?.let { Files.createDirectories(it) }
-        Files.newOutputStream(path).use { NDList(weights + embeddings).encode(it) }
+        val destination = path.toAbsolutePath()
+        Files.createDirectories(destination.parent)
+        val temporary = Files.createTempFile(destination.parent, ".kgap-", ".params")
+        try {
+            Files.newOutputStream(temporary).use { NDList(weights + embeddings).encode(it) }
+            try {
+                Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
     }
 
     override fun close() {
