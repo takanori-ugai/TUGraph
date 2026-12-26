@@ -28,18 +28,19 @@ internal class NegativeSampler(
     private val inputSet: Set<TripleKey>,
     private val maxResample: Int = NEGATIVE_RESAMPLE_CAP,
     filteredCorruptions: Boolean = true,
+    availableProcessors: Int = Runtime.getRuntime().availableProcessors(),
 ) {
-    private val counts = if (filteredCorruptions) buildCorruptionCounts() else null
+    private val counts = if (filteredCorruptions) buildCorruptionCounts(availableProcessors) else null
     private val knownHeads get() = checkNotNull(counts).first
     private val knownTails get() = checkNotNull(counts).second
 
     // Each count map is independent. Both workers only read the trainer's completed host snapshot.
-    private fun buildCorruptionCounts(): Pair<Map<Pair<Long, Long>, Int>, Map<Pair<Long, Long>, Int>> {
+    private fun buildCorruptionCounts(availableProcessors: Int): Pair<Map<Pair<Long, Long>, Int>, Map<Pair<Long, Long>, Int>> {
         fun countHeads() = inputSet.groupingBy { it.rel to it.tail }.eachCount()
 
         fun countTails() = inputSet.groupingBy { it.head to it.rel }.eachCount()
 
-        if (inputSet.size < MIN_PARALLEL_INDEX_TRIPLES || Runtime.getRuntime().availableProcessors() == 1) {
+        if (inputSet.size < MIN_PARALLEL_INDEX_TRIPLES || availableProcessors <= 1) {
             return countHeads() to countTails()
         }
 

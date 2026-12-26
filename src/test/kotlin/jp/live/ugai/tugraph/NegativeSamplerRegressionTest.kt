@@ -123,12 +123,14 @@ class NegativeSamplerRegressionTest {
                 add(TripleKey(0, 2, 2))
                 for (rel in 3L..70_000L) add(TripleKey(0, rel, 0))
             }
-        val sampler = NegativeSampler(3, emptyMap(), known, maxResample = 0)
-        assertFalse(sampler.hasNegative(longArrayOf(0, 0, 0)))
-        assertTrue(sampler.hasNegative(longArrayOf(0, 1, 0)))
-        assertFalse(sampler.hasBothCorruptions(longArrayOf(0, 1, 0)))
-        assertTrue(sampler.hasBothCorruptions(longArrayOf(0, 2, 0)))
-        assertArrayEquals(longArrayOf(2, 2, 0, 0, 2, 1), sampler.samplePairedHost(longArrayOf(0, 2, 0)))
+        for (processors in listOf(1, 2)) {
+            val sampler = NegativeSampler(3, emptyMap(), known, maxResample = 0, availableProcessors = processors)
+            assertFalse(sampler.hasNegative(longArrayOf(0, 0, 0)))
+            assertTrue(sampler.hasNegative(longArrayOf(0, 1, 0)))
+            assertFalse(sampler.hasBothCorruptions(longArrayOf(0, 1, 0)))
+            assertTrue(sampler.hasBothCorruptions(longArrayOf(0, 2, 0)))
+            assertArrayEquals(longArrayOf(2, 2, 0, 0, 2, 1), sampler.samplePairedHost(longArrayOf(0, 2, 0)))
+        }
     }
 
     @Test
