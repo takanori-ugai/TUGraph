@@ -14,6 +14,7 @@ The following runnable examples are in the `jp.live.ugai.tugraph` package.
 | ComplEx | Complex-valued similarity | `TestComplExKt` |
 | DistMult | Bilinear similarity | `TestDistMultKt` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` |
+| ConvKB | Convolution across head, relation, and tail embeddings | `TestConvKBKt` |
 | QuatE | Quaternion-valued similarity | `TestQuatEKt` |
 | HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` |
 | QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` |
