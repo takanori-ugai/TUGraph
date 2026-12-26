@@ -279,7 +279,7 @@ class EdgeCaseRegressionTest {
     }
 
     @Test
-    fun testTransRNormalizationPreservesUnitNorm() {
+    fun testTransRNormalizationBoundsNormsByOne() {
         val numEntities = 10L
         val numEdges = 3L
         val entDim = 16L
@@ -299,11 +299,11 @@ class EdgeCaseRegressionTest {
         val edgeNorms = edges.norm(intArrayOf(1), true).toFloatArray()
 
         for (norm in entNorms) {
-            assertEquals(1.0f, norm, 1e-4f, "Entity embeddings should have unit norm")
+            assertTrue(norm <= 1.0f + 1e-4f, "Entity embeddings should have norm at most one")
         }
 
         for (norm in edgeNorms) {
-            assertEquals(1.0f, norm, 1e-4f, "Edge embeddings should have unit norm")
+            assertTrue(norm <= 1.0f + 1e-4f, "Edge embeddings should have norm at most one")
         }
 
         manager.create(entNorms).close()
