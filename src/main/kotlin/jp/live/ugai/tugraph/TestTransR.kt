@@ -19,7 +19,9 @@ import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import jp.live.ugai.tugraph.train.TripleKey
 
 /** Runs the bundled demo or the paper's FB15k link prediction configuration on three ID-mapped splits. */
-fun main(args: Array<String>) {
+fun main(args: Array<String>) = runTransRDemo(args)
+
+internal fun runTransRDemo(args: Array<String>) {
     require(args.isEmpty() || args.size == 3) { "Usage: TestTransR [train.tsv valid.tsv test.tsv]" }
     NDManager.newBaseManager().use { manager ->
         val tsv = TsvToNdarray(manager)
