@@ -271,13 +271,16 @@ open class ResultEval(
                         val batchSize = basePair.shape[0]
                         val chunkSize = entityChunk.shape[0]
                         val repeatedHeadRel =
-                            basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
-                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
-                        val modelInput = repeatedHeadRel.concat(entityRangeRepeated, 1)
-                        ChunkInput(
-                            modelInput = modelInput,
-                            closeables = listOf(modelInput, entityRangeRepeated, repeatedHeadRel),
-                        )
+                            basePair.expandDims(1).use { expanded ->
+                                expanded.repeat(1, chunkSize).use { it.reshape(batchSize * chunkSize, 2) }
+                            }
+                        val modelInput =
+                            repeatedHeadRel.use { pairs ->
+                                entityChunk.tile(longArrayOf(batchSize, 1)).use { entities ->
+                                    pairs.concat(entities, 1)
+                                }
+                            }
+                        ChunkInput(modelInput, listOf(modelInput))
                     },
                 )
             }
@@ -294,13 +297,16 @@ open class ResultEval(
                         val batchSize = basePair.shape[0]
                         val chunkSize = entityChunk.shape[0]
                         val repeatedRelTail =
-                            basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
-                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
-                        val modelInput = entityRangeRepeated.concat(repeatedRelTail, 1)
-                        ChunkInput(
-                            modelInput = modelInput,
-                            closeables = listOf(modelInput, entityRangeRepeated, repeatedRelTail),
-                        )
+                            basePair.expandDims(1).use { expanded ->
+                                expanded.repeat(1, chunkSize).use { it.reshape(batchSize * chunkSize, 2) }
+                            }
+                        val modelInput =
+                            repeatedRelTail.use { pairs ->
+                                entityChunk.tile(longArrayOf(batchSize, 1)).use { entities ->
+                                    entities.concat(pairs, 1)
+                                }
+                            }
+                        ChunkInput(modelInput, listOf(modelInput))
                     },
                 )
             }
@@ -373,35 +379,28 @@ open class ResultEval(
                         val entityChunk =
                             manager
                                 .arange(chunkStart, chunkEnd, 1, DataType.INT64)
-                                .reshape((chunkEnd - chunkStart).toLong(), 1)
-                        val chunkInput = buildChunkInput(batch.basePair, entityChunk)
-                        chunkInput.use {
-                            val prediction =
-                                if (relationBound != null) {
-                                    predictGenerated(chunkInput.modelInput, relationBound)
-                                } else {
-                                    predictor.predict(NDList(chunkInput.modelInput)).singletonOrThrow()
+                                .use { it.reshape((chunkEnd - chunkStart).toLong(), 1) }
+                        entityChunk.use {
+                            buildChunkInput(batch.basePair, entityChunk).use { chunkInput ->
+                                val prediction =
+                                    if (relationBound != null) {
+                                        predictGenerated(chunkInput.modelInput, relationBound)
+                                    } else {
+                                        predictor.predict(NDList(chunkInput.modelInput)).singletonOrThrow()
+                                    }
+                                prediction.use {
+                                    prediction.reshape(batch.batchSize.toLong(), (chunkEnd - chunkStart).toLong()).use { scores ->
+                                        val countBetterNd =
+                                            if (higherIsBetter) {
+                                                scores.gt(trueScores2d).use { it.sum(intArrayOf(1)) }
+                                            } else {
+                                                scores.lt(trueScores2d).use { it.sum(intArrayOf(1)) }
+                                            }
+                                        countBetterNd.use { countBetter.addi(it) }
+                                    }
                                 }
-                            val scores =
-                                prediction.reshape(
-                                    batch.batchSize.toLong(),
-                                    (chunkEnd - chunkStart).toLong(),
-                                )
-                            val countBetterNd =
-                                if (higherIsBetter) {
-                                    scores.gt(trueScores2d).sum(intArrayOf(1))
-                                } else {
-                                    scores.lt(trueScores2d).sum(intArrayOf(1))
-                                }
-                            try {
-                                countBetter.addi(countBetterNd)
-                            } finally {
-                                countBetterNd.close()
-                                scores.close()
-                                prediction.close()
                             }
                         }
-                        entityChunk.close()
                         chunkStart = chunkEnd
                     }
                     val ranksNd = countBetter.add(1)
@@ -500,7 +499,7 @@ open class ResultEval(
             val trueTailCol =
                 manager
                     .create(LongArray(batchSize) { tailIds[it].toLong() })
-                    .reshape(batchSize.toLong(), 1)
+                    .use { it.reshape(batchSize.toLong(), 1) }
             EvalBatch(
                 basePair = headRel,
                 trueIds = tailIds,
@@ -556,7 +555,7 @@ open class ResultEval(
             val trueHeadCol =
                 manager
                     .create(LongArray(batchSize) { headIds[it].toLong() })
-                    .reshape(batchSize.toLong(), 1)
+                    .use { it.reshape(batchSize.toLong(), 1) }
             EvalBatch(
                 basePair = relTail,
                 trueIds = headIds,
