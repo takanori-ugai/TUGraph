@@ -241,6 +241,35 @@ open class ResultEval(
         HEAD,
     }
 
+    /** Add strictly better candidates to each query's count, excluding its target by entity ID. */
+    protected fun accumulateBetter(
+        counts: NDArray,
+        scores: NDArray,
+        targetScores: NDArray,
+        targetIds: NDArray,
+        hostTargetIds: IntArray,
+        chunkStart: Int,
+    ) {
+        val width = scores.shape[1].toInt()
+        val better = if (higherIsBetter) scores.gt(targetScores) else scores.lt(targetScores)
+        better.use {
+            val chunkEnd = chunkStart.toLong() + width
+            if (hostTargetIds.none { it >= chunkStart && it < chunkEnd }) {
+                better.sum(intArrayOf(1)).use { counts.addi(it) }
+                return
+            }
+            scores.manager.arange(0, width, 1, DataType.INT64).use { offsets ->
+                offsets.add(chunkStart).use { candidateIds ->
+                    targetIds.neq(candidateIds).use { otherEntities ->
+                        better.logicalAnd(otherEntities).use { otherBetter ->
+                            otherBetter.sum(intArrayOf(1)).use { counts.addi(it) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /**
      * Compute per-example ranks for the configured evaluation mode.
      *
@@ -393,8 +422,7 @@ open class ResultEval(
                                 prediction.use {
                                     prediction.reshape(batch.batchSize.toLong(), (chunkEnd - chunkStart).toLong()).use { scores ->
                                         requireFiniteScores(scores)
-                                        val comparison = if (higherIsBetter) scores.gt(trueScores2d) else scores.lt(trueScores2d)
-                                        comparison.use { cmp -> cmp.sum(intArrayOf(1)).use { countBetter.addi(it) } }
+                                        accumulateBetter(countBetter, scores, trueScores2d, batch.trueEntityCol, batch.trueIds, chunkStart)
                                     }
                                 }
                             }
