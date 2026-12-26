@@ -68,26 +68,20 @@ class ResultEvalRotatE(
                     val rSin = rels.sin().also { it.attach(batchManager) }
                     val fRe = fixed.get(realIndex).also { it.attach(batchManager) }
                     val fIm = fixed.get(imagIndex).also { it.attach(batchManager) }
-                    val rotRe =
-                        if (mode == EvalMode.TAIL) {
-                            fRe.mul(rCos).sub(fIm.mul(rSin))
-                        } else {
-                            fRe.mul(rCos).add(fIm.mul(rSin))
-                        }.also { it.attach(batchManager) }
-                    val rotIm =
-                        if (mode == EvalMode.TAIL) {
-                            fRe.mul(rSin).add(fIm.mul(rCos))
-                        } else {
-                            fIm.mul(rCos).sub(fRe.mul(rSin))
-                        }.also { it.attach(batchManager) }
                     val trueEmb = entities.get(trueIdsFlat).also { it.attach(batchManager) }
                     val tRe = trueEmb.get(realIndex).also { it.attach(batchManager) }
                     val tIm = trueEmb.get(imagIndex).also { it.attach(batchManager) }
+                    val headRe = if (mode == EvalMode.TAIL) fRe else tRe
+                    val headIm = if (mode == EvalMode.TAIL) fIm else tIm
+                    val tailRe = if (mode == EvalMode.TAIL) tRe else fRe
+                    val tailIm = if (mode == EvalMode.TAIL) tIm else fIm
+                    val rotRe = headRe.mul(rCos).sub(headIm.mul(rSin)).also { it.attach(batchManager) }
+                    val rotIm = headRe.mul(rSin).add(headIm.mul(rCos)).also { it.attach(batchManager) }
                     val trueScore =
                         rotRe
-                            .sub(tRe)
+                            .sub(tailRe)
                             .abs()
-                            .add(rotIm.sub(tIm).abs())
+                            .add(rotIm.sub(tailIm).abs())
                             .sum(intArrayOf(1))
                             .reshape(batchSize.toLong(), 1)
                             .also { it.attach(batchManager) }
@@ -95,6 +89,10 @@ class ResultEvalRotatE(
                     val rotReExp = rotRe.expandDims(1).also { it.attach(batchManager) }
                     val rotImExp = rotIm.expandDims(1).also { it.attach(batchManager) }
                     requireFiniteScores(trueScore)
+                    val cosExp = rCos.expandDims(1).also { it.attach(batchManager) }
+                    val sinExp = rSin.expandDims(1).also { it.attach(batchManager) }
+                    val fixedReExp = fRe.expandDims(1).also { it.attach(batchManager) }
+                    val fixedImExp = fIm.expandDims(1).also { it.attach(batchManager) }
                     var chunkStart = 0
                     while (chunkStart < numEntitiesInt) {
                         val chunkEnd = minOf(chunkStart + chunkSize, numEntitiesInt)
@@ -104,8 +102,18 @@ class ResultEvalRotatE(
                                 val eIm = entityChunk.get(imagIndex).also { it.attach(chunkManager) }
                                 val reExp = eRe.expandDims(0).also { it.attach(chunkManager) }
                                 val imExp = eIm.expandDims(0).also { it.attach(chunkManager) }
-                                val diffRe = rotReExp.sub(reExp).also { it.attach(chunkManager) }
-                                val diffIm = rotImExp.sub(imExp).also { it.attach(chunkManager) }
+                                val diffRe =
+                                    if (mode == EvalMode.TAIL) {
+                                        rotReExp.sub(reExp)
+                                    } else {
+                                        reExp.mul(cosExp).sub(imExp.mul(sinExp)).sub(fixedReExp)
+                                    }.also { it.attach(chunkManager) }
+                                val diffIm =
+                                    if (mode == EvalMode.TAIL) {
+                                        rotImExp.sub(imExp)
+                                    } else {
+                                        reExp.mul(sinExp).add(imExp.mul(cosExp)).sub(fixedImExp)
+                                    }.also { it.attach(chunkManager) }
                                 val scores = diffRe.abs().add(diffIm.abs()).sum(intArrayOf(2))
                                 scores.use { sc ->
                                     requireFiniteScores(sc)
