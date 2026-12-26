@@ -25,6 +25,9 @@ import jp.live.ugai.tugraph.TripleScoringBlock
 import jp.live.ugai.tugraph.readLongIds
 import jp.live.ugai.tugraph.tripleIdCapacity
 import jp.live.ugai.tugraph.withValidatedTripleIds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlin.math.min
 
 /**
@@ -36,6 +39,7 @@ import kotlin.math.min
  * @param trainer DJL trainer configured with the model and optimizer.
  * @param epoch Number of epochs to train.
  * @param enableMatryoshka Enables Matryoshka loss for supported blocks when true.
+ * @param prefetchNegatives Prepares the next batch on a CPU worker while the current batch trains.
  */
 class EmbeddingTrainer(
     private val manager: NDManager,
@@ -44,6 +48,7 @@ class EmbeddingTrainer(
     private val trainer: Trainer,
     private val epoch: Int,
     private val enableMatryoshka: Boolean = false,
+    private val prefetchNegatives: Boolean = System.getenv("TUGRAPH_PREFETCH_NEGATIVES")?.toBoolean() ?: true,
 ) : java.io.Closeable {
     private val triples: LongArray
     private val validatedBounds: TripleIdBounds
@@ -232,17 +237,70 @@ class EmbeddingTrainer(
         )
     }
 
+    private data class PreparedBatch(
+        val start: Int,
+        val end: Int,
+        val positives: LongArray,
+        val negatives: LongArray,
+    )
+
+    private fun prepareBatch(
+        plan: TrainingPlan,
+        batch: IntRange,
+    ): PreparedBatch {
+        val start = batch.first
+        val end = batch.last + 1
+        val positives = triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
+        val negatives =
+            if (distMult != null) {
+                sampler.samplePairedHost(positives)
+            } else {
+                sampler.sampleHost(positives, plan.numNegatives, plan.useBernoulli, keepBernoulliSide = plan.adapter.block is TransR)
+            }
+        return PreparedBatch(start, end, positives, negatives)
+    }
+
     private fun trainEpoch(
         plan: TrainingPlan,
         state: TrainingState,
     ): Float {
+        if (prefetchNegatives && plan.numTriplesInt > plan.batchSize) {
+            return trainPrefetchedEpoch(plan, state)
+        }
         var epochLoss = 0f
         for (batch in epochBatches(plan)) {
-            val end = batch.last + 1
-            epochLoss += trainBatch(plan, state, batch.first, end)
-            stepAndPostUpdate(plan, batch.first, end)
+            epochLoss += trainAndStep(plan, state, prepareBatch(plan, batch))
         }
         return epochLoss
+    }
+
+    private fun trainPrefetchedEpoch(
+        plan: TrainingPlan,
+        state: TrainingState,
+    ): Float =
+        runBlocking {
+            var epochLoss = 0f
+            val batches = epochBatches(plan).iterator()
+            val first = batches.next()
+            var pending = async(Dispatchers.Default) { prepareBatch(plan, first) }
+            while (true) {
+                val batch = pending.await()
+                val next = if (batches.hasNext()) batches.next() else null
+                if (next != null) pending = async(Dispatchers.Default) { prepareBatch(plan, next) }
+                epochLoss += trainAndStep(plan, state, batch)
+                if (next == null) break
+            }
+            epochLoss
+        }
+
+    private fun trainAndStep(
+        plan: TrainingPlan,
+        state: TrainingState,
+        batch: PreparedBatch,
+    ): Float {
+        val loss = trainBatch(plan, state, batch)
+        stepAndPostUpdate(plan, batch.start, batch.end)
+        return loss
     }
 
     private fun epochBatches(plan: TrainingPlan): Sequence<IntRange> =
@@ -268,14 +326,13 @@ class EmbeddingTrainer(
     private fun trainBatch(
         plan: TrainingPlan,
         state: TrainingState,
-        start: Int,
-        end: Int,
+        batch: PreparedBatch,
     ): Float {
+        val (start, end, positives, negatives) = batch
         var batchLossSum = 0f
         manager.newSubManager().use { batchManager ->
-            val ids = triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
-            val sample = batchManager.create(ids, Shape((end - start).toLong(), TRIPLE))
-            val negativeSample = sampleNegatives(batchManager, ids, plan)
+            val sample = batchManager.create(positives, Shape((end - start).toLong(), TRIPLE))
+            val negativeSample = batchManager.create(negatives, Shape(negatives.size / TRIPLE, TRIPLE))
             trainer.newGradientCollector().use { gc ->
                 if (plan.adapter is HyperComplExAdapter) {
                     val hyperBlock = plan.adapter.block

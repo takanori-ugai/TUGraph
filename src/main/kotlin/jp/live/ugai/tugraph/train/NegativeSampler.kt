@@ -44,7 +44,11 @@ internal class NegativeSampler(
         manager: NDManager,
         input: LongArray,
     ): NDArray {
-        val flat = input
+        val negatives = samplePairedHost(input)
+        return manager.create(negatives, Shape(negatives.size / TRIPLE, TRIPLE))
+    }
+
+    fun samplePairedHost(flat: LongArray): LongArray {
         val negatives = LongArray(Math.multiplyExact(flat.size, 2))
         val random = ThreadLocalRandom.current()
         for (start in flat.indices step TRIPLE.toInt()) {
@@ -59,7 +63,7 @@ internal class NegativeSampler(
             negatives[base + 4] = relation
             negatives[base + 5] = sampleReplacement(head, relation, tail, false, random)
         }
-        return manager.create(negatives, Shape(input.size.toLong() / TRIPLE * 2, TRIPLE))
+        return negatives
     }
 
     private fun sampleReplacement(
@@ -153,6 +157,17 @@ internal class NegativeSampler(
         useBernoulli: Boolean,
         keepBernoulliSide: Boolean = false,
     ): NDArray {
+        val negatives = sampleHost(flat, numNegatives, useBernoulli, keepBernoulliSide)
+        return manager.create(negatives, Shape(negatives.size / TRIPLE, TRIPLE))
+    }
+
+    /** Generate IDs without allocating any DJL resources. */
+    fun sampleHost(
+        flat: LongArray,
+        numNegatives: Int,
+        useBernoulli: Boolean,
+        keepBernoulliSide: Boolean = false,
+    ): LongArray {
         require(numEntities > 1L) { "numEntities must be > 1 for negative sampling, was $numEntities." }
         require(flat.size % TRIPLE == 0L) { "Input must contain complete triples." }
         val batchCount = flat.size / TRIPLE.toInt()
@@ -213,6 +228,6 @@ internal class NegativeSampler(
                 }
             }
         }
-        return manager.create(negatives, Shape(totalNegatives, TRIPLE))
+        return negatives
     }
 }
