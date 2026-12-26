@@ -11,6 +11,7 @@ import ai.djl.training.loss.Loss
 import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.train.ComplExTrainer
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -36,6 +37,21 @@ class ComplExTest {
     @AfterEach
     fun tearDown() {
         manager.close()
+    }
+
+    @Test
+    fun writesClippedComponentsBackToTheGradient() {
+        val block = ComplEx(2, 1, 1)
+        Model.newInstance("complex", manager.device).use { model ->
+            model.block = block
+            model.newTrainer(DefaultTrainingConfig(Loss.l1Loss())).use { trainer ->
+                val loop = ComplExTrainer(block, trainer, listOf(longArrayOf(0, 0, 1)), 1)
+                manager.create(floatArrayOf(3f, 0.25f, 4f, 0.5f), Shape(2, 2)).use { gradient ->
+                    loop.clipGradient(gradient)
+                    assertArrayEquals(floatArrayOf(0.6f, 0.25f, 0.8f, 0.5f), gradient.toFloatArray(), 1e-6f)
+                }
+            }
+        }
     }
 
     @Test

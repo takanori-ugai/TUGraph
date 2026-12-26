@@ -37,8 +37,8 @@ internal class ComplExTrainer(
                             gradient.backward(loss)
                         }
                     }
-                    clipGradient(model.getEntities())
-                    clipGradient(model.getEdges())
+                    model.getEntities().getGradient().use(::clipGradient)
+                    model.getEdges().getGradient().use(::clipGradient)
                     trainer.step()
                 }
             }
@@ -92,12 +92,12 @@ internal class ComplExTrainer(
         return square.mean().also { it.attach(batch) }
     }
 
-    private fun clipGradient(parameter: NDArray) {
-        parameter.getGradient().use { gradient ->
-            for (component in listOf(real, imaginary)) {
-                gradient.get(component).use { part ->
-                    part.norm().use { norm ->
-                        norm.maximum(1f).use { part.divi(it) }
+    internal fun clipGradient(gradient: NDArray) {
+        for (component in listOf(real, imaginary)) {
+            gradient.get(component).use { part ->
+                part.norm().use { norm ->
+                    norm.maximum(1f).use { denominator ->
+                        part.div(denominator).use { clipped -> gradient.set(component, clipped) }
                     }
                 }
             }
