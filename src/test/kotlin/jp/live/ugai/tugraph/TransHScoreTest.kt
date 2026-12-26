@@ -35,6 +35,35 @@ class TransHScoreTest {
     }
 
     @Test
+    fun removesTheNormalComponentFromEachEntity() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val block = TransH(2, 1, 2)
+            val input = manager.create(longArrayOf(0, 0, 1)).reshape(1, 3)
+            block.initialize(manager, DataType.FLOAT32, input.shape)
+            block.parameters
+                .get("normals")
+                .array
+                .set(floatArrayOf(2f, 2f))
+            block.parameters
+                .get("relations")
+                .array
+                .set(floatArrayOf(1f, 1f))
+            val entities = block.parameters.get("entities").array
+            val store = ParameterStore(manager, false)
+
+            fun score() = block.forward(store, NDList(input), false).use { it.singletonOrThrow().getFloat() }
+
+            entities.set(floatArrayOf(3f, 1f, 1f, 3f))
+            val original = score()
+            assertEquals(10f, original, 1e-5f)
+            entities.set(floatArrayOf(6f, 4f, 1f, 3f))
+            assertEquals(original, score(), 1e-5f)
+            entities.set(floatArrayOf(3f, 1f, -2f, 0f))
+            assertEquals(original, score(), 1e-5f)
+        }
+    }
+
+    @Test
     fun rejectsOneDimensionalHyperplanes() {
         assertThrows(IllegalArgumentException::class.java) { TransH(2, 1, 1) }
     }
