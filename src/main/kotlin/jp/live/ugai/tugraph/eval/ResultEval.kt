@@ -597,6 +597,17 @@ open class ResultEval(
         return applyFilteredHead(ranks)
     }
 
+    internal fun complExMetrics(): Map<String, Double> {
+        val ranks = headRanks() + tailRanks()
+        require(ranks.isNotEmpty()) { "ComplEx evaluation needs at least one triple." }
+        return mapOf(
+            "MRR" to ranks.sumOf { 1.0 / it } / ranks.size,
+            "Hits@1" to ranks.count { it <= 1 }.toDouble() / ranks.size,
+            "Hits@3" to ranks.count { it <= 3 }.toDouble() / ranks.size,
+            "Hits@10" to ranks.count { it <= 10 }.toDouble() / ranks.size,
+        )
+    }
+
     internal fun linkPredictionSummary(): Map<String, Double> {
         val heads = headRanks()
         val tails = tailRanks()
