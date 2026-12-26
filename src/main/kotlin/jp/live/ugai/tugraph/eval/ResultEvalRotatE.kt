@@ -16,7 +16,8 @@ class ResultEvalRotatE(
     val rotatE: RotatE,
     higherIsBetter: Boolean = false,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Compute 1-based ranks for each evaluation triple using the RotatE scoring function.
      *
@@ -115,14 +116,7 @@ class ResultEvalRotatE(
                                     }.also { it.attach(chunkManager) }
                                 val scores = diffRe.abs().add(diffIm.abs()).sum(intArrayOf(2))
                                 scores.use { sc ->
-                                    val countBetterNd =
-                                        if (higherIsBetter) {
-                                            sc.gt(trueScore).sum(intArrayOf(1))
-                                        } else {
-                                            sc.lt(trueScore).sum(intArrayOf(1))
-                                        }
-                                    countBetter.addi(countBetterNd)
-                                    countBetterNd.close()
+                                    accumulateBetter(countBetter, sc, trueScore, trueEntityCol, chunkStart)
                                 }
                             }
                         }

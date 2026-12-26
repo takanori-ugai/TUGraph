@@ -256,59 +256,28 @@ class EvalQuatETest {
     }
 
     @Test
-    fun testAccumulateCountBetter() {
-        val numEntities = 100
-        val batchSize = 2
+    fun scoresBothChunksInCandidateOrder() {
         val dim = 4L
-
-        val entitiesData = FloatArray(numEntities * dim.toInt() * 4) { (it % 10).toFloat() }
-        val entities = manager.create(entitiesData).reshape(numEntities.toLong(), dim * 4)
-
-        val aData = FloatArray(batchSize * dim.toInt() * 4) { 1.0f }
-        val aEmb = manager.create(aData).reshape(batchSize.toLong(), dim * 4)
-
-        val trueScoreData = floatArrayOf(10.0f, 20.0f)
-        val trueScore = manager.create(trueScoreData).reshape(batchSize.toLong(), 1)
-
-        val countBetter = manager.zeros(Shape(batchSize.toLong()), DataType.INT64)
-
-        val rIndex = NDIndex(":, 0:$dim")
-        val iIndex = NDIndex(":, $dim:${dim * 2}")
-        val jIndex = NDIndex(":, ${dim * 2}:${dim * 3}")
-        val kIndex = NDIndex(":, ${dim * 3}:")
-
-        val batchManager = manager.newSubManager()
-        val aParts = EvalQuatE.sliceQuat(aEmb, rIndex, iIndex, jIndex, kIndex, batchManager)
-
-        EvalQuatE.accumulateCountBetter(
-            entities,
-            rIndex,
-            iIndex,
-            jIndex,
-            kIndex,
-            aParts,
-            trueScore,
-            countBetter,
-            higherIsBetter = true,
-            chunkSize = 50,
-            numEntitiesInt = numEntities,
-        )
-
-        assertNotNull(countBetter)
-        assertEquals(batchSize.toLong(), countBetter.shape[0])
-
-        // Count better should be non-negative
-        val countValues = countBetter.toLongArray()
-        for (value in countValues) {
-            assertTrue(value >= 0L, "Count better should be non-negative")
+        val entities = manager.create(FloatArray(100 * 16) { (it / 16).toFloat() }, Shape(100, 16))
+        val query = manager.ones(Shape(2, 16))
+        val indices = (0..3).map { NDIndex(":, ${it * dim}:${(it + 1) * dim}") }
+        manager.newSubManager().use { scope ->
+            val (r, i, j, k) = indices
+            val parts = EvalQuatE.sliceQuat(query, r, i, j, k, scope)
+            val starts = mutableListOf<Int>()
+            EvalQuatE.forEachScoreChunk(entities, r, i, j, k, parts, 60, 100) { scores, start ->
+                starts += start
+                val width = minOf(60, 100 - start)
+                assertEquals(Shape(2, width.toLong()), scores.shape)
+                for (row in 0..1) {
+                    assertEquals(start * 16f, scores.getFloat(row.toLong(), 0))
+                    assertEquals((start + width - 1) * 16f, scores.getFloat(row.toLong(), (width - 1).toLong()))
+                }
+            }
+            assertEquals(listOf(0, 60), starts)
         }
-
-        closeParts(aParts)
-        batchManager.close()
+        query.close()
         entities.close()
-        aEmb.close()
-        trueScore.close()
-        countBetter.close()
     }
 
     @Test
@@ -393,58 +362,5 @@ class EvalQuatETest {
         batchManager.close()
         fixedEmb.close()
         relEmb.close()
-    }
-
-    @Test
-    fun testAccumulateCountBetterWithLowerIsBetter() {
-        val numEntities = 50
-        val batchSize = 2
-        val dim = 4L
-
-        val entitiesData = FloatArray(numEntities * dim.toInt() * 4) { (it % 10).toFloat() }
-        val entities = manager.create(entitiesData).reshape(numEntities.toLong(), dim * 4)
-
-        val aData = FloatArray(batchSize * dim.toInt() * 4) { 1.0f }
-        val aEmb = manager.create(aData).reshape(batchSize.toLong(), dim * 4)
-
-        val trueScoreData = floatArrayOf(10.0f, 20.0f)
-        val trueScore = manager.create(trueScoreData).reshape(batchSize.toLong(), 1)
-
-        val countBetter = manager.zeros(Shape(batchSize.toLong()), DataType.INT64)
-
-        val rIndex = NDIndex(":, 0:$dim")
-        val iIndex = NDIndex(":, $dim:${dim * 2}")
-        val jIndex = NDIndex(":, ${dim * 2}:${dim * 3}")
-        val kIndex = NDIndex(":, ${dim * 3}:")
-
-        val batchManager = manager.newSubManager()
-        val aParts = EvalQuatE.sliceQuat(aEmb, rIndex, iIndex, jIndex, kIndex, batchManager)
-
-        EvalQuatE.accumulateCountBetter(
-            entities,
-            rIndex,
-            iIndex,
-            jIndex,
-            kIndex,
-            aParts,
-            trueScore,
-            countBetter,
-            higherIsBetter = false,
-            chunkSize = 25,
-            numEntitiesInt = numEntities,
-        )
-
-        assertNotNull(countBetter)
-        val countValues = countBetter.toLongArray()
-        for (value in countValues) {
-            assertTrue(value >= 0L, "Count better should be non-negative")
-        }
-
-        closeParts(aParts)
-        batchManager.close()
-        entities.close()
-        aEmb.close()
-        trueScore.close()
-        countBetter.close()
     }
 }
