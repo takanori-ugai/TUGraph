@@ -87,9 +87,9 @@ class ResultEvalTransE(
                             .sum(intArrayOf(1))
                             .reshape(batchSize.toLong(), 1)
                             .also { it.attach(batchManager) }
-                    if (checkFiniteScores) requireFinite(trueScore)
                     val countBetter = batchManager.zeros(Shape(batchSize.toLong()), DataType.INT64)
                     val baseEmbExp = baseEmb.expandDims(1).also { it.attach(batchManager) }
+                    if (checkFiniteScores) requireFinite(trueScore) else requireFiniteScores(trueScore)
                     var chunkStart = 0
                     while (chunkStart < numEntitiesInt) {
                         val chunkEnd = minOf(chunkStart + chunkSize, numEntitiesInt)
@@ -100,7 +100,7 @@ class ResultEvalTransE(
                                 diff.use { d ->
                                     val scores = d.abs().sum(intArrayOf(2))
                                     scores.use { sc ->
-                                        if (checkFiniteScores) requireFinite(sc)
+                                        if (checkFiniteScores) requireFinite(sc) else requireFiniteScores(sc)
                                         val countBetterNd =
                                             if (higherIsBetter) {
                                                 sc.gt(trueScore).sum(intArrayOf(1))

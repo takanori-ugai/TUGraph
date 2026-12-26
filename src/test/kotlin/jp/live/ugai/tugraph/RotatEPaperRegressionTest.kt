@@ -5,12 +5,14 @@ import ai.djl.Model
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
+import jp.live.ugai.tugraph.eval.NonFiniteRankingScore
 import jp.live.ugai.tugraph.eval.ResultEvalRotatE
 import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.NegativeSampler
 import jp.live.ugai.tugraph.train.TripleKey
 import jp.live.ugai.tugraph.train.rotateLoss
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import kotlin.math.exp
@@ -77,6 +79,51 @@ class RotatEPaperRegressionTest {
                         .chunked(3)
                         .all { row -> row == listOf(0L, 0L, 0L) },
                 )
+            }
+        }
+    }
+
+    @Test
+    fun samplerUsesOtherSideWhenPreferredSideIsSaturated() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val known = setOf(TripleKey(0, 0, 0), TripleKey(1, 0, 0))
+            for (retries in listOf(0, 10)) {
+                val sampler = NegativeSampler(2, emptyMap(), known, maxResample = retries)
+                sampler.sample(manager, longArrayOf(0, 0, 0), 32, false, corruptHead = true).use {
+                    assertTrue(
+                        it
+                            .toLongArray()
+                            .toList()
+                            .chunked(3)
+                            .all { row -> row == listOf(0L, 0L, 1L) },
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun rejectsNonFiniteScoresBeforeReportingMetrics() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val block = RotatE(3, 1, 1)
+            block.initialize(manager, DataType.FLOAT32, Shape(1, 3))
+            manager.create(floatArrayOf(Float.NaN, 0f, 1f, 0f, 2f, 0f), Shape(3, 2)).use {
+                it.copyTo(block.getEntities())
+            }
+            Model.newInstance("rotate", manager.device).use { model ->
+                model.block = block
+                TriplePredictor(model).use { predictor ->
+                    ResultEvalRotatE(
+                        listOf(longArrayOf(1, 0, 2)),
+                        manager.newSubManager(),
+                        predictor,
+                        3,
+                        block,
+                    ).use { evaluator ->
+                        assertThrows(NonFiniteRankingScore::class.java) { evaluator.getHeadResult() }
+                        assertThrows(NonFiniteRankingScore::class.java) { evaluator.getTailResult() }
+                    }
+                }
             }
         }
     }

@@ -11,6 +11,7 @@ import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.demo.TriplesInfo
 import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.demo.newTrainer
+import jp.live.ugai.tugraph.eval.NonFiniteRankingScore
 import jp.live.ugai.tugraph.eval.ResultEvalRotatE
 import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
@@ -57,7 +58,8 @@ fun main(args: Array<String>) {
         require(epochs > 0 && learningRate.isFinite() && learningRate > 0f)
 
         val block = RotatE(entities, relations, dim, gamma, temperature, negatives, batchSize)
-        val reference = splits.flatMap { it.inputList }
+        val validationKnown = train.inputList + valid?.inputList.orEmpty()
+        val reference = validationKnown + test?.inputList.orEmpty()
         Model.newInstance("rotate", manager.device).use { model ->
             model.block = block
             val config =
@@ -68,7 +70,10 @@ fun main(args: Array<String>) {
             newTrainer(model, config, Shape(batchSize.toLong(), TRIPLE)).use { trainer ->
                 EmbeddingTrainer(manager.newSubManager(), train.input, entities, trainer, epochs).use { training ->
                     TriplePredictor(model).use { predictor ->
-                        fun metrics(split: TriplesInfo): Pair<Map<String, Float>, Map<String, Float>> =
+                        fun metrics(
+                            split: TriplesInfo,
+                            known: List<LongArray>,
+                        ): Pair<Map<String, Float>, Map<String, Float>> =
                             ResultEvalRotatE(
                                 split.inputList,
                                 manager.newSubManager(),
@@ -76,7 +81,7 @@ fun main(args: Array<String>) {
                                 entities,
                                 block,
                                 filtered = true,
-                                knownTriples = reference,
+                                knownTriples = known,
                             ).use { it.getHeadResult() to it.getTailResult() }
 
                         if (valid == null) {
@@ -86,7 +91,13 @@ fun main(args: Array<String>) {
                                 block.getEdges().duplicate().use { bestRelations ->
                                     var bestMrr = Float.NEGATIVE_INFINITY
                                     training.training { epoch ->
-                                        val (head, tail) = metrics(valid)
+                                        val (head, tail) =
+                                            try {
+                                                metrics(valid, validationKnown)
+                                            } catch (e: NonFiniteRankingScore) {
+                                                println("Skipping RotatE validation epoch $epoch with non-finite scores.")
+                                                return@training
+                                            }
                                         val mrr = (head.getValue("MRR") + tail.getValue("MRR")) / 2f
                                         if (mrr > bestMrr) {
                                             bestMrr = mrr
@@ -95,12 +106,13 @@ fun main(args: Array<String>) {
                                         }
                                         println("Validation epoch $epoch filtered MRR $mrr")
                                     }
+                                    check(bestMrr.isFinite()) { "No RotatE checkpoint had finite validation scores." }
                                     bestEntities.copyTo(block.getEntities())
                                     bestRelations.copyTo(block.getEdges())
                                 }
                             }
                         }
-                        val (head, tail) = metrics(test ?: train)
+                        val (head, tail) = metrics(test ?: train, reference)
                         val label = if (test == null) "Training-data" else "Test"
                         val paperMetrics = listOf("MR", "MRR", "HIT@1", "HIT@3", "HIT@10")
                         println("$label filtered head $head")

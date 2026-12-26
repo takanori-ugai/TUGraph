@@ -127,25 +127,41 @@ internal class NegativeSampler(
     private fun sampleOnSide(
         triple: TripleKey,
         preferHead: Boolean,
+        availableHeads: MutableMap<Pair<Long, Long>, LongArray>,
+        availableTails: MutableMap<Pair<Long, Long>, LongArray>,
     ): TripleKey {
-        val headChoices = numEntities - (knownHeads[triple.rel to triple.tail] ?: 0)
-        val tailChoices = numEntities - (knownTails[triple.head to triple.rel] ?: 0)
+        val headKey = triple.rel to triple.tail
+        val tailKey = triple.head to triple.rel
+        val unchanged = if (triple in inputSet) 0 else 1
+        val headChoices = numEntities - (knownHeads[headKey] ?: 0) - unchanged
+        val tailChoices = numEntities - (knownTails[tailKey] ?: 0) - unchanged
         val replaceHead = if (preferHead) headChoices > 0 else tailChoices == 0L
         val choices = if (replaceHead) headChoices else tailChoices
         check(choices > 0) { "No valid negative exists for $triple." }
 
         fun candidate(id: Long): TripleKey = if (replaceHead) triple.copy(head = id) else triple.copy(tail = id)
+        val original = if (replaceHead) triple.head else triple.tail
         val rng = ThreadLocalRandom.current()
-        repeat(maxResample) {
-            val item = candidate(rng.nextLong(numEntities))
-            if (item !in inputSet) return item
-        }
-        var rank = rng.nextLong(choices)
-        for (id in 0 until numEntities) {
-            val item = candidate(id)
-            if (item !in inputSet && rank-- == 0L) return item
-        }
-        error("No valid negative exists for $triple.")
+        val cache = if (replaceHead) availableHeads else availableTails
+        val key = if (replaceHead) headKey else tailKey
+        val available =
+            cache[key] ?: run {
+                repeat(maxResample) {
+                    val id = rng.nextLong(numEntities)
+                    val item = candidate(id)
+                    if (id != original && item !in inputSet) return item
+                }
+                LongArray(Math.toIntExact(choices + unchanged)).also { ids ->
+                    var index = 0
+                    for (id in 0 until numEntities) {
+                        if (candidate(id) !in inputSet) ids[index++] = id
+                    }
+                    cache[key] = ids
+                }
+            }
+        val originalIndex = available.binarySearch(original)
+        val rank = rng.nextInt(Math.toIntExact(choices))
+        return candidate(available[if (originalIndex >= 0 && rank >= originalIndex) rank + 1 else rank])
     }
 
     /**
@@ -188,6 +204,8 @@ internal class NegativeSampler(
             "Negative sample array exceeds Int capacity ($totalElements elements)."
         }
         val negatives = LongArray(totalElements.toInt())
+        val availableHeads = HashMap<Pair<Long, Long>, LongArray>()
+        val availableTails = HashMap<Pair<Long, Long>, LongArray>()
         for (i in 0 until batchCount) {
             val base = i * TRIPLE.toInt()
             val fst = flat[base]
@@ -197,7 +215,7 @@ internal class NegativeSampler(
             for (n in 0 until numNegatives) {
                 val negBase = (i * numNegatives + n) * TRIPLE.toInt()
                 if (corruptHead != null) {
-                    val candidate = sampleOnSide(TripleKey(fst, sec, trd), corruptHead)
+                    val candidate = sampleOnSide(TripleKey(fst, sec, trd), corruptHead, availableHeads, availableTails)
                     negatives[negBase] = candidate.head
                     negatives[negBase + 1] = candidate.rel
                     negatives[negBase + 2] = candidate.tail

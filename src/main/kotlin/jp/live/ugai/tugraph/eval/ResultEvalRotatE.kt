@@ -97,6 +97,7 @@ class ResultEvalRotatE(
                     val countBetter = batchManager.zeros(Shape(batchSize.toLong()), DataType.INT64)
                     val rotReExp = rotRe.expandDims(1).also { it.attach(batchManager) }
                     val rotImExp = rotIm.expandDims(1).also { it.attach(batchManager) }
+                    requireFiniteScores(trueScore)
                     val cosExp = rCos.expandDims(1).also { it.attach(batchManager) }
                     val sinExp = rSin.expandDims(1).also { it.attach(batchManager) }
                     val fixedReExp = fRe.expandDims(1).also { it.attach(batchManager) }
@@ -124,6 +125,7 @@ class ResultEvalRotatE(
                                     }.also { it.attach(chunkManager) }
                                 val scores = rotateDistance(diffRe, diffIm, intArrayOf(2))
                                 scores.use { sc ->
+                                    requireFiniteScores(sc)
                                     val countBetterNd =
                                         if (higherIsBetter) {
                                             sc.gt(trueScore).use { it.sum(intArrayOf(1)) }

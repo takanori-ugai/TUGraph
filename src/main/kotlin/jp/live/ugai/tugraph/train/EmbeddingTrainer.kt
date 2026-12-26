@@ -155,7 +155,7 @@ class EmbeddingTrainer(
             val checkValidation = epochIndex % plan.evalEvery == 0 || epochIndex == epoch
             if (checkValidation && shouldStop == null) {
                 state.lastValidate =
-                    evaluateEpochLoss(plan)
+                    evaluateEpochLoss(plan, epochIndex)
             }
             maybeLogEpoch(epochIndex, trainAvg, logEvery)
             _lossList.add(epochLoss)
@@ -508,7 +508,12 @@ class EmbeddingTrainer(
      * @param plan Training settings used to evaluate the loss.
      * @return The average loss per triple.
      */
-    private fun evaluateEpochLoss(plan: TrainingPlan): Float {
+    private fun evaluateEpochLoss(
+        plan: TrainingPlan,
+        epochIndex: Int,
+    ): Float {
+        val batchesPerEpoch = (plan.numTriplesInt - 1) / plan.batchSize + 1
+        val firstBatch = (epochIndex - 1L) * batchesPerEpoch
         var lossSum = 0f
         for (batch in epochBatches(plan)) {
             val start = batch.first
@@ -516,7 +521,8 @@ class EmbeddingTrainer(
             manager.newSubManager().use { batchManager ->
                 val ids = triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
                 val sample = batchManager.create(ids, Shape((end - start).toLong(), TRIPLE))
-                val negativeSample = sampleNegatives(batchManager, ids, plan, plan.rotateHeadBatch(start.toLong() / plan.batchSize))
+                val negativeSample =
+                    sampleNegatives(batchManager, ids, plan, plan.rotateHeadBatch(firstBatch + start.toLong() / plan.batchSize))
                 if (plan.adapter is HyperComplExAdapter) {
                     val lossValue =
                         withValidatedBatch(sample, negativeSample) {
