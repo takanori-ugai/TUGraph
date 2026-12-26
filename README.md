@@ -9,6 +9,7 @@ The following runnable examples are in the `jp.live.ugai.tugraph` package.
 | Model | Scoring method | Main class |
 | --- | --- | --- |
 | TransE | Translation distance | `Test6Kt` (default), `TestTransEKt` (TSV dataset) |
+| TransD | Dynamic relation-space projection and translation distance | `TestTransDKt` |
 | TransR | Translation in relation-specific spaces | `TestTransRKt` |
 | ComplEx | Complex-valued similarity | `TestComplExKt` |
 | DistMult | Bilinear similarity | `TestDistMultKt` |
@@ -17,6 +18,8 @@ The following runnable examples are in the `jp.live.ugai.tugraph` package.
 | HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` |
 | QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` |
 | RotatE with Matryoshka training | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` |
+
+Run a listed example with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`. The triple-scoring demos report head and tail rankings on the training triples.
 
 Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExample`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 
