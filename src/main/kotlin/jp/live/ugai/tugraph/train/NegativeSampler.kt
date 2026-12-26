@@ -76,6 +76,16 @@ internal class NegativeSampler(
         numNegatives: Int,
         useBernoulli: Boolean,
     ): NDArray {
+        val negatives = sampleHost(flat, numNegatives, useBernoulli)
+        return manager.create(negatives, Shape(negatives.size / TRIPLE, TRIPLE))
+    }
+
+    /** Generate IDs without allocating any DJL resources. */
+    fun sampleHost(
+        flat: LongArray,
+        numNegatives: Int,
+        useBernoulli: Boolean,
+    ): LongArray {
         require(numEntities > 1L) { "numEntities must be > 1 for negative sampling, was $numEntities." }
         require(flat.size % TRIPLE == 0L) { "Input must contain complete triples." }
         val batchCount = flat.size / TRIPLE.toInt()
@@ -135,6 +145,6 @@ internal class NegativeSampler(
                 }
             }
         }
-        return manager.create(negatives, Shape(totalNegatives, TRIPLE))
+        return negatives
     }
 }

@@ -90,6 +90,11 @@ The demos derive entity and relation counts from the maximum IDs plus one. They 
 - `eval/ResultEval` and its model-specific subclasses compute head and tail `HIT@1`, `HIT@10`, `HIT@100` and mean reciprocal rank (MRR). Candidate scores are computed in batches and entity chunks to limit memory usage. Optional filtered evaluation removes competing known triples from the supplied input list.
 - Lower scores are better for TransE, TransR and RotatE. Higher scores are better for ComplEx, DistMult, QuatE and HyperComplEx.
 
+Set `TUGRAPH_PREFETCH_NEGATIVES=true` to prepare one batch of training IDs on a
+CPU coroutine while DJL trains on the current batch. The default is sequential
+preparation. Code that constructs `EmbeddingTrainer` can also set
+`prefetchNegatives` explicitly.
+
 ## Configuration
 
 Shared hyperparameters are defined in [`Commons.kt`](src/main/kotlin/jp/live/ugai/tugraph/Commons.kt).
