@@ -6,6 +6,7 @@ import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.translate.NoopTranslator
+import jp.live.ugai.tugraph.eval.ResultEval
 import jp.live.ugai.tugraph.eval.ResultEvalRotatE
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -22,8 +23,10 @@ class RotatEHeadRankingRegressionTest {
                 model.block = block
                 model.newPredictor(NoopTranslator()).use { predictor ->
                     val triples = listOf(longArrayOf(0, 0, 2))
+                    val baseline = ResultEval(triples, manager.newSubManager(), predictor, 3).use { it.getHeadResult() }
+                    assertEquals(1f / 3f, baseline.getValue("MRR"), 1e-6f)
                     ResultEvalRotatE(triples, manager.newSubManager(), predictor, 3, block).use {
-                        assertEquals(1f / 3f, it.getHeadResult().getValue("MRR"), 1e-6f)
+                        assertEquals(baseline, it.getHeadResult())
                     }
                 }
             }
