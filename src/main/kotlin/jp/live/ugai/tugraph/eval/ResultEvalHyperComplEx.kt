@@ -127,6 +127,7 @@ class ResultEvalHyperComplEx(
                         val alphaCExp = alphaC.reshape(batchSize.toLong(), 1).also { it.attach(batchManager) }
                         val alphaEExp = alphaE.reshape(batchSize.toLong(), 1).also { it.attach(batchManager) }
 
+                        requireFiniteScores(trueScore)
                         var chunkStart = 0
                         while (chunkStart < numEntitiesInt) {
                             val chunkEnd = minOf(chunkStart + chunkSize, numEntitiesInt)
@@ -172,6 +173,7 @@ class ResultEvalHyperComplEx(
                                                 )
                                             }
                                         scores.use { sc ->
+                                            requireFiniteScores(sc)
                                             val countBetterNd =
                                                 if (higherIsBetter) {
                                                     sc.gt(trueScore).sum(intArrayOf(1))

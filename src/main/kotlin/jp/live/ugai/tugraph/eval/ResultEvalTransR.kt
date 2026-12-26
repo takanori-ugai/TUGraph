@@ -116,6 +116,7 @@ class ResultEvalTransR(
                                         Shape(idxArr.size.toLong()),
                                         DataType.INT64,
                                     )
+                                requireFiniteScores(ts2d)
                                 var chunkStart = 0
                                 while (chunkStart < numEntitiesInt) {
                                     val chunkEnd = minOf(chunkStart + chunkSize, numEntitiesInt)
@@ -136,6 +137,7 @@ class ResultEvalTransR(
                                                         baseExp.add(projExp)
                                                     }.also { it.attach(chunkManager) }
                                                 val scores = diff.abs().sum(intArrayOf(2)).also { it.attach(chunkManager) }
+                                                requireFiniteScores(scores)
                                                 val countBetterNd =
                                                     if (higherIsBetter) {
                                                         scores.gt(ts2d).sum(intArrayOf(1))

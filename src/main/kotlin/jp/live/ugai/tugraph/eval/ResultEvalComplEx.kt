@@ -93,7 +93,6 @@ class ResultEvalComplEx(
                             .sum(intArrayOf(1))
                             .reshape(batchSize.toLong(), 1)
                             .also { it.attach(batchManager) }
-                    if (checkFiniteScores) checkFinite(trueScore)
                     val countBetter = batchManager.zeros(Shape(batchSize.toLong()), DataType.INT64)
                     accumulateCountBetter(
                         entities = entities,
@@ -154,6 +153,7 @@ class ResultEvalComplEx(
         numEntitiesInt: Int,
         batchManager: NDManager,
     ) {
+        if (checkFiniteScores) checkFinite(trueScore) else requireFiniteScores(trueScore)
         var chunkStart = 0
         while (chunkStart < numEntitiesInt) {
             val chunkEnd = minOf(chunkStart + chunkSize, numEntitiesInt)
@@ -167,7 +167,7 @@ class ResultEvalComplEx(
                 val sc = a.matMul(erT).also { it.attach(chunkManager) }
                 val sc2 = b.matMul(eiT).also { it.attach(chunkManager) }
                 sc.addi(sc2)
-                if (checkFiniteScores) checkFinite(sc)
+                if (checkFiniteScores) checkFinite(sc) else requireFiniteScores(sc)
                 val cmp =
                     if (higherIsBetter) {
                         sc.gt(trueScore)
