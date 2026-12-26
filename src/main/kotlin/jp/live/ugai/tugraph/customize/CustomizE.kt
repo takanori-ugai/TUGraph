@@ -25,10 +25,11 @@ internal class CustomizE(
 
     private val width = 2L * dimensions.last()
     private val buckets = frequencies.map { 63L - java.lang.Long.numberOfLeadingZeros(it.toLong() + 1) }.toLongArray()
+    private val bucketCount = (buckets.max() + 1).toInt()
     private val bucketIds = manager.create(buckets)
     private val selector =
         listOf(
-            parameter(Shape(buckets.max() + 1, selectorWidth)),
+            parameter(Shape(bucketCount.toLong(), selectorWidth)),
             parameter(Shape(selectorWidth, selectorWidth)),
             parameter(Shape(selectorWidth), zeros = true),
             parameter(Shape(selectorWidth, dimensions.size.toLong())),
@@ -57,9 +58,9 @@ internal class CustomizE(
         (if (zeros) manager.zeros(shape) else manager.randomNormal(0f, 0.01f, shape, ai.djl.ndarray.types.DataType.FLOAT32))
             .also { it.setRequiresGradient(true) }
 
-    private fun logits(ids: NDArray): NDArray =
+    fun bucketLogits(ids: NDArray): NDArray =
         selector[0]
-            .get(bucketIds.get(ids))
+            .get(ids)
             .matMul(selector[1])
             .add(selector[2])
             .maximum(0f)
@@ -68,12 +69,9 @@ internal class CustomizE(
 
     fun selectedDimensions(): IntArray =
         manager.newSubManager().use { scope ->
-            scope.tempAttachAll(bucketIds, *selector.toTypedArray())
-            logits(scope.arange(buckets.size))
-                .argMax(1)
-                .toLongArray()
-                .map { dimensions[it.toInt()] }
-                .toIntArray()
+            scope.tempAttachAll(*selector.toTypedArray())
+            val choices = bucketLogits(scope.create(LongArray(bucketCount) { it.toLong() })).argMax(1).toLongArray()
+            IntArray(buckets.size) { dimensions[choices[buckets[it].toInt()].toInt()] }
         }
 
     private fun vectors(
@@ -81,7 +79,7 @@ internal class CustomizE(
         parameters: List<NDArray>,
         temperature: Float,
     ): NDArray {
-        val logits = logits(ids)
+        val logits = bucketLogits(bucketIds.get(ids))
         val soft = logits.div(temperature).softmax(1)
         val hard = logits.argMax(1).oneHot(dimensions.size)
         val selection = hard.add(soft.sub(soft.stopGradient()))
