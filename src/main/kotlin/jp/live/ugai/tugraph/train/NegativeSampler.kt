@@ -34,16 +34,21 @@ internal class NegativeSampler(
     fun sampleTransECorruptions(
         manager: NDManager,
         input: NDArray,
+    ): NDArray = sampleTransECorruptions(manager, input.toLongArray())
+
+    fun sampleTransECorruptions(
+        manager: NDManager,
+        input: LongArray,
     ): NDArray {
         require(numEntities > 1L) { "TransE corruption requires at least two entities." }
         val random = ThreadLocalRandom.current()
-        val rows = input.toLongArray()
+        val rows = input.copyOf()
         for (start in rows.indices step TRIPLE.toInt()) {
             val index = if (random.nextBoolean()) start else start + 2
             val replacement = random.nextLong(numEntities - 1)
             rows[index] = if (replacement < rows[index]) replacement else replacement + 1
         }
-        return manager.create(rows, Shape(input.size() / TRIPLE, TRIPLE))
+        return manager.create(rows, Shape(input.size.toLong() / TRIPLE, TRIPLE))
     }
 
     private fun findNegative(
@@ -81,18 +86,27 @@ internal class NegativeSampler(
         useBernoulli: Boolean,
     ): NDArray {
         require(numEntities > 1L) { "numEntities must be > 1 for negative sampling, was $numEntities." }
-        val numTriples = input.size() / TRIPLE
-        require(numTriples <= Int.MAX_VALUE.toLong()) {
-            "Batch exceeds Int indexing capacity (numTriples=$numTriples)."
-        }
-        val batchCount = numTriples.toInt()
+        require(input.size() <= Int.MAX_VALUE.toLong()) { "Batch exceeds host array indexing capacity." }
+        return sample(manager, input.toLongArray(), numNegatives, useBernoulli)
+    }
+
+    /** Sample from the host-side batch already materialized by the trainer. */
+    fun sample(
+        manager: NDManager,
+        flat: LongArray,
+        numNegatives: Int,
+        useBernoulli: Boolean,
+    ): NDArray {
+        require(numEntities > 1L) { "numEntities must be > 1 for negative sampling, was $numEntities." }
+        require(flat.size % TRIPLE == 0L) { "Input must contain complete triples." }
+        val batchCount = flat.size / TRIPLE.toInt()
+
         val totalNegatives = batchCount.toLong() * numNegatives.toLong()
         val totalElements = totalNegatives * TRIPLE
         require(totalElements <= Int.MAX_VALUE.toLong()) {
             "Negative sample array exceeds Int capacity ($totalElements elements)."
         }
         val negatives = LongArray(totalElements.toInt())
-        val flat = input.toLongArray()
         for (i in 0 until batchCount) {
             val base = i * TRIPLE.toInt()
             val fst = flat[base]

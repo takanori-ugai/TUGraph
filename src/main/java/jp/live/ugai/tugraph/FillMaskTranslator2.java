@@ -12,7 +12,6 @@ import ai.djl.translate.Translator;
 import ai.djl.translate.TranslatorContext;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -77,19 +76,21 @@ public class FillMaskTranslator2 implements Translator<String, Classifications> 
 
   static Classifications toClassifications(
       HuggingFaceTokenizer tokenizer, NDList output, int maskIndex, int topK) {
-    NDArray prob = output.get(0).get(maskIndex).softmax(0);
-    NDArray array = prob.argSort(0, false);
-    long[] classIds = new long[topK];
-    List<Double> probabilities = new ArrayList<>(topK);
-    for (int i = 0; i < topK; ++i) {
-      classIds[i] = array.getLong(i);
-      probabilities.add((double) prob.getFloat(classIds[i]));
+    try (NDArray logits = output.get(0).get(maskIndex);
+        NDArray prob = logits.softmax(0);
+        NDArray array = prob.argSort(0, false)) {
+      if (topK <= 0 || topK > prob.size()) {
+        throw new IllegalArgumentException("topK must be between 1 and vocabulary size");
+      }
+      List<String> classes = new ArrayList<>(topK);
+      List<Double> probabilities = new ArrayList<>(topK);
+      for (int i = 0; i < topK; ++i) {
+        long classId = array.getLong(i);
+        classes.add(tokenizer.decode(new long[] {classId}, false).trim());
+        probabilities.add((double) prob.getFloat(classId));
+      }
+      return new Classifications(classes, probabilities);
     }
-
-    System.out.println(classIds.length);
-    String[] classes = tokenizer.decode(classIds).trim().split(" ");
-    System.out.println(classes.length);
-    return new Classifications(Arrays.asList(classes), probabilities);
   }
 
   /**

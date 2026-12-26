@@ -9,6 +9,7 @@ import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.RESULT_EVAL_BATCH_SIZE
 import jp.live.ugai.tugraph.RESULT_EVAL_ENTITY_CHUNK_SIZE
+import jp.live.ugai.tugraph.TripleIdBounds
 
 /**
  * A class for evaluating the results of a model.
@@ -43,6 +44,7 @@ open class ResultEval(
     private val tailFilter: Map<PairKey, IntArray> by lazy {
         val map = mutableMapOf<PairKey, MutableSet<Int>>()
         for (triple in inputList) {
+            validateEvaluationTriple(triple)
             val head = triple[0]
             val rel = triple[1]
             val tail = triple[2].toInt()
@@ -54,12 +56,30 @@ open class ResultEval(
     private val headFilter: Map<PairKey, IntArray> by lazy {
         val map = mutableMapOf<PairKey, MutableSet<Int>>()
         for (triple in inputList) {
+            validateEvaluationTriple(triple)
             val rel = triple[1]
             val tail = triple[2]
             val head = triple[0].toInt()
             map.getOrPut(PairKey(rel, tail)) { mutableSetOf() }.add(head)
         }
         map.mapValues { (_, v) -> v.toIntArray() }
+    }
+
+    private fun predictGenerated(
+        input: NDArray,
+        relationUpperBound: Long,
+    ): NDArray =
+        if (predictor is TriplePredictor) {
+            predictor.predictValidated(input, TripleIdBounds(numEntities, relationUpperBound)).singletonOrThrow()
+        } else {
+            predictor.predict(NDList(input)).singletonOrThrow()
+        }
+
+    private fun validateEvaluationTriple(triple: LongArray) {
+        require(triple.size == 3) { "Input must contain complete triples." }
+        require(triple[0] in 0 until numEntities) { "Head ID out of range." }
+        require(triple[2] in 0 until numEntities) { "Tail ID out of range." }
+        require(triple[1] in 0 until Long.MAX_VALUE) { "Relation ID out of range." }
     }
 
     /**
@@ -79,6 +99,7 @@ open class ResultEval(
         val adjusted = rawRanks.copyOf()
         for (i in inputList.indices) {
             val triple = inputList[i]
+            validateEvaluationTriple(triple)
             val head = triple[0]
             val rel = triple[1]
             val tail = triple[2].toInt()
@@ -86,7 +107,7 @@ open class ResultEval(
             if (candidates.size <= 1) continue
             manager.newSubManager().use { sm ->
                 val trueInput = sm.create(longArrayOf(head, rel, tail.toLong())).reshape(1, 3)
-                val trueScore = predictor.predict(NDList(trueInput)).singletonOrThrow()
+                val trueScore = predictGenerated(trueInput, rel + 1)
                 val trueVal = trueScore.getFloat()
                 trueScore.close()
                 trueInput.close()
@@ -97,13 +118,14 @@ open class ResultEval(
                     var idx = 0
                     for (cand in candidates) {
                         if (cand == tail) continue
+                        require(cand.toLong() in 0 until numEntities) { "Tail ID out of range." }
                         data[idx] = head
                         data[idx + 1] = rel
                         data[idx + 2] = cand.toLong()
                         idx += 3
                     }
                     val candInput = sm.create(data, Shape(filteredCount.toLong(), 3))
-                    val candScores = predictor.predict(NDList(candInput)).singletonOrThrow()
+                    val candScores = predictGenerated(candInput, rel + 1)
                     val scores = candScores.toFloatArray()
                     for (score in scores) {
                         if (higherIsBetter) {
@@ -136,6 +158,7 @@ open class ResultEval(
         val adjusted = rawRanks.copyOf()
         for (i in inputList.indices) {
             val triple = inputList[i]
+            validateEvaluationTriple(triple)
             val head = triple[0].toInt()
             val rel = triple[1]
             val tail = triple[2]
@@ -143,7 +166,7 @@ open class ResultEval(
             if (candidates.size <= 1) continue
             manager.newSubManager().use { sm ->
                 val trueInput = sm.create(longArrayOf(head.toLong(), rel, tail)).reshape(1, 3)
-                val trueScore = predictor.predict(NDList(trueInput)).singletonOrThrow()
+                val trueScore = predictGenerated(trueInput, rel + 1)
                 val trueVal = trueScore.getFloat()
                 trueScore.close()
                 trueInput.close()
@@ -154,13 +177,14 @@ open class ResultEval(
                     var idx = 0
                     for (cand in candidates) {
                         if (cand == head) continue
+                        require(cand.toLong() in 0 until numEntities) { "Head ID out of range." }
                         data[idx] = cand.toLong()
                         data[idx + 1] = rel
                         data[idx + 2] = tail
                         idx += 3
                     }
                     val candInput = sm.create(data, Shape(filteredCount.toLong(), 3))
-                    val candScores = predictor.predict(NDList(candInput)).singletonOrThrow()
+                    val candScores = predictGenerated(candInput, rel + 1)
                     val scores = candScores.toFloatArray()
                     for (score in scores) {
                         if (higherIsBetter) {
@@ -185,6 +209,8 @@ open class ResultEval(
         val batchSize: Int,
         private val closeables: List<NDArray>,
     ) : AutoCloseable {
+        internal var relationUpperBound: Long? = null
+
         /**
          * Closes all managed resources.
          *
@@ -234,7 +260,7 @@ open class ResultEval(
     ): IntArray =
         when (mode) {
             EvalMode.TAIL -> {
-                computeRanksChunked(
+                computeGeneratedRanksChunked(
                     evalBatchSize,
                     entityChunkSize,
                     buildBatch = buildBatch,
@@ -246,7 +272,7 @@ open class ResultEval(
                         val chunkSize = entityChunk.shape[0]
                         val repeatedHeadRel =
                             basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
-                        val entityRangeRepeated = entityChunk.repeat(0, batchSize)
+                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
                         val modelInput = repeatedHeadRel.concat(entityRangeRepeated, 1)
                         ChunkInput(
                             modelInput = modelInput,
@@ -257,7 +283,7 @@ open class ResultEval(
             }
 
             EvalMode.HEAD -> {
-                computeRanksChunked(
+                computeGeneratedRanksChunked(
                     evalBatchSize,
                     entityChunkSize,
                     buildBatch = buildBatch,
@@ -269,7 +295,7 @@ open class ResultEval(
                         val chunkSize = entityChunk.shape[0]
                         val repeatedRelTail =
                             basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
-                        val entityRangeRepeated = entityChunk.repeat(0, batchSize)
+                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
                         val modelInput = entityRangeRepeated.concat(repeatedRelTail, 1)
                         ChunkInput(
                             modelInput = modelInput,
@@ -302,6 +328,16 @@ open class ResultEval(
         buildBatch: (start: Int, end: Int) -> EvalBatch,
         buildTrueInput: (basePair: NDArray, trueEntityCol: NDArray) -> NDArray,
         buildChunkInput: (basePair: NDArray, entityChunk: NDArray) -> ChunkInput,
+    ): IntArray =
+        computeGeneratedRanksChunked(evalBatchSize, entityChunkSize, buildBatch, buildTrueInput, buildChunkInput, validated = false)
+
+    private fun computeGeneratedRanksChunked(
+        evalBatchSize: Int,
+        entityChunkSize: Int,
+        buildBatch: (start: Int, end: Int) -> EvalBatch,
+        buildTrueInput: (basePair: NDArray, trueEntityCol: NDArray) -> NDArray,
+        buildChunkInput: (basePair: NDArray, entityChunk: NDArray) -> ChunkInput,
+        validated: Boolean = javaClass == ResultEval::class.java,
     ): IntArray {
         val totalSize = inputList.size
         if (totalSize == 0) {
@@ -321,7 +357,13 @@ open class ResultEval(
                 var countBetter: NDArray? = null
                 try {
                     trueInput = buildTrueInput(batch.basePair, batch.trueEntityCol)
-                    trueScores = predictor.predict(NDList(trueInput)).singletonOrThrow()
+                    val relationBound = if (validated) batch.relationUpperBound else null
+                    trueScores =
+                        if (relationBound != null) {
+                            predictGenerated(trueInput, relationBound)
+                        } else {
+                            predictor.predict(NDList(trueInput)).singletonOrThrow()
+                        }
                     trueScores2d = trueScores.reshape(batch.batchSize.toLong(), 1)
                     countBetter = manager.zeros(Shape(batch.batchSize.toLong()), DataType.INT64)
                     val chunkSize = maxOf(1, entityChunkSize)
@@ -334,7 +376,12 @@ open class ResultEval(
                                 .reshape((chunkEnd - chunkStart).toLong(), 1)
                         val chunkInput = buildChunkInput(batch.basePair, entityChunk)
                         chunkInput.use {
-                            val prediction = predictor.predict(NDList(chunkInput.modelInput)).singletonOrThrow()
+                            val prediction =
+                                if (relationBound != null) {
+                                    predictGenerated(chunkInput.modelInput, relationBound)
+                                } else {
+                                    predictor.predict(NDList(chunkInput.modelInput)).singletonOrThrow()
+                                }
                             val scores =
                                 prediction.reshape(
                                     batch.batchSize.toLong(),
@@ -440,18 +487,13 @@ open class ResultEval(
             val tailIds = IntArray(batchSize)
             for (i in 0 until batchSize) {
                 val triple = inputList[start + i]
-                val headId = triple[0].toInt()
-                require(headId in 0 until numEntities.toInt()) {
-                    "Head id out of range: $headId (numEntities=$numEntities)."
-                }
-                headArr[i] = headId.toLong()
+                validateEvaluationTriple(triple)
+                headArr[i] = triple[0]
                 relArr[i] = triple[1]
-                val tailId = triple[2].toInt()
-                require(tailId in 0 until numEntities.toInt()) {
-                    "Tail id out of range: $tailId (numEntities=$numEntities)."
-                }
-                tailIds[i] = tailId
+                tailIds[i] = triple[2].toInt()
             }
+            val relationUpperBound = relArr.maxOrNull()!! + 1
+            (predictor as? TriplePredictor)?.validateBounds(TripleIdBounds(numEntities, relationUpperBound))
             val headRel = manager.zeros(Shape(batchSize.toLong(), 2), DataType.INT64)
             val headCol = manager.create(headArr)
             val relCol = manager.create(relArr)
@@ -467,7 +509,7 @@ open class ResultEval(
                 trueEntityCol = trueTailCol,
                 batchSize = batchSize,
                 closeables = listOf(trueTailCol, headRel, headCol, relCol),
-            )
+            ).also { it.relationUpperBound = relationUpperBound }
         }
 
         val ranks =
@@ -502,18 +544,13 @@ open class ResultEval(
             val headIds = IntArray(batchSize)
             for (i in 0 until batchSize) {
                 val triple = inputList[start + i]
+                validateEvaluationTriple(triple)
                 relArr[i] = triple[1]
-                val tailId = triple[2].toInt()
-                require(tailId in 0 until numEntities.toInt()) {
-                    "Tail id out of range: $tailId (numEntities=$numEntities)."
-                }
-                tailArr[i] = tailId.toLong()
-                val headId = triple[0].toInt()
-                require(headId in 0 until numEntities.toInt()) {
-                    "Head id out of range: $headId (numEntities=$numEntities)."
-                }
-                headIds[i] = headId
+                tailArr[i] = triple[2]
+                headIds[i] = triple[0].toInt()
             }
+            val relationUpperBound = relArr.maxOrNull()!! + 1
+            (predictor as? TriplePredictor)?.validateBounds(TripleIdBounds(numEntities, relationUpperBound))
             val relTail = manager.zeros(Shape(batchSize.toLong(), 2), DataType.INT64)
             val relCol = manager.create(relArr)
             val tailCol = manager.create(tailArr)
@@ -529,7 +566,7 @@ open class ResultEval(
                 trueEntityCol = trueHeadCol,
                 batchSize = batchSize,
                 closeables = listOf(trueHeadCol, relTail, relCol, tailCol),
-            )
+            ).also { it.relationUpperBound = relationUpperBound }
         }
 
         val ranks =

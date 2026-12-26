@@ -10,10 +10,10 @@ import ai.djl.training.listener.EpochTrainingListener
 import ai.djl.training.loss.Loss
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
-import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.demo.newTrainer
 import jp.live.ugai.tugraph.eval.ResultEvalTransE
+import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import jp.live.ugai.tugraph.train.HingeLossLoggingListener
 
@@ -52,7 +52,7 @@ internal fun runTransEDemo(args: Array<String>) {
             Model.newInstance("transe").also {
                 it.block = transe
             }
-        val predictor = model.newPredictor(NoopTranslator())
+        val predictor = TriplePredictor(model)
 
         val lrt = Tracker.fixed(LEARNING_RATE)
         val sgd = Optimizer.sgd().setLearningRateTracker(lrt).build()
