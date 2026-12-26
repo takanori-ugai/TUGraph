@@ -27,6 +27,7 @@ fun buildTriplesInfo(input: NDArray): TriplesInfo {
     val numTriples = totalTriples.toInt()
 
     val flat = input.toLongArray()
+    require(flat.all { it >= 0 && it < Long.MAX_VALUE }) { "Triple IDs must be non-negative and representable." }
     val inputList = ArrayList<LongArray>(numTriples)
     var idx = 0
     repeat(numTriples) {
