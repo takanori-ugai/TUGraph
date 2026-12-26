@@ -67,6 +67,11 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.1.3")
 }
 
+application {
+    mainClass.set("jp.live.ugai.tugraph.Test6Kt")
+    applicationDefaultJvmArgs = listOf("-DPYTORCH_VERSION=$pytorchVersion", "-DPYTORCH_FLAVOR=$pytorchFlavor")
+}
+
 tasks {
     compileKotlin {
         compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
@@ -129,7 +134,7 @@ tasks {
 
     withType<ShadowJar> {
         manifest {
-            attributes["Main-Class"] = "com.fujitsu.labs.virtualhome.MainKt"
+            attributes["Main-Class"] = application.mainClass.get()
         }
     }
 
@@ -176,11 +181,6 @@ spotbugs {
 jacoco {
     toolVersion = "0.8.16"
 //    reportsDirectory.set(layout.buildDirectory.dir("customJacocoReportDir"))
-}
-
-application {
-    mainClass.set("jp.live.ugai.tugraph.Test6Kt")
-    applicationDefaultJvmArgs = listOf("-DPYTORCH_VERSION=$pytorchVersion", "-DPYTORCH_FLAVOR=$pytorchFlavor")
 }
 
 spotless {
