@@ -71,6 +71,29 @@ Run the TransR FB15k link-prediction configuration with three TSV splits sharing
 
 TransR starts from TransE embeddings selected on the validation split and initializes its relation matrices as identities. It trains for 500 epochs with 50 dimensions, learning rate 0.001, batch size 4,800, L1 distance, margin 1, and Bernoulli corruption. Entity, relation, and projected entity vectors are constrained to the unit L2 ball. Test output includes raw and filtered mean rank and Hits@10, with filtering based on all three splits.
 
+### Common embedding runner
+
+Use the same entry point to select any embedding model and dataset.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model rotate --train train.tsv --valid valid.tsv --test test.tsv --device cpu --epochs 10"
+```
+
+Use `--help` to list model names and options. The existing main classes
+continue to run their respective bundled examples. The common runner uses
+`data/sample.csv` when no training path is supplied. It infers CSV from the
+`.csv` extension and otherwise reads whitespace-separated triples.
+`--format csv|tsv` overrides inference for all inputs.
+
+Use disjoint splits with a shared zero-based ID mapping. Training reads
+only training triples. The runner reports filtered rankings for each
+supplied validation or test split using known facts from all splits.
+With no held-out split, the results are labeled as training data.
+Validation is reported after training. Use `--rank raw` to rank without
+excluding other known facts. `--seed` sets DJL's seed and the ConvE shuffle
+seed. The shared trainer's negative sampler retains its own random draws.
+
 ## Data
 
 The embedding models consume triples in `(head, relation, tail)` order, using non-negative integer IDs for entities and relations.

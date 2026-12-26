@@ -20,7 +20,8 @@ class ResultEvalTransE(
     higherIsBetter: Boolean = false,
     filtered: Boolean = false,
     private val checkFiniteScores: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Compute 1-based ranks of the true entities for each input pair according to TransE scores.
      *

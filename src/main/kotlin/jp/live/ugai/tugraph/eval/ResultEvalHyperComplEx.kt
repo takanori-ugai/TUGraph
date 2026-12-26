@@ -18,7 +18,8 @@ class ResultEvalHyperComplEx(
     val hyperComplEx: HyperComplEx,
     higherIsBetter: Boolean = true,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     private val sumAxis2d = intArrayOf(1)
     private val sumAxis3d = intArrayOf(2)
 
@@ -312,6 +313,17 @@ class ResultEvalHyperComplEx(
                 .also { it.attach(parent) }
         }
 
+    private fun candidatePrecision(
+        array: NDArray,
+        reference: NDArray,
+        scope: NDManager,
+    ): NDArray =
+        if (array.dataType == reference.dataType) {
+            array
+        } else {
+            array.toType(reference.dataType, false).also { it.attach(scope) }
+        }
+
     /**
      * Computes combined scores for candidate tail entities in a chunk by weighting
      * hyperbolic, complex, and Euclidean components with the provided attention alphas.
@@ -354,10 +366,10 @@ class ResultEvalHyperComplEx(
         return parent.newSubManager().use { sm ->
             val baseH = mobiusAdd2d(hH, rH, model.curvature).also { it.attach(sm) }
             val baseExp = baseH.expandDims(1).also { it.attach(sm) }
-            val chunkHExp = chunkH.expandDims(0).also { it.attach(sm) }
+            val chunkHExp = candidatePrecision(chunkH, hH, sm).expandDims(0).also { it.attach(sm) }
             val hyper = hyperbolicDistance3d(baseExp, chunkHExp, model.curvature).neg().also { it.attach(sm) }
-            val complex = complexScoreTail(hC, rC, chunkC, realIndex2d, imagIndex2d).also { it.attach(sm) }
-            val euclid = euclideanScoreTail(hE, rE, chunkE).also { it.attach(sm) }
+            val complex = complexScoreTail(hC, rC, candidatePrecision(chunkC, hC, sm), realIndex2d, imagIndex2d).also { it.attach(sm) }
+            val euclid = euclideanScoreTail(hE, rE, candidatePrecision(chunkE, hE, sm)).also { it.attach(sm) }
             alphaH
                 .mul(hyper)
                 .add(alphaC.mul(complex))
@@ -406,9 +418,9 @@ class ResultEvalHyperComplEx(
     ): NDArray {
         val parent = rH.manager
         return parent.newSubManager().use { sm ->
-            val hyper = hyperbolicScoreHead(rH, tH, chunkH, model.curvature).also { it.attach(sm) }
-            val complex = complexScoreHead(rC, tC, chunkC, realIndex2d, imagIndex2d).also { it.attach(sm) }
-            val euclid = euclideanScoreHead(rE, tE, chunkE).also { it.attach(sm) }
+            val hyper = hyperbolicScoreHead(rH, tH, candidatePrecision(chunkH, tH, sm), model.curvature).also { it.attach(sm) }
+            val complex = complexScoreHead(rC, tC, candidatePrecision(chunkC, tC, sm), realIndex2d, imagIndex2d).also { it.attach(sm) }
+            val euclid = euclideanScoreHead(rE, tE, candidatePrecision(chunkE, tE, sm)).also { it.attach(sm) }
             alphaH
                 .mul(hyper)
                 .add(alphaC.mul(complex))
@@ -631,12 +643,12 @@ class ResultEvalHyperComplEx(
     /**
      * Compute the Möbius addition of two 3D tensors under the specified curvature.
      *
-     * Performs Möbius addition elementwise across the last dimension for two tensors with matching shapes.
+     * Performs Möbius addition across the last dimension for broadcast-compatible tensors.
      *
      * @param x A 3D tensor where the last axis is the feature dimension used in the Möbius operation.
-     * @param y A 3D tensor with the same shape as `x`.
+     * @param y A 3D tensor broadcast-compatible with `x`.
      * @param curvature Positive curvature scalar controlling the hyperbolic geometry.
-     * @return An NDArray with the same shape as `x` and `y` representing their Möbius sum.
+     * @return An NDArray with the broadcast shape of `x` and `y` representing their Möbius sum.
      */
     private fun mobiusAdd3d(
         x: NDArray,
@@ -648,20 +660,17 @@ class ResultEvalHyperComplEx(
             val xy =
                 x
                     .mul(y)
-                    .sum(sumAxis3d)
-                    .reshape(x.shape[0], x.shape[1], 1)
+                    .sum(sumAxis3d, true)
                     .also { it.attach(sm) }
             val x2 =
                 x
                     .pow(2)
-                    .sum(sumAxis3d)
-                    .reshape(x.shape[0], x.shape[1], 1)
+                    .sum(sumAxis3d, true)
                     .also { it.attach(sm) }
             val y2 =
                 y
                     .pow(2)
-                    .sum(sumAxis3d)
-                    .reshape(y.shape[0], y.shape[1], 1)
+                    .sum(sumAxis3d, true)
                     .also { it.attach(sm) }
             val twoC = 2.0f * curvature
             val numLeft = x.mul(xy.mul(twoC).add(y2.mul(curvature)).add(1f)).also { it.attach(sm) }

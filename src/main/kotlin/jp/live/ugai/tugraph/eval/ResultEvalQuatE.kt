@@ -17,7 +17,8 @@ class ResultEvalQuatE(
     val quatE: QuatE,
     higherIsBetter: Boolean = true,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Computes 1-based ranks for each input example under the QuatE model using batched evaluation.
      *

@@ -17,7 +17,8 @@ class ResultEvalComplEx(
     val complEx: ComplEx,
     higherIsBetter: Boolean = true,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Compute 1-based ranks for each input example using ComplEx scoring.
      *

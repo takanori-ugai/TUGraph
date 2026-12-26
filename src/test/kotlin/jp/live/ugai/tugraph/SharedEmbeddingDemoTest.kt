@@ -1,0 +1,80 @@
+package jp.live.ugai.tugraph
+
+import ai.djl.Device
+import ai.djl.Model
+import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.types.DataType
+import ai.djl.ndarray.types.Shape
+import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.EvaluationSplit
+import jp.live.ugai.tugraph.demo.embeddingEvaluator
+import jp.live.ugai.tugraph.demo.embeddingModels
+import jp.live.ugai.tugraph.demo.runEmbedding
+import jp.live.ugai.tugraph.eval.ResultEval
+import jp.live.ugai.tugraph.eval.TriplePredictor
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+
+class SharedEmbeddingDemoTest {
+    @Test
+    fun everyRegisteredModelCanTrainAndRank() {
+        assertEquals(14, embeddingModels.size)
+        for (model in embeddingModels) {
+            val options = EmbeddingRunOptions(model, epochs = 1, device = Device.cpu())
+            val result = runEmbedding(options).single()
+            assertEquals(EvaluationSplit.TRAIN, result.split, model)
+            assertTrue(result.head.getValue("MRR").isFinite() && result.tail.getValue("MRR").isFinite(), model)
+        }
+    }
+
+    @Test
+    fun optimizedAndGenericRankersUseTheSameExternalFilter() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val block = TransE(3, 1, 1)
+            block.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
+            manager.create(floatArrayOf(0f, 1f, 2f), Shape(3, 1)).use { it.copyTo(block.getEntities()) }
+            manager.zeros(Shape(1, 1)).use { it.copyTo(block.getEdges()) }
+            val queries = listOf(longArrayOf(0, 0, 2))
+            val known = listOf(longArrayOf(0, 0, 1))
+            Model.newInstance("transe", manager.device).use { model ->
+                model.block = block
+                TriplePredictor(model).use { predictor ->
+                    for ((filtered, expected) in listOf(false to (1f / 3f), true to 0.5f)) {
+                        val generic =
+                            ResultEval(
+                                queries,
+                                manager.newSubManager(),
+                                predictor,
+                                3,
+                                filtered = filtered,
+                                knownTriples = known,
+                            ).use { it.getTailResult() }
+                        embeddingEvaluator(queries, manager.newSubManager(), predictor, 3, block, filtered, known).use {
+                            assertEquals(expected, it.getTailResult().getValue("MRR"), 1e-6f)
+                            assertEquals(generic, it.getTailResult())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun splitsSupportMixedFileFormatsAndSeparateEvaluation(
+        @TempDir directory: Path,
+    ) {
+        val train = Files.writeString(directory.resolve("train.csv"), "0,0,1\n1,0,2\n").toString()
+        val valid = Files.writeString(directory.resolve("valid.tsv"), "0\t0\t3\n").toString()
+        val test = Files.writeString(directory.resolve("test.tsv"), "3\t1\t1\n").toString()
+        val options = EmbeddingRunOptions("transd", train, valid, test, epochs = 1, device = Device.cpu())
+        val results = runEmbedding(options)
+        assertEquals(listOf(EvaluationSplit.VALID, EvaluationSplit.TEST), results.map { it.split })
+        assertTrue(results.all { it.filtered && it.head.getValue("MRR").isFinite() && it.tail.getValue("MRR").isFinite() })
+        assertThrows(IllegalArgumentException::class.java) { runEmbedding(options.copy(test = valid)) }
+    }
+}

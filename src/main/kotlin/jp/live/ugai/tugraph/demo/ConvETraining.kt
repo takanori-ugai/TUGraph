@@ -11,15 +11,16 @@ import ai.djl.training.loss.Loss
 import jp.live.ugai.tugraph.BATCH_SIZE
 import jp.live.ugai.tugraph.ConvE
 import jp.live.ugai.tugraph.NEPOCH
-import jp.live.ugai.tugraph.TripleScoringBlock
+import kotlin.random.Random
 
 internal fun trainConvE(
     model: Model,
-    block: TripleScoringBlock,
+    convE: ConvE,
     triples: TriplesInfo,
     manager: NDManager,
+    epochs: Int = NEPOCH,
+    random: Random = Random.Default,
 ) {
-    val convE = block as ConvE
     val numEntities = Math.toIntExact(triples.numEntities)
     val targets = groupConvEQueries(triples.inputList).entries.toList()
     val batchSize = minOf(BATCH_SIZE, (1_000_000 / numEntities).coerceAtLeast(1))
@@ -28,8 +29,8 @@ internal fun trainConvE(
     model.block = convE.allTailScoringBlock()
     try {
         newTrainer(model, config, Shape(batchSize.toLong(), 2)).use { trainer ->
-            repeat(NEPOCH) {
-                for (batch in targets.shuffled().chunked(batchSize)) {
+            repeat(epochs) {
+                for (batch in targets.shuffled(random).chunked(batchSize)) {
                     manager.newSubManager().use { scope ->
                         val queries = LongArray(batch.size * 2)
                         val labels = FloatArray(batch.size * numEntities) { 0.1f / numEntities }
