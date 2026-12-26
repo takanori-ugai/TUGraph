@@ -24,9 +24,7 @@ import jp.live.ugai.tugraph.train.HingeLossLoggingListener
  * This function is the program entry point and orchestrates data loading, model/trainer setup,
  * training via EmbeddingTrainer, a sanity prediction, evaluation with ResultEvalTransE, and cleanup.
  */
-fun main() = runSampleTransE()
-
-internal fun runSampleTransE() {
+fun main() {
     NDManager.newBaseManager().use { manager ->
         val csvReader = CsvToNdarray(manager)
         val input = csvReader.read("data/sample.csv")

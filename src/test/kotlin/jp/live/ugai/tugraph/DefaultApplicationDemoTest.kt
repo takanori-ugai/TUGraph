@@ -16,7 +16,10 @@ class DefaultApplicationDemoTest {
         PrintStream(buffer, true, Charsets.UTF_8).use { captured ->
             try {
                 System.setOut(captured)
-                runSampleTransE()
+                Class
+                    .forName("jp.live.ugai.tugraph.Test6Kt")
+                    .getMethod("main", Array<String>::class.java)
+                    .invoke(null, emptyArray<String>())
             } finally {
                 System.setOut(original)
             }
