@@ -1,14 +1,18 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.Device
+import ai.djl.Model
 import ai.djl.engine.Engine
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
+import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.ParameterStore
+import ai.djl.training.loss.Loss
 import jp.live.ugai.tugraph.demo.convEBinaryCrossEntropy
 import jp.live.ugai.tugraph.demo.groupConvEQueries
+import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -88,6 +92,25 @@ class ConvEScoreTest {
 
             assertArrayEquals(scores(false), scores(false), 1e-6f)
             assertTrue(!scores(true).contentEquals(scores(true)))
+        }
+    }
+
+    @Test
+    fun trainsOnPositiveAndNegativeTriplesThroughEmbeddingTrainer() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val block = ConvE(3, 1, 6, gridHeight = 2, filters = 1)
+            val triples = manager.create(longArrayOf(0, 0, 1, 1, 0, 2), Shape(2, TRIPLE))
+            Model.newInstance("conve", manager.device).use { model ->
+                model.block = block
+                val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(block.optimizer()).optDevices(arrayOf(manager.device))
+                model.newTrainer(config).use { trainer ->
+                    trainer.initialize(triples.shape)
+                    EmbeddingTrainer(manager.newSubManager(), triples, 3, trainer, 1).use {
+                        it.training()
+                        assertTrue(it.lossList.single().isFinite())
+                    }
+                }
+            }
         }
     }
 

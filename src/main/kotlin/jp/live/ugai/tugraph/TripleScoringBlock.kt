@@ -29,8 +29,9 @@ abstract class TripleScoringBlock(
 
     init {
         require(numEntities > 0 && numRelations > 0 && dimension > 0 && relationDimension > 0)
-        setInitializer(UniformInitializer(1f / sqrt(dimension.toDouble()).toFloat()), Parameter.Type.WEIGHT)
     }
+
+    private val weightInitializer = UniformInitializer(1f / sqrt(dimension.toDouble()).toFloat())
 
     protected val entities = weight("entities", numEntities, dimension)
     protected val relations = weight("relations", numRelations, relationDimension)
@@ -44,6 +45,7 @@ abstract class TripleScoringBlock(
                 .builder()
                 .setName(name)
                 .setType(Parameter.Type.WEIGHT)
+                .optInitializer(weightInitializer)
                 .optShape(Shape(*dimensions))
                 .build(),
         )

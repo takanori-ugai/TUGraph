@@ -22,7 +22,9 @@ class ConvEDemoTest {
             }
         }
         val output = buffer.toString(Charsets.UTF_8)
-        assertTrue(output.lineSequence().any { it.startsWith("Training-data head ranking ") && it.contains("MRR") }, output)
-        assertTrue(output.lineSequence().any { it.startsWith("Training-data tail ranking ") && it.contains("MRR") }, output)
+        for (direction in listOf("head", "tail")) {
+            val ranking = output.lineSequence().single { it.startsWith("Training-data $direction ranking ") }
+            assertTrue(ranking.contains("HIT@10") && ranking.contains("MRR"), ranking)
+        }
     }
 }
