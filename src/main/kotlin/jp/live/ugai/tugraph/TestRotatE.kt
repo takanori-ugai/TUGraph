@@ -6,7 +6,9 @@ import jp.live.ugai.tugraph.demo.RotatERunSettings
 import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.runEmbedding
 
-fun main(args: Array<String>) {
+fun main(args: Array<String>) = runRotatEDemo(args)
+
+internal fun runRotatEDemo(args: Array<String>) {
     require(args.isEmpty() || args.size in 3..10) {
         "Usage: TestRotatE train.tsv valid.tsv test.tsv [epochs] [dimension] [gamma] [temperature] [negatives] [batchSize] [learningRate]"
     }
