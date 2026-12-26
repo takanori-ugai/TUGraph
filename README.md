@@ -140,6 +140,40 @@ The same file defines `HYPERCOMPLEX_*` settings for curvature, loss weights, Ada
 
 Tests use JUnit Jupiter and Gradle generates a JaCoCo coverage report after the test task. The GPU memory regression test requires CUDA and skips when no GPU is available. Detekt uses [`config/detekt.yml`](config/detekt.yml), and the Gradle `check` task includes ktlint. [GitHub Actions](.github/workflows/main.yml) runs the build on Ubuntu with JDK 17, 21 and 23.
 
+## KGaP
+
+The [KGaP](https://doi.org/10.1016/j.is.2026.102701) example runs graph learning,
+layerwise prompt training, and filtered link prediction in Kotlin/DJL.
+Place a Hugging Face BERT checkpoint under `backbones/encoder/` and a Llama
+checkpoint under `backbones/decoder/`. Each directory needs `config.json`,
+`tokenizer.json`, and either `model.safetensors` or the safetensors index
+and all of its shards. Include `tokenizer_config.json` when the decoder defines
+its special tokens there. The runner loads these files directly.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestKGaP \
+  --args="train.tsv valid.tsv test.tsv entities.tsv relations.tsv backbones build/kgap/model.params"
+```
+
+The runner supports BERT with absolute position embeddings and GELU, and
+Llama with standard or Llama 3 rotary embeddings and SiLU. It loads F32,
+F16, and BF16 weights as FP32 tensors. Provision memory for the FP32 decoder
+weights and the training activations.
+
+The split format is zero-based `head relation tail`. Both description files
+use `ID<TAB>description` with consecutive IDs. Entity descriptions also serve
+as the decoder answer labels and must tokenize distinctly. The optional
+arguments after the output path are clusters, graph epochs, prompt epochs,
+batch size, graph width, prompt length, and scorer (`conve` or `transe`).
+
+DKGL uses training triples, their inverses, and self-loops. Its loss weights
+observed links and detached top-1% confidence targets equally. Stage two
+updates the prompt projector while holding the graph embeddings and Llama
+weights fixed. Evaluation ranks complete dictionary answers by log likelihood
+with known positives filtered across all splits and saves the projector and
+graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
+evaluation require substantial compute on benchmark-scale graphs.
+
 ## License
 
 [Apache License 2.0](LICENSE).
