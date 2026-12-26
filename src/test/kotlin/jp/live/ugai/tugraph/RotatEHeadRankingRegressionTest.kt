@@ -26,7 +26,10 @@ class RotatEHeadRankingRegressionTest {
                     val baseline = ResultEval(triples, manager.newSubManager(), predictor, 3).use { it.getHeadResult() }
                     assertEquals(1f / 3f, baseline.getValue("MRR"), 1e-6f)
                     ResultEvalRotatE(triples, manager.newSubManager(), predictor, 3, block).use {
-                        assertEquals(baseline, it.getHeadResult())
+                        val metrics = it.getHeadResult()
+                        assertEquals(baseline, metrics.filterKeys { key -> key in baseline })
+                        assertEquals(3f, metrics.getValue("MR"))
+                        assertEquals(1f, metrics.getValue("HIT@3"))
                     }
                 }
             }

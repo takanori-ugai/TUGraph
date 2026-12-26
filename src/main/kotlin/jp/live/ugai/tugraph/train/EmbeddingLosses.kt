@@ -371,13 +371,17 @@ internal class EmbeddingLosses(
                     }
                 val negReshaped = negScores.reshape(posScores.shape[0], numNegatives.toLong())
                 val loss =
-                    computeLossFromScores(
-                        posScores,
-                        negReshaped,
-                        useSimilarityLoss,
-                        useSelfAdversarial,
-                        higherIsBetter,
-                    )
+                    if (block is RotatE) {
+                        rotateLoss(block, posScores, negReshaped)
+                    } else {
+                        computeLossFromScores(
+                            posScores,
+                            negReshaped,
+                            useSimilarityLoss,
+                            useSelfAdversarial,
+                            higherIsBetter,
+                        )
+                    }
                 val weighted = loss.mul(weight)
                 loss.close()
                 negReshaped.close()
@@ -423,3 +427,18 @@ internal fun weightedNegativeConsistency(
             }
         }
     }
+
+internal fun rotateLoss(
+    block: RotatE,
+    positive: NDArray,
+    negatives: NDArray,
+): NDArray {
+    val parent = positive.manager
+    return parent.newSubManager().use { scope ->
+        scope.tempAttachAll(positive, negatives)
+        val positiveLoss = Activation.softPlus(positive.sub(block.gamma))
+        val weights = negatives.mul(-block.adversarialTemperature).softmax(1).stopGradient()
+        val negativeLoss = Activation.softPlus(negatives.neg().add(block.gamma))
+        positiveLoss.add(weights.mul(negativeLoss).sum(intArrayOf(1))).also { it.attach(parent) }
+    }
+}
