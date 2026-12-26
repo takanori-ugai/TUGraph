@@ -123,6 +123,45 @@ The same file defines `HYPERCOMPLEX_*` settings for curvature, loss weights, Ada
 
 Tests use JUnit Jupiter and Gradle generates a JaCoCo coverage report after the test task. The GPU memory regression test requires CUDA and skips when no GPU is available. Detekt uses [`config/detekt.yml`](config/detekt.yml), and the Gradle `check` task includes ktlint. [GitHub Actions](.github/workflows/main.yml) runs the build on Ubuntu with JDK 17, 21 and 23.
 
+## KGaP
+
+The optional Python entry point implements the two-stage Knowledge Graph as
+Prompt method from [Tang et al.](https://doi.org/10.1016/j.is.2026.102701).
+It uses PyTorch and Hugging Face Transformers for layerwise access to a frozen
+Llama decoder. The Kotlin/Gradle examples use their existing dependencies.
+
+Use Python 3.10–3.13 and install `kgap/requirements.txt` in a virtual
+environment with a PyTorch build appropriate for your device. The three split
+files use TUGraph's whitespace-separated `head relation tail` format with
+zero-based IDs and an optional count header. The two description dictionaries
+use UTF-8 `ID<TAB>text`. Each entity description also serves as its output
+label and must be distinct after tokenization.
+
+```bash
+python -m kgap.train \
+  --train train.tsv --valid valid.tsv --test test.tsv \
+  --entities entities.tsv --relations relations.tsv \
+  --encoder bert-base-uncased --llama /path/to/llama-checkpoint \
+  --clusters 2 --output build/kgap/model.pt
+```
+
+The first stage mean-pools encoder token embeddings and trains the DKGL
+relation-aware graph layers on training triples, their inverses, and self-loops.
+The default decoder for this stage is ConvE. Select `--scorer transe` to use
+the squared-distance score in Eq. (7). The loss combines observed-link
+cross-entropy with the detached top-1% soft target at temperature 1.5, using
+equal weights. The second stage holds the learned graph embeddings and Llama
+parameters fixed while training a separate two-layer projector whose outputs
+supply the prefix positions of every decoder layer.
+
+Evaluation scores complete entity strings (including EOS) with teacher-forced
+log likelihood. It filters other known answers from all three splits and reports
+MRR and Hits@1/3/10 over forward and inverse test queries. The output checkpoint
+stores the projector, graph embeddings, dictionaries, and evaluation metrics.
+The implementation uses full-neighborhood graph aggregation and enumerates
+candidate entity strings for evaluation, so large graphs and decoder checkpoints
+can require substantial compute and memory.
+
 ## License
 
 [Apache License 2.0](LICENSE).
