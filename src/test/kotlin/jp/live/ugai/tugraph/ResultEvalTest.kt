@@ -9,6 +9,7 @@ import jp.live.ugai.tugraph.eval.ResultEvalComplEx
 import jp.live.ugai.tugraph.eval.ResultEvalDistMult
 import jp.live.ugai.tugraph.eval.ResultEvalTransE
 import jp.live.ugai.tugraph.eval.ResultEvalTransR
+import jp.live.ugai.tugraph.eval.TriplePredictor
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -56,6 +57,39 @@ class ResultEvalTest {
                 ).use {
                     assertEquals(1f, it.getTailResult().getValue("MRR"))
                     assertEquals(1f, it.getHeadResult().getValue("MRR"))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun batchesFilteredCorrectionsAcrossQueriesAndLargeCandidateSets() {
+        val entities = RESULT_EVAL_ENTITY_CHUNK_SIZE + 5
+        val block = DistMult(entities.toLong(), 2, 1)
+        block.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
+        block.getEntities().set(FloatArray(entities) { maxOf(1, it).toFloat() })
+        block.getEdges().set(floatArrayOf(1f, 1f))
+        val queries = listOf(longArrayOf(0, 0, 0), longArrayOf(1, 1, 1))
+        val known =
+            (1L until entities - 1).flatMap { candidate ->
+                listOf(longArrayOf(0, 0, candidate), longArrayOf(candidate, 0, 0))
+            } + listOf(longArrayOf(1, 1, 2), longArrayOf(2, 1, 1), longArrayOf(1, 1, 2))
+        val expected = ((1.0 / 2) + (1.0 / (entities - 2))) / 2
+
+        Model.newInstance("distmult", manager.device).use { model ->
+            model.block = block
+            TriplePredictor(model).use { predictor ->
+                ResultEvalDistMult(
+                    queries,
+                    manager.newSubManager(),
+                    predictor,
+                    entities.toLong(),
+                    block,
+                    filtered = true,
+                    knownTriples = known,
+                ).use { evaluator ->
+                    assertEquals(expected.toFloat(), evaluator.getHeadResult().getValue("MRR"), 1e-6f)
+                    assertEquals(expected.toFloat(), evaluator.getTailResult().getValue("MRR"), 1e-6f)
                 }
             }
         }

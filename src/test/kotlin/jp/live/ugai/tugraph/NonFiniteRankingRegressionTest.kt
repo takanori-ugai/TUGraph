@@ -55,15 +55,15 @@ class NonFiniteRankingRegressionTest {
             block.getEdges().set(NDIndex(":"), 1f)
             Model.newInstance("transe").use { model ->
                 model.block = block
-                var predictions = 0
                 val translator =
                     object : NoopTranslator() {
                         override fun processOutput(
                             ctx: ai.djl.translate.TranslatorContext,
                             list: ai.djl.ndarray.NDList,
                         ): ai.djl.ndarray.NDList {
-                            predictions++
-                            return if (predictions % 2 == 0) ai.djl.ndarray.NDList(list.singletonOrThrow().mul(Float.NaN)) else list
+                            // The first candidate follows its reference within the correction batch.
+                            list.singletonOrThrow().set(NDIndex("1"), Float.NaN)
+                            return list
                         }
                     }
                 model.newPredictor(translator).use { predictor ->

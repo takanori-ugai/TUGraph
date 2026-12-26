@@ -9,6 +9,7 @@ import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.RESULT_EVAL_BATCH_SIZE
 import jp.live.ugai.tugraph.RESULT_EVAL_ENTITY_CHUNK_SIZE
+import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TripleIdBounds
 
 /**
@@ -83,123 +84,76 @@ open class ResultEval(
         require(triple[1] in 0 until Long.MAX_VALUE) { "Relation ID out of range." }
     }
 
-    /**
-     * Adjusts tail-prediction ranks using filtered evaluation by removing competing true tails.
-     *
-     * If `filtered` is false the input `rawRanks` are returned unchanged. When filtered evaluation
-     * is enabled, for each input triple this subtracts the number of other true tail candidates
-     * (from `tailFilter`) that score better than the true tail, clamping each adjusted rank to a
-     * minimum of 1.
-     *
-     * @param rawRanks Per-example raw ranks for tail predictions.
-     * @return An IntArray of adjusted ranks where each rank is decreased by the count of other true
-     * tails that outperform the true tail, with a minimum value of 1 for every rank.
-     */
-    private fun applyFilteredTail(rawRanks: IntArray): IntArray {
-        if (!filtered) return rawRanks
+    /** Subtract better-scoring known positives using bounded batches shared by several queries. */
+    private fun applyFilteredRanks(
+        rawRanks: IntArray,
+        mode: EvalMode,
+    ): IntArray {
+        if (!filtered || inputList.isEmpty()) return rawRanks
+        val known = if (mode == EvalMode.HEAD) headFilter else tailFilter
+        val targetColumn = if (mode == EvalMode.HEAD) 0 else 2
         val adjusted = rawRanks.copyOf()
-        for (i in inputList.indices) {
-            val triple = inputList[i]
-            validateEvaluationTriple(triple)
-            val head = triple[0]
-            val rel = triple[1]
-            val tail = triple[2].toInt()
-            val candidates = tailFilter[PairKey(head, rel)] ?: continue
-            if (candidates.size == 1 && candidates[0] == tail) continue
-            manager.newSubManager().use { sm ->
-                val trueInput = sm.create(longArrayOf(head, rel, tail.toLong())).reshape(1, 3)
-                val trueScore = predictGenerated(trueInput, rel + 1)
-                val trueVal = trueScore.use { it.getFloat() }
-                require(trueVal.isFinite()) { "Ranking requires finite model scores." }
-                trueInput.close()
-                var count = 0
-                val filteredCount = candidates.count { it != tail }
-                if (filteredCount > 0) {
-                    val data = LongArray(filteredCount * 3)
-                    var idx = 0
-                    for (cand in candidates) {
-                        if (cand == tail) continue
-                        require(cand.toLong() in 0 until numEntities) { "Tail ID out of range." }
-                        data[idx] = head
-                        data[idx + 1] = rel
-                        data[idx + 2] = cand.toLong()
-                        idx += 3
-                    }
-                    val candInput = sm.create(data, Shape(filteredCount.toLong(), 3))
-                    val candScores = predictGenerated(candInput, rel + 1)
-                    val scores = candScores.use { it.toFloatArray() }
-                    require(scores.all { it.isFinite() }) { "Ranking requires finite model scores." }
-                    for (score in scores) {
-                        if (higherIsBetter) {
-                            if (score > trueVal) count++
-                        } else {
-                            if (score < trueVal) count++
-                        }
-                    }
-                    candInput.close()
-                }
-                adjusted[i] = maxOf(1, adjusted[i] - count)
-            }
-        }
-        return adjusted
-    }
+        val batchSize = maxOf(2, RESULT_EVAL_ENTITY_CHUNK_SIZE)
+        val stride = TRIPLE.toInt()
+        val rows = LongArray(batchSize * stride)
+        val queryIndices = IntArray(batchSize / 2)
+        val targetOffsets = IntArray(queryIndices.size)
+        var rowCount = 0
+        var groupCount = 0
+        var relationUpperBound = 0L
 
-    /**
-     * Adjusts head-prediction ranks by removing competing true heads when filtered evaluation is enabled.
-     *
-     * When `filtered` is false, the input `rawRanks` array is returned unchanged. Otherwise, for each
-     * input triple this computes how many true candidate heads (from `headFilter`) score better than
-     * the true head and subtracts that count from the corresponding raw rank, with a minimum rank of 1.
-     *
-     * @param rawRanks Per-example raw ranks for head prediction, aligned with `inputList`.
-     * @return A new `IntArray` of adjusted ranks aligned with `inputList`, where each value is at least 1.
-     */
-    private fun applyFilteredHead(rawRanks: IntArray): IntArray {
-        if (!filtered) return rawRanks
-        val adjusted = rawRanks.copyOf()
-        for (i in inputList.indices) {
-            val triple = inputList[i]
-            validateEvaluationTriple(triple)
-            val head = triple[0].toInt()
-            val rel = triple[1]
-            val tail = triple[2]
-            val candidates = headFilter[PairKey(rel, tail)] ?: continue
-            if (candidates.size == 1 && candidates[0] == head) continue
-            manager.newSubManager().use { sm ->
-                val trueInput = sm.create(longArrayOf(head.toLong(), rel, tail)).reshape(1, 3)
-                val trueScore = predictGenerated(trueInput, rel + 1)
-                val trueVal = trueScore.use { it.getFloat() }
-                require(trueVal.isFinite()) { "Ranking requires finite model scores." }
-                trueInput.close()
-                var count = 0
-                val filteredCount = candidates.count { it != head }
-                if (filteredCount > 0) {
-                    val data = LongArray(filteredCount * 3)
-                    var idx = 0
-                    for (cand in candidates) {
-                        if (cand == head) continue
-                        require(cand.toLong() in 0 until numEntities) { "Head ID out of range." }
-                        data[idx] = cand.toLong()
-                        data[idx + 1] = rel
-                        data[idx + 2] = tail
-                        idx += 3
-                    }
-                    val candInput = sm.create(data, Shape(filteredCount.toLong(), 3))
-                    val candScores = predictGenerated(candInput, rel + 1)
-                    val scores = candScores.use { it.toFloatArray() }
-                    require(scores.all { it.isFinite() }) { "Ranking requires finite model scores." }
-                    for (score in scores) {
-                        if (higherIsBetter) {
-                            if (score > trueVal) count++
-                        } else {
-                            if (score < trueVal) count++
-                        }
-                    }
-                    candInput.close()
+        fun flush() {
+            if (rowCount == 0) return
+            val scores =
+                manager.newSubManager().use { scope ->
+                    val input = scope.create(rows.copyOf(rowCount * stride), Shape(rowCount.toLong(), TRIPLE))
+                    predictGenerated(input, relationUpperBound).use { it.toFloatArray() }
                 }
-                adjusted[i] = maxOf(1, adjusted[i] - count)
+            require(scores.size == rowCount) { "Ranking requires one score per triple." }
+            require(scores.all { it.isFinite() }) { "Ranking requires finite model scores." }
+            for (group in 0 until groupCount) {
+                val targetOffset = targetOffsets[group]
+                val targetScore = scores[targetOffset]
+                val end = if (group + 1 < groupCount) targetOffsets[group + 1] else rowCount
+                var better = 0
+                for (i in targetOffset + 1 until end) {
+                    if (if (higherIsBetter) scores[i] > targetScore else scores[i] < targetScore) better++
+                }
+                val queryIndex = queryIndices[group]
+                adjusted[queryIndex] = maxOf(1, adjusted[queryIndex] - better)
+            }
+            rowCount = 0
+            groupCount = 0
+            relationUpperBound = 0
+        }
+
+        for ((queryIndex, triple) in inputList.withIndex()) {
+            validateEvaluationTriple(triple)
+            val key = if (mode == EvalMode.HEAD) PairKey(triple[1], triple[2]) else PairKey(triple[0], triple[1])
+            val candidates = known[key] ?: continue
+            val target = triple[targetColumn].toInt()
+            var hasTarget = false
+            for (candidate in candidates) {
+                if (candidate == target) continue
+                if (rowCount == batchSize) {
+                    flush()
+                    hasTarget = false
+                }
+                if (!hasTarget) {
+                    // Each group starts with its reference score, including groups resumed in a new batch.
+                    if (rowCount + 2 > batchSize) flush()
+                    queryIndices[groupCount] = queryIndex
+                    targetOffsets[groupCount++] = rowCount
+                    triple.copyInto(rows, rowCount++ * stride)
+                    relationUpperBound = maxOf(relationUpperBound, triple[1] + 1)
+                    hasTarget = true
+                }
+                val offset = rowCount++ * stride
+                triple.copyInto(rows, offset)
+                rows[offset + targetColumn] = candidate.toLong()
             }
         }
+        flush()
         return adjusted
     }
 
@@ -545,7 +499,7 @@ open class ResultEval(
                 buildBatch,
             )
 
-        return applyFilteredTail(ranks)
+        return applyFilteredRanks(ranks, EvalMode.TAIL)
     }
 
     /**
@@ -602,7 +556,7 @@ open class ResultEval(
                 buildBatch,
             )
 
-        return applyFilteredHead(ranks)
+        return applyFilteredRanks(ranks, EvalMode.HEAD)
     }
 
     internal fun complExMetrics(): Map<String, Double> {
