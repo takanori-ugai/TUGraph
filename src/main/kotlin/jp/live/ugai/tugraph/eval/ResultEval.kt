@@ -272,7 +272,7 @@ open class ResultEval(
                         val chunkSize = entityChunk.shape[0]
                         val repeatedHeadRel =
                             basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
-                        val entityRangeRepeated = entityChunk.repeat(0, batchSize)
+                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
                         val modelInput = repeatedHeadRel.concat(entityRangeRepeated, 1)
                         ChunkInput(
                             modelInput = modelInput,
@@ -295,7 +295,7 @@ open class ResultEval(
                         val chunkSize = entityChunk.shape[0]
                         val repeatedRelTail =
                             basePair.expandDims(1).repeat(1, chunkSize).reshape(batchSize * chunkSize, 2)
-                        val entityRangeRepeated = entityChunk.repeat(0, batchSize)
+                        val entityRangeRepeated = entityChunk.tile(longArrayOf(batchSize, 1))
                         val modelInput = entityRangeRepeated.concat(repeatedRelTail, 1)
                         ChunkInput(
                             modelInput = modelInput,
@@ -486,11 +486,9 @@ open class ResultEval(
             for (i in 0 until batchSize) {
                 val triple = inputList[start + i]
                 validateEvaluationTriple(triple)
-                val headId = triple[0].toInt()
-                headArr[i] = headId.toLong()
+                headArr[i] = triple[0]
                 relArr[i] = triple[1]
-                val tailId = triple[2].toInt()
-                tailIds[i] = tailId
+                tailIds[i] = triple[2].toInt()
             }
             val relationUpperBound = relArr.maxOrNull()!! + 1
             (predictor as? TriplePredictor)?.validateBounds(TripleIdBounds(numEntities, relationUpperBound))
@@ -545,10 +543,8 @@ open class ResultEval(
                 val triple = inputList[start + i]
                 validateEvaluationTriple(triple)
                 relArr[i] = triple[1]
-                val tailId = triple[2].toInt()
-                tailArr[i] = tailId.toLong()
-                val headId = triple[0].toInt()
-                headIds[i] = headId
+                tailArr[i] = triple[2]
+                headIds[i] = triple[0].toInt()
             }
             val relationUpperBound = relArr.maxOrNull()!! + 1
             (predictor as? TriplePredictor)?.validateBounds(TripleIdBounds(numEntities, relationUpperBound))
