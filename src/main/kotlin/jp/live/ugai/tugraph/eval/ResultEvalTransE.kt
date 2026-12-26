@@ -20,7 +20,8 @@ class ResultEvalTransE(
     higherIsBetter: Boolean = false,
     filtered: Boolean = false,
     private val checkFiniteScores: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Compute 1-based ranks of the true entities for each input pair according to TransE scores.
      *
@@ -101,14 +102,7 @@ class ResultEvalTransE(
                                     val scores = d.abs().sum(intArrayOf(2))
                                     scores.use { sc ->
                                         if (checkFiniteScores) requireFinite(sc)
-                                        val countBetterNd =
-                                            if (higherIsBetter) {
-                                                sc.gt(trueScore).sum(intArrayOf(1))
-                                            } else {
-                                                sc.lt(trueScore).sum(intArrayOf(1))
-                                            }
-                                        countBetter.addi(countBetterNd)
-                                        countBetterNd.close()
+                                        accumulateBetter(countBetter, sc, trueScore, trueEntityCol, chunkStart)
                                     }
                                 }
                             }

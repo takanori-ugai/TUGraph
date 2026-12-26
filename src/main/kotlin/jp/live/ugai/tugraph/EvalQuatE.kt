@@ -179,39 +179,17 @@ internal object EvalQuatE {
             .also { it.attach(batchManager) }
     }
 
-    /**
-     * Accumulates counts of entities whose scores are better than the provided true scores, processing entities in chunks.
-     *
-     * Processes the `entities` array in chunks of size `chunkSize`. For each chunk this function:
-     * - extracts quaternion components using `rIndex`, `iIndex`, `jIndex`, `kIndex`,
-     * - computes scores for each entity in the chunk against the quaternion `a`,
-     * - compares those scores to `trueScore` using `higherIsBetter` to decide the comparison direction,
-     * - increments `countBetter` in place with the number of better scores per batch row.
-     *
-     * @param entities Entity embeddings arranged with quaternion components (shape: [numEntities, ...]).
-     * @param rIndex NDIndex selector for the real component within an entity embedding.
-     * @param iIndex NDIndex selector for the first imaginary component within an entity embedding.
-     * @param jIndex NDIndex selector for the second imaginary component within an entity embedding.
-     * @param kIndex NDIndex selector for the third imaginary component within an entity embedding.
-     * @param a Quaternion parts (r, i, j, k) used to compute scores against entities.
-     * @param trueScore NDArray of reference scores to compare against (one score per row of the current batch).
-     * @param countBetter NDArray accumulator that is incremented in place with counts of better scores.
-     * @param higherIsBetter If `true`, a higher score is considered better (use `>`); otherwise lower is better (use `<`).
-     * @param chunkSize Number of entities to process per iteration to limit memory usage.
-     * @param numEntitiesInt Total number of entities to evaluate.
-     */
-    fun accumulateCountBetter(
+    /** Score each contiguous entity chunk and pass its scores and starting ID to the consumer. */
+    fun forEachScoreChunk(
         entities: NDArray,
         rIndex: NDIndex,
         iIndex: NDIndex,
         jIndex: NDIndex,
         kIndex: NDIndex,
         a: Parts,
-        trueScore: NDArray,
-        countBetter: NDArray,
-        higherIsBetter: Boolean,
         chunkSize: Int,
         numEntitiesInt: Int,
+        consume: (NDArray, Int) -> Unit,
     ) {
         var chunkStart = 0
         while (chunkStart < numEntitiesInt) {
@@ -231,16 +209,7 @@ internal object EvalQuatE {
                                         .add(a.i.matMul(ei.transpose()))
                                         .add(a.j.matMul(ej.transpose()))
                                         .add(a.k.matMul(ek.transpose()))
-                                scores.use { sc ->
-                                    val countBetterNd =
-                                        if (higherIsBetter) {
-                                            sc.gt(trueScore).sum(intArrayOf(1))
-                                        } else {
-                                            sc.lt(trueScore).sum(intArrayOf(1))
-                                        }
-                                    countBetter.addi(countBetterNd)
-                                    countBetterNd.close()
-                                }
+                                scores.use { consume(it, chunkStart) }
                             }
                         }
                     }

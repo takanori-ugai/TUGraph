@@ -16,7 +16,8 @@ class ResultEvalDistMult(
     val distMult: DistMult,
     higherIsBetter: Boolean = true,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Computes per-input ranks by comparing true entity scores against all entity scores in chunks.
      *
@@ -78,16 +79,7 @@ class ResultEvalDistMult(
                             entityChunk.transpose().use { entityChunkT ->
                                 val scores = baseMul.matMul(entityChunkT)
                                 scores.use { sc ->
-                                    batchManager.arange(chunkStart, chunkEnd, 1, DataType.INT64).use { ids ->
-                                        batch.trueEntityCol.neq(ids).use { otherEntities ->
-                                            val cmp = if (higherIsBetter) sc.gt(trueScore) else sc.lt(trueScore)
-                                            cmp.use {
-                                                it.logicalAnd(otherEntities).use { better ->
-                                                    better.sum(intArrayOf(1)).use { countBetter.addi(it) }
-                                                }
-                                            }
-                                        }
-                                    }
+                                    accumulateBetter(countBetter, sc, trueScore, trueEntityCol, chunkStart)
                                 }
                             }
                         }

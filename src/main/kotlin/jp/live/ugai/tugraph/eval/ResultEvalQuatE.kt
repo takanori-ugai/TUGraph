@@ -17,7 +17,8 @@ class ResultEvalQuatE(
     val quatE: QuatE,
     higherIsBetter: Boolean = true,
     filtered: Boolean = false,
-) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered) {
+    knownTriples: Iterable<LongArray> = inputList,
+) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
     /**
      * Computes 1-based ranks for each input example under the QuatE model using batched evaluation.
      *
@@ -118,19 +119,18 @@ class ResultEvalQuatE(
                             )
                         }
                     val countBetter = batchManager.zeros(Shape(batchSize.toLong()), DataType.INT64)
-                    EvalQuatE.accumulateCountBetter(
+                    EvalQuatE.forEachScoreChunk(
                         entities,
                         rIndex,
                         iIndex,
                         jIndex,
                         kIndex,
                         a,
-                        trueScore,
-                        countBetter,
-                        higherIsBetter,
                         chunkSize,
                         numEntitiesInt,
-                    )
+                    ) { scores, chunkStart ->
+                        accumulateBetter(countBetter, scores, trueScore, trueEntityCol, chunkStart)
+                    }
                     val ranksNd = countBetter.add(1)
                     val batchRanks = ranksNd.toLongArray()
                     ranksNd.close()
