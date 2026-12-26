@@ -1,5 +1,6 @@
 package jp.live.ugai.tugraph.train
 
+import jp.live.ugai.tugraph.DistMult
 import jp.live.ugai.tugraph.HyperComplEx
 import jp.live.ugai.tugraph.TransR
 
@@ -17,6 +18,7 @@ internal sealed interface ModelAdapter {
     fun postUpdateHook() {
         val current = block
         when (current) {
+            is DistMult -> current.normalizeEntities()
             is TransR -> current.normalize()
             is HyperComplEx -> current.projectHyperbolic()
             else -> Unit // Other blocks do not require post-update normalization.
