@@ -126,14 +126,7 @@ class ResultEvalRotatE(
                                 val scores = rotateDistance(diffRe, diffIm, intArrayOf(2))
                                 scores.use { sc ->
                                     requireFiniteScores(sc)
-                                    val countBetterNd =
-                                        if (higherIsBetter) {
-                                            sc.gt(trueScore).use { it.sum(intArrayOf(1)) }
-                                        } else {
-                                            sc.lt(trueScore).use { it.sum(intArrayOf(1)) }
-                                        }
-                                    countBetter.addi(countBetterNd)
-                                    countBetterNd.close()
+                                    accumulateBetter(countBetter, sc, trueScore, trueEntityCol, batch.trueIds, chunkStart)
                                 }
                             }
                         }
