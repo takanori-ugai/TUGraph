@@ -80,20 +80,7 @@ internal class KGaPPrompt(
             completions[i].copyInto(labels, offset)
             labelMask.fill(1f, offset, offset + completions[i].size)
         }
-        scope.tempAttachAll(*weights.toTypedArray(), embeddings[0], embeddings[1])
-        val head = embeddings[0].get(scope.create(rows.map { it.head }.toLongArray()))
-        val relation = embeddings[1].get(scope.create(rows.map { it.rel }.toLongArray())).expandDims(1)
-        val prefix =
-            head
-                .concat(relation, 1)
-                .matMul(weights[0])
-                .add(weights[1])
-                .tanh()
-                .matMul(weights[2])
-                .add(weights[3])
-                .reshape(rows.size.toLong(), groups, layers, prefixLength, hidden)
-                .swapAxes(1, 2)
-                .reshape(rows.size.toLong(), layers, groups * prefixLength, hidden)
+        val prefix = projectedPrefix(scope, rows)
         val shape = Shape(rows.size.toLong(), width.toLong())
         val logits = model.logits(scope, scope.create(ids, shape), scope.create(mask, shape), prefix)
         val logScores = logits.get(":, 0:${width - 1}, :").logSoftmax(2)
@@ -106,6 +93,73 @@ internal class KGaPPrompt(
                 .sum(intArrayOf(1))
                 .neg()
         return losses to completions.sumOf { it.size.toLong() }
+    }
+
+    private fun projectedPrefix(
+        scope: NDManager,
+        rows: List<TripleKey>,
+    ): NDArray {
+        scope.tempAttachAll(*weights.toTypedArray(), embeddings[0], embeddings[1])
+        val head = embeddings[0].get(scope.create(rows.map { it.head }.toLongArray()))
+        val relation = embeddings[1].get(scope.create(rows.map { it.rel }.toLongArray())).expandDims(1)
+        return head
+            .concat(relation, 1)
+            .matMul(weights[0])
+            .add(weights[1])
+            .tanh()
+            .matMul(weights[2])
+            .add(weights[3])
+            .reshape(rows.size.toLong(), groups, layers, prefixLength, hidden)
+            .swapAxes(1, 2)
+            .reshape(rows.size.toLong(), layers, groups * prefixLength, hidden)
+    }
+
+    /** Scores candidates for one query while keeping the prompt's KV cache alive across batches. */
+    fun <T> withQueryScorer(
+        head: Long,
+        relation: Long,
+        action: ((List<Long>) -> FloatArray) -> T,
+    ): T =
+        manager.newSubManager().use { owner ->
+            val cache =
+                owner.newSubManager().use { scope ->
+                    val prefix = projectedPrefix(scope, listOf(TripleKey(head, relation, 0)))
+                    model.prefill(owner, instruction(head, relation), prefix)
+                }
+            action { tails ->
+                owner.newSubManager().use { scope -> scoreCompletions(scope, tails, cache) }
+            }
+        }
+
+    private fun scoreCompletions(
+        scope: NDManager,
+        tails: List<Long>,
+        cache: KGaPLlama.QueryCache,
+    ): FloatArray {
+        if (tails.isEmpty()) return FloatArray(0)
+        scope.tempAttachAll(cache.firstTokenLogProbabilities, *cache.keys.toTypedArray(), *cache.values.toTypedArray())
+        val completions = tails.map { answers[it.toInt()] }
+        val width = completions.maxOf { it.size } - 1
+        require(width < cache.remainingTokens) { "Llama input exceeds its context length." }
+        val firstIds = scope.create(LongArray(completions.size) { completions[it][0] })
+        val first = cache.firstTokenLogProbabilities.get(firstIds)
+        if (width == 0) return first.toFloatArray()
+
+        val tokens = LongArray(completions.size * width) { pad }
+        val labels = LongArray(tokens.size)
+        val mask = FloatArray(tokens.size)
+        for ((index, completion) in completions.withIndex()) {
+            val offset = index * width
+            completion.copyInto(tokens, offset, endIndex = completion.size - 1)
+            completion.copyInto(labels, offset, startIndex = 1)
+            mask.fill(1f, offset, offset + completion.size - 1)
+        }
+        // Future padding positions are causally masked and their outputs do not contribute to the score.
+        val shape = Shape(completions.size.toLong(), width.toLong())
+        val logits = model.suffixLogits(scope, scope.create(tokens, shape), cache)
+        val indices = scope.create(labels).reshape(shape[0], shape[1], 1)
+        val selected = logits.logSoftmax(2).gather(indices, 2).reshape(shape)
+        return first.add(selected.mul(scope.create(mask, shape)).sum(intArrayOf(1))).toFloatArray()
     }
 
     fun step(rows: List<TripleKey>): Float {

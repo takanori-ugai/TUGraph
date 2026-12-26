@@ -202,11 +202,28 @@ internal class KGaPLlama(
         return input.mul(cos).add(rotated.mul(sin))
     }
 
+    private fun feedForward(
+        text: NDArray,
+        layer: String,
+        bias: Boolean,
+    ): NDArray {
+        val normalized = normalize(text, "$layer.post_attention_layernorm")
+        val gate = weights.linear(normalized, "$layer.mlp.gate_proj", bias)
+        val up = weights.linear(normalized, "$layer.mlp.up_proj", bias)
+        return text.add(weights.linear(gate.mul(Activation.sigmoid(gate)).mul(up), "$layer.mlp.down_proj", bias))
+    }
+
+    private fun outputLogits(text: NDArray): NDArray {
+        val output = weights.optional("lm_head.weight") ?: weights["model.embed_tokens.weight"]
+        return normalize(text, "model.norm").matMul(output.transpose())
+    }
+
     fun logits(
         scope: NDManager,
         ids: NDArray,
         mask: NDArray,
         prefix: NDArray,
+        capture: ((NDArray, NDArray) -> Unit)? = null,
     ): NDArray {
         weights.useIn(scope)
         val length = prefix.shape[2]
@@ -243,12 +260,79 @@ internal class KGaPLlama(
                 states
                     .add(weights.linear(attention(q, groupedKeys, groupedValues, attentionMask), "$layer.self_attn.o_proj", attentionBias))
             val textStates = attended.get(":, $length:, :")
-            val normalized = normalize(textStates, "$layer.post_attention_layernorm")
-            val gate = weights.linear(normalized, "$layer.mlp.gate_proj", mlpBias)
-            val up = weights.linear(normalized, "$layer.mlp.up_proj", mlpBias)
-            text = textStates.add(weights.linear(gate.mul(Activation.sigmoid(gate)).mul(up), "$layer.mlp.down_proj", mlpBias))
+            text = feedForward(textStates, layer, mlpBias)
+            capture?.invoke(k, v)
         }
-        val output = weights.optional("lm_head.weight") ?: weights["model.embed_tokens.weight"]
-        return normalize(text, "model.norm").matMul(output.transpose())
+        return outputLogits(if (capture == null) text else text.get(":, ${ids.shape[1] - 1}:, :"))
+    }
+
+    data class QueryCache(
+        val length: Long,
+        val keys: List<NDArray>,
+        val values: List<NDArray>,
+        val firstTokenLogProbabilities: NDArray,
+        val remainingTokens: Long,
+    )
+
+    fun prefill(
+        owner: NDManager,
+        ids: LongArray,
+        prefix: NDArray,
+    ): QueryCache =
+        owner.newSubManager().use { scope ->
+            val keys = mutableListOf<NDArray>()
+            val values = mutableListOf<NDArray>()
+            val shape = Shape(1, ids.size.toLong())
+            val first =
+                logits(scope, scope.create(ids, shape), scope.ones(shape, DataType.INT64), prefix) { key, value ->
+                    keys.add(key.also { it.attach(owner) })
+                    values.add(value.also { it.attach(owner) })
+                }.reshape(-1).logSoftmax(0).also { it.attach(owner) }
+            val length = prefix.shape[2] + ids.size
+            QueryCache(length, keys, values, first, config.long("max_position_embeddings") - length)
+        }
+
+    fun suffixLogits(
+        scope: NDManager,
+        ids: NDArray,
+        cache: QueryCache,
+    ): NDArray {
+        weights.useIn(scope)
+        val batch = ids.shape[0]
+        val width = ids.shape[1]
+        val total = cache.length + width
+        require(width < cache.remainingTokens) { "Llama input exceeds its context length." }
+        val positions = scope.arange(total.toInt()).reshape(total, 1)
+        val suffixPositions = positions.get("${cache.length}:, :")
+        val frequencies = scope.create(FloatArray((headWidth / 2).toInt(), ::frequency))
+        val angles = suffixPositions.mul(frequencies)
+        val rope = angles.concat(angles, 1)
+        val cos = rope.cos()
+        val sin = rope.sin()
+        val mask = suffixPositions.lt(positions.transpose()).toType(DataType.FLOAT32, false).mul(-1e9)
+        val attentionBias = config.get("attention_bias")?.asBoolean ?: false
+        val mlpBias = config.get("mlp_bias")?.asBoolean ?: false
+        var text = weights["model.embed_tokens.weight"].embed(ids)
+        repeat(layers.toInt()) { index ->
+            val layer = "model.layers.$index"
+            val input = normalize(text, "$layer.input_layernorm")
+            val q = rotate(weights.linear(input, "$layer.self_attn.q_proj", attentionBias).heads(heads, headWidth), cos, sin)
+            val k = rotate(weights.linear(input, "$layer.self_attn.k_proj", attentionBias).heads(kvHeads, headWidth), cos, sin)
+            val v = weights.linear(input, "$layer.self_attn.v_proj", attentionBias).heads(kvHeads, headWidth)
+            val cacheShape = Shape(batch, kvHeads, cache.length, headWidth)
+            val keys =
+                cache.keys[index]
+                    .broadcast(cacheShape)
+                    .concat(k, 2)
+                    .repeat(1, heads / kvHeads)
+            val values =
+                cache.values[index]
+                    .broadcast(cacheShape)
+                    .concat(v, 2)
+                    .repeat(1, heads / kvHeads)
+            val attended = text.add(weights.linear(attention(q, keys, values, mask), "$layer.self_attn.o_proj", attentionBias))
+            text = feedForward(attended, layer, mlpBias)
+        }
+        return outputLogits(text)
     }
 }

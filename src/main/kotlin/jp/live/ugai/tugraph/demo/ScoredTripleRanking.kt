@@ -41,21 +41,45 @@ internal fun rankScoredTriples(
     entities: Int,
     batchSize: Int,
     score: (Boolean, List<TripleKey>) -> FloatArray,
+): LinkPredictionResult =
+    rankLinkPredictions(split, queries, known, entities) { head, row, candidates ->
+        val target = if (head) row.head else row.tail
+        rankCandidates(row, target, candidates, batchSize) { ids ->
+            score(head, ids.map { if (head) row.copy(head = it) else row.copy(tail = it) })
+        }
+    }
+
+internal fun rankCandidates(
+    query: TripleKey,
+    target: Long,
+    candidates: Sequence<Long>,
+    batchSize: Int,
+    score: (List<Long>) -> FloatArray,
+): Int {
+    val reference = score(listOf(target)).single()
+    check(reference.isFinite()) { "Non-finite reference score for $query." }
+    return 1 +
+        candidates.chunked(batchSize).sumOf { chunk ->
+            val scores = score(chunk)
+            check(scores.all { it.isFinite() }) { "Non-finite candidate scores for $query." }
+            scores.count { it > reference }
+        }
+}
+
+internal fun rankLinkPredictions(
+    split: EvaluationSplit,
+    queries: List<TripleKey>,
+    known: TripleLinks?,
+    entities: Int,
+    rank: (Boolean, TripleKey, Sequence<Long>) -> Int,
 ): LinkPredictionResult {
     fun metrics(head: Boolean): Map<String, Float> {
         val ranks =
             queries.map { row ->
-                val reference = score(head, listOf(row)).single()
-                check(reference.isFinite()) { "Non-finite reference score for $row." }
                 val blocked = known?.known(row, head).orEmpty()
                 val target = if (head) row.head else row.tail
                 val candidates = (0L until entities).asSequence().filter { it != target && it !in blocked }
-                1 +
-                    candidates.chunked(batchSize).sumOf { chunk ->
-                        val scores = score(head, chunk.map { if (head) row.copy(head = it) else row.copy(tail = it) })
-                        check(scores.all { it.isFinite() }) { "Non-finite candidate scores for $row." }
-                        scores.count { it > reference }
-                    }
+                rank(head, row, candidates)
             }
         return mapOf("MRR" to ranks.map { 1.0 / it }.average().toFloat()) +
             listOf(1, 3, 10, 100).associate { k -> "HIT@$k" to ranks.count { it <= k }.toFloat() / ranks.size }

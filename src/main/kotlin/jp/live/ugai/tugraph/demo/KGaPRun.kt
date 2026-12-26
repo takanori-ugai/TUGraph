@@ -139,8 +139,11 @@ internal fun runKGaP(
             val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
             val results =
                 splits.map { (split, queries) ->
-                    rankScoredTriples(split, queries.keys(), known, entities.size, settings.batchSize) { head, rows ->
-                        prompt.scores(if (head) rows.map(::inverse) else rows)
+                    rankLinkPredictions(split, queries.keys(), known, entities.size) { head, row, candidates ->
+                        val query = if (head) inverse(row) else row
+                        prompt.withQueryScorer(query.head, query.rel) { score ->
+                            rankCandidates(row, query.tail, candidates, settings.batchSize, score)
+                        }
                     }.also(onResult)
                 }
             settings.output?.let(prompt::save)
