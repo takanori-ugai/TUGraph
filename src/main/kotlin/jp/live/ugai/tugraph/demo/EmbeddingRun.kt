@@ -8,12 +8,14 @@ import ai.djl.nn.Block
 import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.loss.Loss
 import jp.live.ugai.tugraph.BATCH_SIZE
+import jp.live.ugai.tugraph.ComplEx
 import jp.live.ugai.tugraph.ConvE
 import jp.live.ugai.tugraph.CsvToNdarray
 import jp.live.ugai.tugraph.NEPOCH
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TsvToNdarray
 import jp.live.ugai.tugraph.eval.TriplePredictor
+import jp.live.ugai.tugraph.train.ComplExTrainer
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import jp.live.ugai.tugraph.train.TripleKey
 import kotlin.random.Random
@@ -115,6 +117,18 @@ internal fun runEmbedding(
                         data.train.numTriples,
                     )
                 trainConvE(model, block, training, manager, options.epochs, options.seed?.let(::Random) ?: Random.Default)
+            } else if (block is ComplEx) {
+                val batchSize = maxOf(1, data.train.numTriples / 100)
+                val shape = Shape(batchSize.toLong(), TRIPLE)
+                block.initialize(manager, embeddingDataType(block), shape)
+                val config =
+                    DefaultTrainingConfig(Loss.l1Loss())
+                        .optOptimizer(embeddingOptimizer(block))
+                        .optDevices(arrayOf(manager.device))
+                newTrainer(model, config, shape).use { trainer ->
+                    val loop = ComplExTrainer(block, trainer, data.train.inputList, batchSize)
+                    repeat(options.epochs) { loop.trainEpoch(manager) }
+                }
             } else {
                 val shape = Shape(BATCH_SIZE.toLong(), TRIPLE)
                 block.initialize(manager, embeddingDataType(block), shape)

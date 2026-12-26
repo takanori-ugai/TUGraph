@@ -47,7 +47,7 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
         "transh" to { e, r -> TransH(e, r) },
         "complex" to { e, r -> ComplEx(e, r, DIMENSION) },
         "hole" to { e, r -> HolE(e, r) },
-        "distmult" to { e, r -> DistMult(e, r, DIMENSION) },
+        "distmult" to { e, r -> DistMult(e, r, 100) },
         "conve" to { e, r -> ConvE(e, r) },
         "rotate" to { e, r -> RotatE(e, r, DIMENSION) },
         "convkb" to { e, r -> ConvKB(e, r) },
@@ -75,7 +75,19 @@ internal fun embeddingOptimizer(block: Block): Optimizer =
             block.optimizer()
         }
 
-        is ComplEx, is RotatE, is QuatE -> {
+        is ComplEx -> {
+            DenseAdagrad
+                .builder()
+                .optLearningRateTracker(Tracker.fixed(0.5f))
+                .optEpsilonInsideSqrt()
+                .build()
+        }
+
+        is DistMult -> {
+            DenseAdagrad.builder().optLearningRateTracker(Tracker.fixed(0.1f)).build()
+        }
+
+        is RotatE, is QuatE -> {
             DenseAdagrad.builder().optLearningRateTracker(Tracker.fixed(ADAGRAD_LEARNING_RATE)).build()
         }
 
