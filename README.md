@@ -100,7 +100,7 @@ The demos derive entity and relation counts from the maximum IDs plus one. By de
 ## Training and evaluation
 
 - `train/EmbeddingTrainer` handles batched training, negative sampling and periodic loss evaluation. It supports multiple negatives per positive triple, with Bernoulli head/tail corruption for TransE and TransR.
-- TransE, TransR, RotatE and QuatE use margin ranking loss. ComplEx uses logistic loss with L2 regularization and optional self-adversarial negative weighting.
+- TransE, TransR and QuatE use margin ranking loss. RotatE uses the paper’s logistic loss with self-adversarial negative weighting. ComplEx uses logistic loss with L2 regularization and optional self-adversarial negative weighting.
 - DistMult uses margin ranking loss with one head and one tail corruption per positive, relation-only L2 regularization and entity normalization after each update.
 - HyperComplEx combines ranking, cross-space consistency and regularization losses, with adaptive dimension allocation, sharded embedding parameters and mixed-precision support.
 - Matryoshka training adds weighted loss terms over nested embedding dimensions for RotatE and QuatE.
@@ -114,6 +114,24 @@ To run the DistMult FB15k protocol, provide three disjoint TSV splits in head, r
 ```
 
 This run uses 100 dimensions, 100 epochs, 10 mini-batches per epoch and AdaGrad with an initial learning rate of 0.1. It reports raw and filtered test MRR and Hits@10 averaged across head and tail prediction. Filtered evaluation uses known facts from all three splits.
+
+## RotatE link prediction
+
+Run the [RotatE](https://arxiv.org/pdf/1902.10197) benchmark workflow with
+three disjoint TSV files containing `head relation tail` IDs. Use the same
+dense, zero-based entity and relation mappings in all splits.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestRotatEKt \
+  --args="train.tsv valid.tsv test.tsv 30 500 12 1.0 256 512 0.0001"
+```
+
+The optional arguments are epochs, complex dimensions, score margin,
+adversarial temperature, negatives per positive, batch size, and Adam
+learning rate. The runner chooses the epoch with the highest filtered
+validation MRR. Test ranks filter alternative true triples from all three
+splits and report MR, MRR, and Hits@1/3/10. The no-argument demo uses the
+bundled sample and labels its results as training-data metrics.
 
 ## Configuration
 

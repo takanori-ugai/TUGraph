@@ -435,7 +435,7 @@ open class ResultEval(
      *  - "HIT@100": proportion of ranks <= 100,
      *  - "MRR": mean reciprocal rank (mean of 1 / rank).
      */
-    private fun computeMetrics(ranks: IntArray): Map<String, Float> {
+    protected open fun computeMetrics(ranks: IntArray): Map<String, Float> {
         val total = ranks.size.toFloat()
         if (total == 0f) {
             return mapOf(

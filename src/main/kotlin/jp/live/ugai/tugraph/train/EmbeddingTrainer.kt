@@ -131,15 +131,18 @@ class EmbeddingTrainer(
      * The loop batches triples, generates negatives, computes the configured loss, and updates parameters.
      * It also tracks metrics, applies post-update normalization/projection when needed, and logs anomalies.
      */
-    fun training() = training(BATCH_SIZE)
+    fun training() = training((trainer.model.block as? RotatE)?.batchSize ?: BATCH_SIZE)
 
     fun training(batchSize: Int) = train(batchSize)
 
     internal fun trainingWithValidation(shouldStop: (Int) -> Boolean) = train(BATCH_SIZE, shouldStop)
 
+    internal fun training(onEpoch: (Int) -> Unit) = train((trainer.model.block as? RotatE)?.batchSize ?: BATCH_SIZE, onEpoch = onEpoch)
+
     private fun train(
         batchSize: Int,
         shouldStop: ((Int) -> Boolean)? = null,
+        onEpoch: (Int) -> Unit = {},
     ) {
         validateInputs()
         require(batchSize > 0) { "Batch size must be positive." }
@@ -147,7 +150,7 @@ class EmbeddingTrainer(
         val state = TrainingState()
         val logEvery = maxOf(1, epoch / 500L)
         for (epochIndex in 1..epoch) {
-            val epochLoss = trainEpoch(plan, state)
+            val epochLoss = trainEpoch(plan, state, epochIndex)
             val trainAvg = epochLoss / numOfTriples
             val checkValidation = epochIndex % plan.evalEvery == 0 || epochIndex == epoch
             if (checkValidation && shouldStop == null) {
@@ -158,6 +161,7 @@ class EmbeddingTrainer(
             _lossList.add(epochLoss)
             reportMetrics(trainAvg, state.lastValidate)
             trainer.notifyListeners { listener -> listener.onEpoch(trainer) }
+            onEpoch(epochIndex)
             if (checkValidation && shouldStop?.invoke(epochIndex) == true) break
         }
     }
@@ -170,7 +174,8 @@ class EmbeddingTrainer(
     private fun buildTrainingPlan(requestedBatchSize: Int): TrainingPlan {
         val batchSize = if (distMult != null) (numOfTriples.toInt() - 1) / DISTMULT_BATCHES_PER_EPOCH + 1 else requestedBatchSize
         val evalEvery = maxOf(1, EVAL_EVERY)
-        val numNegatives = if (distMult != null) 2 else maxOf(1, NEGATIVE_SAMPLES)
+        val rotate = trainer.model.block as? RotatE
+        val numNegatives = if (distMult != null) 2 else rotate?.numNegatives ?: maxOf(1, NEGATIVE_SAMPLES)
         val numTriplesInt = numOfTriples.toInt()
         val adapter = ModelAdapter.from(trainer.model.block)
         val block = adapter.block
@@ -235,15 +240,37 @@ class EmbeddingTrainer(
     private fun trainEpoch(
         plan: TrainingPlan,
         state: TrainingState,
+        epochIndex: Int,
     ): Float {
+        if (plan.adapter.block is RotatE) shuffleRotateTriples()
+        val batchesPerEpoch = (plan.numTriplesInt - 1) / plan.batchSize + 1
+        var batch = (epochIndex - 1L) * batchesPerEpoch
         var epochLoss = 0f
-        for (batch in epochBatches(plan)) {
-            val end = batch.last + 1
-            epochLoss += trainBatch(plan, state, batch.first, end)
-            stepAndPostUpdate(plan, batch.first, end)
+        for (rows in epochBatches(plan)) {
+            val end = rows.last + 1
+            epochLoss += trainBatch(plan, state, rows.first, end, plan.rotateHeadBatch(batch++))
+            stepAndPostUpdate(plan, rows.first, end)
         }
         return epochLoss
     }
+
+    private fun shuffleRotateTriples() {
+        val random =
+            java.util.concurrent.ThreadLocalRandom
+                .current()
+        for (row in (numOfTriples.toInt() - 1) downTo 1) {
+            val other = random.nextInt(row + 1)
+            for (column in 0 until TRIPLE.toInt()) {
+                val left = row * TRIPLE.toInt() + column
+                val right = other * TRIPLE.toInt() + column
+                val id = triples[left]
+                triples[left] = triples[right]
+                triples[right] = id
+            }
+        }
+    }
+
+    private fun TrainingPlan.rotateHeadBatch(batch: Long): Boolean? = if (adapter.block is RotatE) batch % 2 == 0L else null
 
     private fun epochBatches(plan: TrainingPlan): Sequence<IntRange> =
         sequence {
@@ -270,12 +297,13 @@ class EmbeddingTrainer(
         state: TrainingState,
         start: Int,
         end: Int,
+        corruptHead: Boolean?,
     ): Float {
         var batchLossSum = 0f
         manager.newSubManager().use { batchManager ->
             val ids = triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
             val sample = batchManager.create(ids, Shape((end - start).toLong(), TRIPLE))
-            val negativeSample = sampleNegatives(batchManager, ids, plan)
+            val negativeSample = sampleNegatives(batchManager, ids, plan, corruptHead)
             trainer.newGradientCollector().use { gc ->
                 if (plan.adapter is HyperComplExAdapter) {
                     val hyperBlock = plan.adapter.block
@@ -488,7 +516,7 @@ class EmbeddingTrainer(
             manager.newSubManager().use { batchManager ->
                 val ids = triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
                 val sample = batchManager.create(ids, Shape((end - start).toLong(), TRIPLE))
-                val negativeSample = sampleNegatives(batchManager, ids, plan)
+                val negativeSample = sampleNegatives(batchManager, ids, plan, plan.rotateHeadBatch(start.toLong() / plan.batchSize))
                 if (plan.adapter is HyperComplExAdapter) {
                     val lossValue =
                         withValidatedBatch(sample, negativeSample) {
@@ -550,11 +578,20 @@ class EmbeddingTrainer(
         manager: NDManager,
         ids: LongArray,
         plan: TrainingPlan,
+        corruptHead: Boolean?,
     ): NDArray =
         if (distMult != null) {
             sampler.samplePaired(manager, ids)
         } else {
-            sampler.sample(manager, ids, plan.numNegatives, plan.useBernoulli, keepBernoulliSide = plan.adapter.block is TransR)
+            sampler
+                .sample(
+                    manager,
+                    ids,
+                    plan.numNegatives,
+                    plan.useBernoulli,
+                    corruptHead = corruptHead,
+                    keepBernoulliSide = plan.adapter.block is TransR,
+                )
         }
 
     private fun computeBatchLoss(
@@ -562,8 +599,11 @@ class EmbeddingTrainer(
         pos: NDArray,
         neg: NDArray,
     ): NDArray =
-        (plan.adapter.block as? TripleScoringBlock)?.trainingLoss(pos, neg)
-            ?: losses.computeLossFromScores(pos, neg, plan.useSimilarityLoss, plan.useSelfAdversarial, plan.higherIsBetter)
+        when (val block = plan.adapter.block) {
+            is RotatE -> rotateLoss(block, pos, neg)
+            is TripleScoringBlock -> block.trainingLoss(pos, neg)
+            else -> null
+        } ?: losses.computeLossFromScores(pos, neg, plan.useSimilarityLoss, plan.useSelfAdversarial, plan.higherIsBetter)
 
     private fun addTrainingPenalty(
         plan: TrainingPlan,
