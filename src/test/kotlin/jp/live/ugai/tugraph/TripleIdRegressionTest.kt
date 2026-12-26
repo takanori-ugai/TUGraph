@@ -32,6 +32,7 @@ class TripleIdRegressionTest {
                 longArrayOf(0, 0, -1),
                 longArrayOf(2, 0, 0),
                 longArrayOf(0, 1, 0),
+                longArrayOf(0, 0, 2),
             )) {
                 manager.create(triple).use {
                     assertThrows<IllegalArgumentException> { model.model(it, model.getEntities(), model.getEdges()) }
@@ -87,6 +88,13 @@ class TripleIdRegressionTest {
                     raw.set(NDIndex("0, 1"), 1)
                     assertThrows<IllegalArgumentException> {
                         EmbeddingTrainer(manager.newSubManager(), raw, 3, trainer, 1)
+                    }
+                    raw.set(NDIndex("0, 1"), 0)
+                    for (invalidTail in listOf(-1, 3)) {
+                        raw.set(NDIndex("0, 2"), invalidTail)
+                        assertThrows<IllegalArgumentException> {
+                            EmbeddingTrainer(manager.newSubManager(), raw, 3, trainer, 1)
+                        }
                     }
                 }
             }
