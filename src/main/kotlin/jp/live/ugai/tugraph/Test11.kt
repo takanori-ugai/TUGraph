@@ -1,26 +1,29 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.Model
-import ai.djl.ModelException
+import ai.djl.modality.nlp.DefaultVocabulary
+import ai.djl.modality.nlp.embedding.TrainableWordEmbedding
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.types.DataType
+import ai.djl.ndarray.types.Shape
+import ai.djl.nn.AbstractBlock
 import ai.djl.nn.Activation
-import ai.djl.nn.transformer.TransformerEncoderBlock
+import ai.djl.nn.core.Linear
+import ai.djl.nn.norm.Dropout
+import ai.djl.nn.norm.LayerNorm
+import ai.djl.nn.transformer.PointwiseFeedForwardBlock
+import ai.djl.nn.transformer.ScaledDotProductAttentionBlock
 import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.EasyTrain
-import ai.djl.training.TrainingConfig
-import ai.djl.training.dataset.Batch
-import ai.djl.training.dataset.Dataset
-import ai.djl.training.dataset.Record
+import ai.djl.training.ParameterStore
+import ai.djl.training.dataset.ArrayDataset
 import ai.djl.training.evaluator.Accuracy
 import ai.djl.training.listener.TrainingListener
 import ai.djl.training.loss.Loss
 import ai.djl.training.optimizer.Adam
 import ai.djl.training.tracker.Tracker
-import ai.djl.translate.Batchifier
-import ai.djl.translate.TranslateException
-import ai.djl.util.Progress
-import java.io.IOException
+import ai.djl.util.PairList
 
 /** Embedding size used by the toy transformer example. */
 const val EMBEDDING_SIZE = 64
@@ -28,36 +31,14 @@ const val EMBEDDING_SIZE = 64
 /** Output directory for saving the transformer model. */
 const val MODEL_DIR = "build/models/transformer"
 
-/** Trains a tiny transformer encoder on a toy dataset. */
+/** Trains a tiny transformer encoder on tokenized toy sentences. */
 fun main() {
-    val logger = org.slf4j.LoggerFactory.getLogger("Test11")
-    try {
-        val dataset = prepareDataset()
-        println("AAAA")
-        val model = prepareModel()
-        println("BBBB")
-        val trainingConfig = prepareTrainingConfig()
-        println("CCCC")
-        val trainer = model.newTrainer(trainingConfig)
-        println("DDDD")
-        println("EEEE")
-//        trainer.initialize(Shape(1L, EMBEDDING_SIZE.toLong()))
-        println("FFFF")
-
-        EasyTrain.fit(trainer, 10, dataset, dataset)
-//        model.save(Paths.get(MODEL_DIR), "transformer")
-    } catch (e: IOException) {
-        logger.error("Failed to run transformer example.", e)
-    } catch (e: ModelException) {
-        logger.error("Failed to run transformer example.", e)
-    } catch (e: TranslateException) {
-        logger.error("Failed to run transformer example.", e)
-    }
+    trainToyTransformer(10)
 }
 
-private fun prepareDataset(): Dataset {
+internal fun trainToyTransformer(epochs: Int) {
     val sentences =
-        arrayOf(
+        listOf(
             "This is a positive sentence.",
             "I love this product.",
             "The movie was great.",
@@ -65,95 +46,104 @@ private fun prepareDataset(): Dataset {
             "The restaurant had terrible service.",
             "I'm happy with the results.",
         )
-    val labels = longArrayOf(1L, 1L, 1L, 0L, 0L, 1L)
+    val tokens = sentences.map { it.lowercase().split(Regex("\\W+")).filter(String::isNotBlank) }
+    val vocab =
+        DefaultVocabulary
+            .builder()
+            .add(tokens.flatten() + "<PAD>")
+            .optUnknownToken()
+            .build()
+    val seqLen = tokens.maxOf { it.size }
+    val padding = vocab.getIndex("<PAD>").toInt()
+    val ids =
+        tokens
+            .flatMap { sentence ->
+                List(seqLen) { i -> sentence.getOrNull(i)?.let { vocab.getIndex(it).toInt() } ?: padding }
+            }.toIntArray()
 
-    return CustomDataset(sentences, labels)
-}
-
-private fun prepareModel(): Model {
-    val hiddenSize = 64
-    val numHeads = 2
-    val numLayers = 2
-    val dropoutRate = 0.1f
-
-    val transformerEncoder =
-        TransformerEncoderBlock(
-            hiddenSize,
-            numLayers,
-            numHeads,
-            dropoutRate,
-            Activation::relu,
-        )
-
-    return Model.newInstance("transformer").apply {
-        block = transformerEncoder
-    }
-}
-
-/**
- * Create a TrainingConfig configured for training the transformer model.
- *
- * Uses softmax cross-entropy loss, an Accuracy evaluator, the Adam optimizer with a fixed
- * learning rate of 0.001, and the default logging training listeners.
- *
- * @return A TrainingConfig configured with the specified loss, evaluator, optimizer, and listeners.
- */
-private fun prepareTrainingConfig(): TrainingConfig {
-    val learningRate = Tracker.fixed(0.001f)
-    val loss = Loss.softmaxCrossEntropyLoss()
-    val trainerBuilder =
-        DefaultTrainingConfig(loss)
-//        .setDevices(Device.getDevices(1))
-            .addEvaluator(Accuracy())
-            .optOptimizer(Adam.builder().optLearningRateTracker(learningRate).build())
-            .apply { TrainingListener.Defaults.logging().forEach { addTrainingListeners(it) } }
-
-    return trainerBuilder
-}
-
-private class CustomDataset(
-    private val sentences: Array<String>,
-    private val labels: LongArray,
-) : Dataset {
-    /**
-     * Perform any required preparation before the dataset is used.
-     *
-     * @param progress Optional progress tracker provided by the caller; ignored by this implementation.
-     */
-    override fun prepare(progress: Progress?) {
-        // No specific preparation required for this custom dataset
-    }
-
-    override fun getData(manager: NDManager): MutableIterable<Batch> {
-        val records = mutableListOf<Record>()
-        for (i in sentences.indices) {
-            val sentence = sentences[i]
-            val label = labels[i]
-            val data = NDList(manager.create(sentence))
-            val labelList = NDList(manager.create(label))
-            val record = Record(data, labelList)
-            records.add(record)
-        }
-        val batchSize = 3
-        val numBatches = 6 / batchSize
-        val batches = mutableListOf<Batch>()
-
-        for (i in 0 until numBatches) {
-            val startIndex = i * batchSize
-            val endIndex = startIndex + batchSize
-            val batchRecords = records.subList(startIndex, endIndex)
-            val data = NDList()
-            val labels = NDList()
-
-            for (record in batchRecords) {
-                data.add(record.data[0])
-                labels.add(record.labels[0])
+    NDManager.newBaseManager().use { manager ->
+        val data = manager.create(ids, Shape(sentences.size.toLong(), seqLen.toLong()))
+        val labels = manager.create(longArrayOf(1, 1, 1, 0, 0, 1))
+        val dataset =
+            ArrayDataset
+                .Builder()
+                .setData(data)
+                .optLabels(labels)
+                .setSampling(3, true)
+                .build()
+        Model.newInstance("transformer").use { model ->
+            model.block = ToySentenceClassifier(vocab, padding)
+            val config =
+                DefaultTrainingConfig(Loss.softmaxCrossEntropyLoss())
+                    .addEvaluator(Accuracy())
+                    .optOptimizer(Adam.builder().optLearningRateTracker(Tracker.fixed(0.001f)).build())
+                    .addTrainingListeners(*TrainingListener.Defaults.logging())
+            model.newTrainer(config).use { trainer ->
+                trainer.initialize(Shape(3, seqLen.toLong()))
+                println("Toy demonstration: validation metrics use the training samples.")
+                EasyTrain.fit(trainer, epochs, dataset, dataset)
             }
-
-            val batch = Batch(manager, data, labels, 0, Batchifier.STACK, Batchifier.STACK, 0, 0)
-            batches.add(batch)
         }
+    }
+}
 
-        return batches
+internal class ToySentenceClassifier(
+    vocab: DefaultVocabulary,
+    private val padding: Int,
+    dropout: Float = 0.1f,
+) : AbstractBlock() {
+    private val embedding = addChildBlock("embedding", TrainableWordEmbedding(vocab, EMBEDDING_SIZE))
+    private val attention =
+        addChildBlock(
+            "attention",
+            ScaledDotProductAttentionBlock
+                .builder()
+                .setEmbeddingSize(EMBEDDING_SIZE)
+                .setHeadCount(2)
+                .optAttentionProbsDropoutProb(dropout)
+                .build(),
+        )
+    private val attentionNorm = addChildBlock("attentionNorm", LayerNorm.builder().axis(2).build())
+    private val feedForward = addChildBlock("feedForward", PointwiseFeedForwardBlock(listOf(128), EMBEDDING_SIZE, Activation::relu))
+    private val outputNorm = addChildBlock("outputNorm", LayerNorm.builder().axis(2).build())
+    private val drop = addChildBlock("dropout", Dropout.builder().optRate(dropout).build())
+    private val classifier = addChildBlock("classifier", Linear.builder().setUnits(2).build())
+
+    override fun initializeChildBlocks(
+        manager: NDManager,
+        dataType: DataType,
+        vararg inputShapes: Shape,
+    ) {
+        embedding.initialize(manager, dataType, *inputShapes)
+        val embeddedShape = inputShapes[0].addAll(Shape(EMBEDDING_SIZE.toLong()))
+        attention.initialize(manager, dataType, embeddedShape)
+        attentionNorm.initialize(manager, dataType, embeddedShape)
+        feedForward.initialize(manager, dataType, embeddedShape)
+        outputNorm.initialize(manager, dataType, embeddedShape)
+        drop.initialize(manager, dataType, embeddedShape)
+        classifier.initialize(manager, dataType, Shape(inputShapes[0][0], EMBEDDING_SIZE.toLong()))
+    }
+
+    override fun getOutputShapes(inputShapes: Array<out Shape>): Array<Shape> = arrayOf(Shape(inputShapes[0][0], 2))
+
+    override fun forwardInternal(
+        parameterStore: ParameterStore,
+        inputs: NDList,
+        training: Boolean,
+        params: PairList<String, Any>?,
+    ): NDList {
+        val ids = inputs.singletonOrThrow()
+        val valid = ids.neq(padding)
+        val embedded = embedding.forward(parameterStore, inputs, training).singletonOrThrow()
+        val attentionMask = valid.expandDims(1).broadcast(Shape(ids.shape[0], ids.shape[1], ids.shape[1]))
+        val attended = attention.forward(parameterStore, NDList(embedded, attentionMask), training)
+        val attentionResidual = embedded.add(drop.forward(parameterStore, attended, training).singletonOrThrow())
+        val normalized = attentionNorm.forward(parameterStore, NDList(attentionResidual), training)
+        val fed = feedForward.forward(parameterStore, normalized, training)
+        val outputResidual = normalized.singletonOrThrow().add(drop.forward(parameterStore, fed, training).singletonOrThrow())
+        val encoded = outputNorm.forward(parameterStore, NDList(outputResidual), training).singletonOrThrow()
+        val mask = valid.toType(encoded.dataType, false).expandDims(2)
+        val pooled = encoded.mul(mask).sum(intArrayOf(1)).div(mask.sum(intArrayOf(1)).maximum(1))
+        return classifier.forward(parameterStore, NDList(pooled), training)
     }
 }
