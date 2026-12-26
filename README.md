@@ -118,7 +118,8 @@ This run uses 100 dimensions, 100 epochs, 10 mini-batches per epoch and AdaGrad 
 By default, a CPU coroutine prepares one batch of training IDs while DJL
 trains on the current batch. Set `TUGRAPH_PREFETCH_NEGATIVES=false` for
 sequential preparation, or pass `prefetchNegatives = false` when constructing
-`EmbeddingTrainer`.
+`EmbeddingTrainer`. Interrupting the training thread cancels prefetch and can
+raise `InterruptedException`. Sequential preparation has no interrupt check.
 
 ## Configuration
 

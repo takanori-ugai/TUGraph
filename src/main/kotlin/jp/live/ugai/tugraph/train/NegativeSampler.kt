@@ -48,20 +48,24 @@ internal class NegativeSampler(
         return manager.create(negatives, Shape(negatives.size / TRIPLE, TRIPLE))
     }
 
-    fun samplePairedHost(flat: LongArray): LongArray {
+    fun samplePairedHost(
+        flat: LongArray,
+        checkCancelled: () -> Unit = {},
+    ): LongArray {
         val negatives = LongArray(Math.multiplyExact(flat.size, 2))
         val random = ThreadLocalRandom.current()
         for (start in flat.indices step TRIPLE.toInt()) {
+            checkCancelled()
             val head = flat[start]
             val relation = flat[start + 1]
             val tail = flat[start + 2]
             val base = start * 2
-            negatives[base] = sampleReplacement(head, relation, tail, true, random)
+            negatives[base] = sampleReplacement(head, relation, tail, true, random, checkCancelled)
             negatives[base + 1] = relation
             negatives[base + 2] = tail
             negatives[base + 3] = head
             negatives[base + 4] = relation
-            negatives[base + 5] = sampleReplacement(head, relation, tail, false, random)
+            negatives[base + 5] = sampleReplacement(head, relation, tail, false, random, checkCancelled)
         }
         return negatives
     }
@@ -72,6 +76,7 @@ internal class NegativeSampler(
         tail: Long,
         replaceHead: Boolean,
         random: ThreadLocalRandom,
+        checkCancelled: () -> Unit,
     ): Long {
         val original = if (replaceHead) head else tail
 
@@ -89,6 +94,7 @@ internal class NegativeSampler(
         check(available > 0) { "No valid DistMult replacement for ($head, $relation, $tail)." }
         var selected = random.nextLong(available)
         for (candidate in 0 until numEntities) {
+            if (candidate % 256L == 0L) checkCancelled()
             if (isAvailable(candidate)) {
                 if (selected == 0L) return candidate
                 selected--
@@ -103,6 +109,7 @@ internal class NegativeSampler(
         tail: Long,
         preferHead: Boolean,
         uniform: Boolean,
+        checkCancelled: () -> Unit,
     ): TripleKey? {
         val random = ThreadLocalRandom.current()
         val start = if (uniform) 0L else random.nextLong(numEntities)
@@ -117,6 +124,7 @@ internal class NegativeSampler(
                 remaining = random.nextLong(validCount)
             }
             for (offset in 0L until numEntities) {
+                if (offset % 256L == 0L) checkCancelled()
                 val id = (start + offset) % numEntities
                 val candidate = if (replaceHead) TripleKey(id, rel, tail) else TripleKey(head, rel, id)
                 if (id != original && candidate !in inputSet) {
@@ -167,6 +175,7 @@ internal class NegativeSampler(
         numNegatives: Int,
         useBernoulli: Boolean,
         keepBernoulliSide: Boolean = false,
+        checkCancelled: () -> Unit = {},
     ): LongArray {
         require(numEntities > 1L) { "numEntities must be > 1 for negative sampling, was $numEntities." }
         require(flat.size % TRIPLE == 0L) { "Input must contain complete triples." }
@@ -185,6 +194,7 @@ internal class NegativeSampler(
             val trd = flat[base + 2]
             val headProb = if (useBernoulli) bernoulliProb[sec] ?: 0.5f else 0.5f
             for (n in 0 until numNegatives) {
+                checkCancelled()
                 var replaceHeadFlag = ThreadLocalRandom.current().nextFloat() < headProb
                 var ran: Long
                 var checkTriplet = TripleKey(0L, 0L, 0L)
@@ -220,7 +230,14 @@ internal class NegativeSampler(
                     negatives[negBase + 2] = checkTriplet.tail
                 } else {
                     val fallback =
-                        findNegative(fst, sec, trd, preferHead = !keepBernoulliSide || replaceHeadFlag, uniform = keepBernoulliSide)
+                        findNegative(
+                            fst,
+                            sec,
+                            trd,
+                            preferHead = !keepBernoulliSide || replaceHeadFlag,
+                            uniform = keepBernoulliSide,
+                            checkCancelled = checkCancelled,
+                        )
                     checkNotNull(fallback) { "No valid negative exists for ($fst, $sec, $trd)." }
                     negatives[negBase] = fallback.head
                     negatives[negBase + 1] = fallback.rel

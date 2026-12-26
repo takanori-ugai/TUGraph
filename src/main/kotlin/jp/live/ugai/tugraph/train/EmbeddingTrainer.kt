@@ -25,9 +25,12 @@ import jp.live.ugai.tugraph.TripleScoringBlock
 import jp.live.ugai.tugraph.readLongIds
 import jp.live.ugai.tugraph.tripleIdCapacity
 import jp.live.ugai.tugraph.withValidatedTripleIds
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.Executors
 import kotlin.math.min
 
 /**
@@ -149,10 +152,26 @@ class EmbeddingTrainer(
         validateInputs()
         require(batchSize > 0) { "Batch size must be positive." }
         val plan = buildTrainingPlan(batchSize)
+        if (prefetchNegatives && plan.numTriplesInt > plan.batchSize) {
+            // The caller can be on Dispatchers.Default. Sampling must have an independent worker.
+            Executors
+                .newSingleThreadExecutor { work -> Thread(work, "tugraph-negative-prefetch") }
+                .asCoroutineDispatcher()
+                .use { worker -> trainEpochs(plan, shouldStop, worker) }
+        } else {
+            trainEpochs(plan, shouldStop, null)
+        }
+    }
+
+    private fun trainEpochs(
+        plan: TrainingPlan,
+        shouldStop: ((Int) -> Boolean)?,
+        worker: CoroutineDispatcher?,
+    ) {
         val state = TrainingState()
         val logEvery = maxOf(1, epoch / 500L)
         for (epochIndex in 1..epoch) {
-            val epochLoss = trainEpoch(plan, state)
+            val epochLoss = trainEpoch(plan, state, worker)
             val trainAvg = epochLoss / numOfTriples
             val checkValidation = epochIndex % plan.evalEvery == 0 || epochIndex == epoch
             if (checkValidation && shouldStop == null) {
@@ -247,15 +266,23 @@ class EmbeddingTrainer(
     private fun prepareBatch(
         plan: TrainingPlan,
         batch: IntRange,
+        checkCancelled: () -> Unit = {},
     ): PreparedBatch {
         val start = batch.first
         val end = batch.last + 1
         val positives = triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
         val negatives =
             if (distMult != null) {
-                sampler.samplePairedHost(positives)
+                sampler.samplePairedHost(positives, checkCancelled)
             } else {
-                sampler.sampleHost(positives, plan.numNegatives, plan.useBernoulli, keepBernoulliSide = plan.adapter.block is TransR)
+                sampler
+                    .sampleHost(
+                        positives,
+                        plan.numNegatives,
+                        plan.useBernoulli,
+                        keepBernoulliSide = plan.adapter.block is TransR,
+                        checkCancelled = checkCancelled,
+                    )
             }
         return PreparedBatch(start, end, positives, negatives)
     }
@@ -263,10 +290,9 @@ class EmbeddingTrainer(
     private fun trainEpoch(
         plan: TrainingPlan,
         state: TrainingState,
+        worker: CoroutineDispatcher?,
     ): Float {
-        if (prefetchNegatives && plan.numTriplesInt > plan.batchSize) {
-            return trainPrefetchedEpoch(plan, state)
-        }
+        if (worker != null) return trainPrefetchedEpoch(plan, state, worker)
         var epochLoss = 0f
         for (batch in epochBatches(plan)) {
             epochLoss += trainAndStep(plan, state, prepareBatch(plan, batch))
@@ -277,16 +303,17 @@ class EmbeddingTrainer(
     private fun trainPrefetchedEpoch(
         plan: TrainingPlan,
         state: TrainingState,
+        worker: CoroutineDispatcher,
     ): Float =
         runBlocking {
             var epochLoss = 0f
             val batches = epochBatches(plan).iterator()
             val first = batches.next()
-            var pending = async(Dispatchers.Default) { prepareBatch(plan, first) }
+            var pending = async(worker) { prepareBatch(plan, first) { ensureActive() } }
             while (true) {
                 val batch = pending.await()
                 val next = if (batches.hasNext()) batches.next() else null
-                if (next != null) pending = async(Dispatchers.Default) { prepareBatch(plan, next) }
+                if (next != null) pending = async(worker) { prepareBatch(plan, next) { ensureActive() } }
                 epochLoss += trainAndStep(plan, state, batch)
                 if (next == null) break
             }
