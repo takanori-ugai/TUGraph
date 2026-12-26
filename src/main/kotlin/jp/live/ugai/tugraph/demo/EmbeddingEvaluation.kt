@@ -19,7 +19,8 @@ internal fun evaluateEmbeddingSplits(
     options: EmbeddingRunOptions,
 ): List<LinkPredictionResult> {
     val block = model.block
-    val parallel = options.parallelEvaluation && (block is TransE || block is DistMult)
+    val parallelEnabled = options.parallelEvaluation ?: !manager.device.isGpu
+    val parallel = parallelEnabled && (block is TransE || block is DistMult)
 
     fun evaluator(
         queries: TriplesInfo,
