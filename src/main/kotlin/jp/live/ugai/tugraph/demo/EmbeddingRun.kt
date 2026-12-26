@@ -110,6 +110,8 @@ internal fun runEmbedding(
     rotateSettings: RotatERunSettings? = null,
     reportTraining: Boolean = false,
     onExampleScore: ((Float) -> Unit)? = null,
+    kgapTestOnly: Boolean = false,
+    onKGaPResult: (LinkPredictionResult) -> Unit = {},
     onCustomizEDimensions: (Map<Int, Int>) -> Unit = {},
     afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
 ): List<LinkPredictionResult> {
@@ -128,7 +130,7 @@ internal fun runEmbedding(
                 options.test?.let { path -> loadSplit(manager, path, options.format) },
             )
         when (modelName) {
-            "kgap" -> return@use runKGaP(manager, data, options)
+            "kgap" -> return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
             "customize" -> return@use runCustomizE(manager, data, options, onCustomizEDimensions)
         }
         val block =

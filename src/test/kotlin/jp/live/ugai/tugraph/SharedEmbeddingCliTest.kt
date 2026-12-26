@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.api.parallel.Resources
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
@@ -21,7 +22,7 @@ class SharedEmbeddingCliTest {
         val entities = Files.writeString(directory.resolve("entities.tsv"), "0\talpha\n1\tbeta\n2\tgamma\n3\tdelta\n")
         val relations = Files.writeString(directory.resolve("relations.tsv"), "0\tjoins\n1\tlinked\n")
         val bundle = Path.of(requireNotNull(javaClass.getResource("/kgap-tiny/encoder/config.json")).toURI()).parent.parent
-        val output = directory.resolve("graph.params")
+        val output = Files.writeString(directory.resolve("graph.params"), "previous export")
 
         val raw =
             capture {
@@ -66,7 +67,7 @@ class SharedEmbeddingCliTest {
             }
         assertTrue(raw.contains("valid raw head {MRR="), raw)
         assertTrue(raw.contains("test raw tail {MRR="), raw)
-        assertTrue(Files.size(output) > 0)
+        assertTrue(Files.size(output) > "previous export".length)
 
         val legacyOutput = directory.resolve("legacy.params")
         val filtered =
@@ -90,6 +91,32 @@ class SharedEmbeddingCliTest {
             }
         assertTrue(filtered.contains("Test {MRR="), filtered)
         assertTrue(Files.size(legacyOutput) > 0)
+
+        val exportFailure =
+            capture {
+                assertThrows(IOException::class.java) {
+                    TestKGaP.main(
+                        splits +
+                            arrayOf(
+                                entities.toString(),
+                                relations.toString(),
+                                bundle.toString(),
+                                directory.toString(),
+                                "2",
+                                "1",
+                                "1",
+                                "2",
+                                "4",
+                                "1",
+                                "transe",
+                            ),
+                    )
+                }
+            }
+        assertTrue(exportFailure.contains("Test {MRR="), exportFailure)
+        Files.list(directory).use { paths ->
+            assertTrue(paths.noneMatch { it.fileName.toString().startsWith(".kgap-") })
+        }
     }
 
     @Test

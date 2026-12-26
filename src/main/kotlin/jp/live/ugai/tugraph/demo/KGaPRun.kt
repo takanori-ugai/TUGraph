@@ -76,7 +76,15 @@ internal fun runKGaP(
     manager: NDManager,
     data: EmbeddingDataset,
     options: EmbeddingRunOptions,
+    testOnly: Boolean,
+    onResult: (LinkPredictionResult) -> Unit,
 ): List<LinkPredictionResult> {
+    val splits =
+        if (testOnly) {
+            listOf(EvaluationSplit.TEST to requireNotNull(data.test) { "Test-only evaluation requires test data." })
+        } else {
+            data.evaluationSplits()
+        }
     val settings = requireNotNull(options.kgap) { "KGaP requires entity descriptions, relation descriptions and a model bundle." }
     require(settings.graphScorer in setOf("conve", "transe")) { "KGaP graph scorer must be conve or transe." }
     require(
@@ -130,10 +138,10 @@ internal fun runKGaP(
             }
             val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
             val results =
-                data.evaluationSplits().map { (split, queries) ->
+                splits.map { (split, queries) ->
                     rankScoredTriples(split, queries.keys(), known, entities.size, settings.batchSize) { head, rows ->
                         prompt.scores(if (head) rows.map(::inverse) else rows)
-                    }
+                    }.also(onResult)
                 }
             settings.output?.let(prompt::save)
             results

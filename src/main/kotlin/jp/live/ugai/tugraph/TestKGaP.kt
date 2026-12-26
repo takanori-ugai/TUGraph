@@ -1,7 +1,6 @@
 package jp.live.ugai.tugraph
 
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
-import jp.live.ugai.tugraph.demo.EvaluationSplit
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
 import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.overallMetrics
@@ -38,7 +37,10 @@ object TestKGaP {
                         graphScorer = args.getOrNull(13) ?: "conve",
                     ),
             )
-        val test = runEmbedding(options).single { it.split == EvaluationSplit.TEST }
-        println("Test ${test.overallMetrics()}")
+        runEmbedding(
+            options,
+            kgapTestOnly = true,
+            onKGaPResult = { println("Test ${it.overallMetrics()}") },
+        )
     }
 }
