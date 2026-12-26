@@ -3,6 +3,7 @@ package jp.live.ugai.tugraph
 import ai.djl.Model
 import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer
 import ai.djl.ndarray.NDArray
+import ai.djl.ndarray.NDArrays
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
@@ -77,7 +78,7 @@ private fun encodeKGaPText(
                             ).singletonOrThrow()
                             .also { it.attach(scope) }
                     }
-                batches.reduce { left, right -> left.concat(right) }.duplicate().also { it.attach(manager) }
+                NDArrays.concat(NDList(batches)).also { it.attach(manager) }
             }
         }
     }
