@@ -84,7 +84,7 @@ open class ResultEval(
             val rel = triple[1]
             val tail = triple[2].toInt()
             val candidates = tailFilter[PairKey(head, rel)] ?: continue
-            if (candidates.size <= 1) continue
+            if (candidates.size == 1 && candidates[0] == tail) continue
             manager.newSubManager().use { sm ->
                 val trueInput = sm.create(longArrayOf(head, rel, tail.toLong())).reshape(1, 3)
                 val trueScore = predictor.predict(NDList(trueInput)).singletonOrThrow()
@@ -141,7 +141,7 @@ open class ResultEval(
             val rel = triple[1]
             val tail = triple[2]
             val candidates = headFilter[PairKey(rel, tail)] ?: continue
-            if (candidates.size <= 1) continue
+            if (candidates.size == 1 && candidates[0] == head) continue
             manager.newSubManager().use { sm ->
                 val trueInput = sm.create(longArrayOf(head.toLong(), rel, tail)).reshape(1, 3)
                 val trueScore = predictor.predict(NDList(trueInput)).singletonOrThrow()
