@@ -142,6 +142,36 @@ class EmbeddingTrainerTest {
     }
 
     @Test
+    fun distMultValidationUsesTheSameRegularizationBatchCountAsTraining() {
+        val rows = LongArray(33) { index -> if (index % 3 == 1) 0L else (index / 3).toLong() }
+        val triples = manager.create(rows, Shape(11, TRIPLE))
+        val block = DistMult(11, 1, 1)
+        block.initialize(manager, DataType.FLOAT32, triples.shape)
+        block.getEntities().set(FloatArray(11))
+        block.getEdges().set(floatArrayOf(1f))
+        Model.newInstance("distmult", manager.device).use { model ->
+            model.block = block
+            val optimizer =
+                ai.djl.training.optimizer.Optimizer
+                    .sgd()
+                    .setLearningRateTracker(Tracker.fixed(0f))
+                    .build()
+            val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
+            model.newTrainer(config).use { trainer ->
+                trainer.initialize(triples.shape)
+                val metrics = Metrics()
+                trainer.metrics = metrics
+                EmbeddingTrainer(manager.newSubManager(), triples, 11, trainer, 1).use {
+                    it.training()
+                    val expected = 2f + 10 * DISTMULT_L2 / 11
+                    assertEquals(expected, it.lossList.single() / 11, 1e-6f)
+                    assertEquals(expected, metrics.latestMetric("validate_loss").value.toFloat(), 1e-6f)
+                }
+            }
+        }
+    }
+
+    @Test
     fun testEmbeddingTrainerWithDistMult() {
         val triples =
             manager.create(

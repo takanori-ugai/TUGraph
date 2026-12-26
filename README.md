@@ -71,6 +71,14 @@ Run the TransR FB15k link-prediction configuration with three TSV splits sharing
 
 TransR starts from TransE embeddings selected on the validation split and initializes its relation matrices as identities. It trains for 500 epochs with 50 dimensions, learning rate 0.001, batch size 4,800, L1 distance, margin 1, and Bernoulli corruption. Entity, relation, and projected entity vectors are constrained to the unit L2 ball. Test output includes raw and filtered mean rank and Hits@10, with filtering based on all three splits.
 
+Run ComplEx with the authors' FB15k configuration by passing three TSV splits with a shared entity and relation ID mapping.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestComplExKt --args='train.tsv valid.tsv test.tsv'
+```
+
+This configuration uses 200 complex dimensions, standard normal initialization, AdaGrad with initial learning rate 0.5, and roughly 100 randomly sampled minibatches per epoch. Each positive is paired with 10 uniformly generated head or tail corruptions. The objective averages logistic loss across all triples and uses batch-local L2 regularization with weight 0.01. Validation checks filtered MRR every 50 epochs for at most 1,000 epochs and restores the best embeddings after the first check without improvement. Test output includes raw and filtered MRR and Hits@1, Hits@3, and Hits@10.
+
 ## Data
 
 The embedding models consume triples in `(head, relation, tail)` order, using non-negative integer IDs for entities and relations.
@@ -87,16 +95,25 @@ Example CSV rows
 0,0,1
 ```
 
-The demos derive entity and relation counts from the maximum IDs plus one. They train on the selected input dataset and report ranking metrics on those same triples.
+The demos derive entity and relation counts from the maximum IDs plus one. By default, they train on the selected input dataset and report ranking metrics on those same triples. DistMult also accepts separate FB15k splits.
 
 ## Training and evaluation
 
 - `train/EmbeddingTrainer` handles batched training, negative sampling and periodic loss evaluation. It supports multiple negatives per positive triple, with Bernoulli head/tail corruption for TransE and TransR.
-- TransE, TransR, RotatE and QuatE use margin ranking loss. ComplEx and DistMult use logistic loss with L2 regularization and optional self-adversarial negative weighting.
+- TransE, TransR, RotatE and QuatE use margin ranking loss. ComplEx uses logistic loss with L2 regularization and optional self-adversarial negative weighting.
+- DistMult uses margin ranking loss with one head and one tail corruption per positive, relation-only L2 regularization and entity normalization after each update.
 - HyperComplEx combines ranking, cross-space consistency and regularization losses, with adaptive dimension allocation, sharded embedding parameters and mixed-precision support.
 - Matryoshka training adds weighted loss terms over nested embedding dimensions for RotatE and QuatE.
-- `eval/ResultEval` and its model-specific subclasses compute head and tail `HIT@1`, `HIT@10`, `HIT@100` and mean reciprocal rank (MRR). Candidate scores are computed in batches and entity chunks to limit memory usage. Optional filtered evaluation removes competing known triples from the supplied input list.
+- `eval/ResultEval` and its model-specific subclasses compute head and tail `HIT@1`, `HIT@10`, `HIT@100` and mean reciprocal rank (MRR). Candidate scores are computed in batches and entity chunks to limit memory usage. Optional filtered evaluation removes competing known triples from the supplied known triples.
 - Lower scores are better for TransE, TransR and RotatE. Higher scores are better for ComplEx, DistMult, QuatE and HyperComplEx.
+
+To run the DistMult FB15k protocol, provide three disjoint TSV splits in head, relation, tail order using the same ID mapping for all splits.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestDistMultKt --args="train.tsv valid.tsv test.tsv"
+```
+
+This run uses 100 dimensions, 100 epochs, 10 mini-batches per epoch and AdaGrad with an initial learning rate of 0.1. It reports raw and filtered test MRR and Hits@10 averaged across head and tail prediction. Filtered evaluation uses known facts from all three splits.
 
 By default, a CPU coroutine prepares one batch of training IDs while DJL
 trains on the current batch. Set `TUGRAPH_PREFETCH_NEGATIVES=false` for
@@ -116,7 +133,7 @@ Shared hyperparameters are defined in [`Commons.kt`](src/main/kotlin/jp/live/uga
 | `ADAGRAD_LEARNING_RATE` | 0.1 |
 | `NEGATIVE_SAMPLES` | 1 |
 | `NEGATIVE_RESAMPLE_CAP` | 10 |
-| `SELF_ADVERSARIAL_TEMP` | 0.0 (disabled for ComplEx and DistMult) |
+| `SELF_ADVERSARIAL_TEMP` | 0.0 (disabled for ComplEx) |
 | `EVAL_EVERY` | 5 epochs |
 | `RESULT_EVAL_BATCH_SIZE` | 8 |
 | `RESULT_EVAL_ENTITY_CHUNK_SIZE` | 8000 |
