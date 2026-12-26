@@ -63,6 +63,14 @@ Run another example using the `execute` task and its fully qualified main class.
 
 The [test.sh](test.sh) script runs a series of eight embedding model demos.
 
+Run the TransR FB15k link-prediction configuration with three TSV splits sharing the same entity and relation IDs.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestTransRKt --args='train.tsv valid.tsv test.tsv'
+```
+
+TransR starts from TransE embeddings selected on the validation split and initializes its relation matrices as identities. It trains for 500 epochs with 50 dimensions, learning rate 0.001, batch size 4,800, L1 distance, margin 1, and Bernoulli corruption. Entity, relation, and projected entity vectors are constrained to the unit L2 ball. Test output includes raw and filtered mean rank and Hits@10, with filtering based on all three splits.
+
 ## Data
 
 The embedding models consume triples in `(head, relation, tail)` order, using non-negative integer IDs for entities and relations.
