@@ -11,6 +11,7 @@ The following runnable examples are in the `jp.live.ugai.tugraph` package.
 | TransE | Translation distance | `Test6Kt` (default), `TestTransEKt` (TSV dataset) |
 | TransD | Dynamic relation-space projection and translation distance | `TestTransDKt` |
 | TransR | Translation in relation-specific spaces | `TestTransRKt` |
+| TransH | Relation-hyperplane translation distance | `TestTransHKt` |
 | ComplEx | Complex-valued similarity | `TestComplExKt` |
 | HolE | Circular correlation similarity | `TestHolEKt` |
 | DistMult | Bilinear similarity | `TestDistMultKt` |
