@@ -285,8 +285,8 @@ internal class KGaPLlama(
             val shape = Shape(1, ids.size.toLong())
             val first =
                 logits(scope, scope.create(ids, shape), scope.ones(shape, DataType.INT64), prefix) { key, value ->
-                    keys.add(key.also { it.attach(owner) })
-                    values.add(value.also { it.attach(owner) })
+                    keys.add(key.repeat(1, heads / kvHeads).also { it.attach(owner) })
+                    values.add(value.repeat(1, heads / kvHeads).also { it.attach(owner) })
                 }.reshape(-1).logSoftmax(0).also { it.attach(owner) }
             val length = prefix.shape[2] + ids.size
             QueryCache(length, keys, values, first, config.long("max_position_embeddings") - length)
@@ -319,18 +319,30 @@ internal class KGaPLlama(
             val q = rotate(weights.linear(input, "$layer.self_attn.q_proj", attentionBias).heads(heads, headWidth), cos, sin)
             val k = rotate(weights.linear(input, "$layer.self_attn.k_proj", attentionBias).heads(kvHeads, headWidth), cos, sin)
             val v = weights.linear(input, "$layer.self_attn.v_proj", attentionBias).heads(kvHeads, headWidth)
-            val cacheShape = Shape(batch, kvHeads, cache.length, headWidth)
-            val keys =
-                cache.keys[index]
-                    .broadcast(cacheShape)
-                    .concat(k, 2)
-                    .repeat(1, heads / kvHeads)
-            val values =
-                cache.values[index]
-                    .broadcast(cacheShape)
-                    .concat(v, 2)
-                    .repeat(1, heads / kvHeads)
-            val attended = text.add(weights.linear(attention(q, keys, values, mask), "$layer.self_attn.o_proj", attentionBias))
+            // Normalize jointly over both segments while keeping the shared prefix KV unbatched.
+            val prefixQueries = q.swapAxes(0, 1).reshape(heads, batch * width, headWidth)
+            val prefixScores =
+                prefixQueries
+                    .matMul(cache.keys[index].reshape(heads, cache.length, headWidth).swapAxes(1, 2))
+                    .reshape(heads, batch, width, cache.length)
+                    .swapAxes(0, 1)
+            val suffixScores = q.matMul(k.repeat(1, heads / kvHeads).swapAxes(2, 3))
+            val probabilities =
+                prefixScores
+                    .concat(suffixScores, 3)
+                    .div(sqrt(headWidth.toDouble()))
+                    .add(mask)
+                    .softmax(3)
+            val prefixProbabilities =
+                probabilities.get(":, :, :, 0:${cache.length}").swapAxes(0, 1).reshape(heads, batch * width, cache.length)
+            val prefixAttention =
+                prefixProbabilities
+                    .matMul(cache.values[index].reshape(heads, cache.length, headWidth))
+                    .reshape(heads, batch, width, headWidth)
+                    .swapAxes(0, 1)
+            val suffixAttention = probabilities.get(":, :, :, ${cache.length}:").matMul(v.repeat(1, heads / kvHeads))
+            val combined = prefixAttention.add(suffixAttention).swapAxes(1, 2).reshape(batch, width, heads * headWidth)
+            val attended = text.add(weights.linear(combined, "$layer.self_attn.o_proj", attentionBias))
             text = feedForward(attended, layer, mlpBias)
         }
         return outputLogits(text)
