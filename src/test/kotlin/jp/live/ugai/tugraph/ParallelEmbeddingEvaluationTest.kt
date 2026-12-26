@@ -13,7 +13,6 @@ import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.demo.evaluateEmbeddingSplits
 import jp.live.ugai.tugraph.eval.TriplePredictor
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 
@@ -31,7 +30,9 @@ class ParallelEmbeddingEvaluationTest {
 
     @Test
     fun cliCanDisableParallelEvaluation() {
-        assertFalse(parseEmbeddingOptions(arrayOf("--model", "distmult", "--parallel-eval", "false")).parallelEvaluation)
+        assertEquals(false, parseEmbeddingOptions(arrayOf("--model", "distmult", "--parallel-eval", "false")).parallelEvaluation)
+        assertEquals(true, parseEmbeddingOptions(arrayOf("--model", "distmult", "--parallel-eval", "true")).parallelEvaluation)
+        assertEquals(null, parseEmbeddingOptions(arrayOf("--model", "distmult", "--device", "gpu:0")).parallelEvaluation)
     }
 
     private fun compareEvaluation(device: Device) {
@@ -50,7 +51,7 @@ class ParallelEmbeddingEvaluationTest {
                     block.initialize(manager, DataType.FLOAT32, Shape(8, TRIPLE))
                     TriplePredictor(model).use { predictor ->
                         for (filtered in listOf(false, true)) {
-                            val options = EmbeddingRunOptions(name, device = device, filtered = filtered)
+                            val options = EmbeddingRunOptions(name, device = device, filtered = filtered, parallelEvaluation = true)
                             val splits = data.evaluationSplits()
                             val serial =
                                 evaluateEmbeddingSplits(model, manager, predictor, data, splits, options.copy(parallelEvaluation = false))
