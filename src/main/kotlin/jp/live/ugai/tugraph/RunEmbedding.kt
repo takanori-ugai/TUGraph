@@ -54,7 +54,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                 }
             },
         epochs = values["--epochs"]?.toInt() ?: NEPOCH,
-        device = values["--device"]?.let { Device.fromName(it) },
+        device = values["--device"]?.let(::parseEmbeddingDevice),
         filtered =
             when (values["--rank"]) {
                 null, "filtered" -> true
@@ -64,3 +64,12 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         seed = values["--seed"]?.toInt(),
     )
 }
+
+private fun parseEmbeddingDevice(value: String): Device =
+    if (value.startsWith("gpu:")) {
+        val index = value.removePrefix("gpu:").toIntOrNull()
+        require(index != null && index >= 0) { "GPU device must be gpu:<non-negative index>." }
+        Device.gpu(index)
+    } else {
+        Device.fromName(value)
+    }

@@ -22,6 +22,14 @@ import java.nio.file.Path
 
 class SharedEmbeddingDemoTest {
     @Test
+    fun parsesDocumentedGpuDeviceWithoutInitializingCuda() {
+        assertEquals(Device.gpu(0), parseEmbeddingOptions(arrayOf("--model", "rotate", "--device", "gpu:0")).device)
+        assertThrows(IllegalArgumentException::class.java) {
+            parseEmbeddingOptions(arrayOf("--model", "rotate", "--device", "gpu:-1"))
+        }
+    }
+
+    @Test
     fun everyRegisteredModelCanTrainAndRank() {
         assertEquals(14, embeddingModels.size)
         for (model in embeddingModels) {
