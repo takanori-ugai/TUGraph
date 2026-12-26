@@ -39,16 +39,22 @@ internal class NegativeSampler(
     fun sampleTransECorruptions(
         manager: NDManager,
         input: LongArray,
-    ): NDArray {
+    ): NDArray = manager.create(sampleTransECorruptionsHost(input), Shape(input.size.toLong() / TRIPLE, TRIPLE))
+
+    fun sampleTransECorruptionsHost(
+        input: LongArray,
+        checkCancelled: () -> Unit = {},
+    ): LongArray {
         require(numEntities > 1L) { "TransE corruption requires at least two entities." }
         val random = ThreadLocalRandom.current()
         val rows = input.copyOf()
         for (start in rows.indices step TRIPLE.toInt()) {
+            checkCancelled()
             val index = if (random.nextBoolean()) start else start + 2
             val replacement = random.nextLong(numEntities - 1)
             rows[index] = if (replacement < rows[index]) replacement else replacement + 1
         }
-        return manager.create(rows, Shape(input.size.toLong() / TRIPLE, TRIPLE))
+        return rows
     }
 
     fun hasBothCorruptions(triple: LongArray): Boolean =
@@ -65,22 +71,30 @@ internal class NegativeSampler(
         manager: NDManager,
         input: LongArray,
     ): NDArray {
-        val flat = input
+        val negatives = samplePairedHost(input)
+        return manager.create(negatives, Shape(negatives.size / TRIPLE, TRIPLE))
+    }
+
+    fun samplePairedHost(
+        flat: LongArray,
+        checkCancelled: () -> Unit = {},
+    ): LongArray {
         val negatives = LongArray(Math.multiplyExact(flat.size, 2))
         val random = ThreadLocalRandom.current()
         for (start in flat.indices step TRIPLE.toInt()) {
+            checkCancelled()
             val head = flat[start]
             val relation = flat[start + 1]
             val tail = flat[start + 2]
             val base = start * 2
-            negatives[base] = sampleReplacement(head, relation, tail, true, random)
+            negatives[base] = sampleReplacement(head, relation, tail, true, random, checkCancelled)
             negatives[base + 1] = relation
             negatives[base + 2] = tail
             negatives[base + 3] = head
             negatives[base + 4] = relation
-            negatives[base + 5] = sampleReplacement(head, relation, tail, false, random)
+            negatives[base + 5] = sampleReplacement(head, relation, tail, false, random, checkCancelled)
         }
-        return manager.create(negatives, Shape(input.size.toLong() / TRIPLE * 2, TRIPLE))
+        return negatives
     }
 
     private fun sampleReplacement(
@@ -89,6 +103,7 @@ internal class NegativeSampler(
         tail: Long,
         replaceHead: Boolean,
         random: ThreadLocalRandom,
+        checkCancelled: () -> Unit,
     ): Long {
         val original = if (replaceHead) head else tail
 
@@ -106,6 +121,7 @@ internal class NegativeSampler(
         check(available > 0) { "No valid DistMult replacement for ($head, $relation, $tail)." }
         var selected = random.nextLong(available)
         for (candidate in 0 until numEntities) {
+            if (candidate % 256L == 0L) checkCancelled()
             if (isAvailable(candidate)) {
                 if (selected == 0L) return candidate
                 selected--
@@ -120,6 +136,7 @@ internal class NegativeSampler(
         tail: Long,
         preferHead: Boolean,
         uniform: Boolean,
+        checkCancelled: () -> Unit,
     ): TripleKey? {
         val random = ThreadLocalRandom.current()
         val start = if (uniform) 0L else random.nextLong(numEntities)
@@ -134,6 +151,7 @@ internal class NegativeSampler(
                 remaining = random.nextLong(validCount)
             }
             for (offset in 0L until numEntities) {
+                if (offset % 256L == 0L) checkCancelled()
                 val id = (start + offset) % numEntities
                 val candidate = if (replaceHead) TripleKey(id, rel, tail) else TripleKey(head, rel, id)
                 if (id != original && candidate !in inputSet) {
@@ -150,6 +168,7 @@ internal class NegativeSampler(
         preferHead: Boolean,
         availableHeads: MutableMap<Pair<Long, Long>, LongArray>,
         availableTails: MutableMap<Pair<Long, Long>, LongArray>,
+        checkCancelled: () -> Unit,
     ): TripleKey {
         val headKey = triple.rel to triple.tail
         val tailKey = triple.head to triple.rel
@@ -175,6 +194,7 @@ internal class NegativeSampler(
                 LongArray(Math.toIntExact(choices + unchanged)).also { ids ->
                     var index = 0
                     for (id in 0 until numEntities) {
+                        if (id % 256L == 0L) checkCancelled()
                         if (candidate(id) !in inputSet) ids[index++] = id
                     }
                     cache[key] = ids
@@ -215,6 +235,19 @@ internal class NegativeSampler(
         keepBernoulliSide: Boolean = false,
         corruptHead: Boolean? = null,
     ): NDArray {
+        val negatives = sampleHost(flat, numNegatives, useBernoulli, keepBernoulliSide, corruptHead)
+        return manager.create(negatives, Shape(negatives.size / TRIPLE, TRIPLE))
+    }
+
+    /** Generate IDs without allocating any DJL resources. */
+    fun sampleHost(
+        flat: LongArray,
+        numNegatives: Int,
+        useBernoulli: Boolean,
+        keepBernoulliSide: Boolean = false,
+        corruptHead: Boolean? = null,
+        checkCancelled: () -> Unit = {},
+    ): LongArray {
         require(numEntities > 1L) { "numEntities must be > 1 for negative sampling, was $numEntities." }
         require(flat.size % TRIPLE == 0L) { "Input must contain complete triples." }
         val batchCount = flat.size / TRIPLE.toInt()
@@ -234,9 +267,10 @@ internal class NegativeSampler(
             val trd = flat[base + 2]
             val headProb = if (useBernoulli) bernoulliProb[sec] ?: 0.5f else 0.5f
             for (n in 0 until numNegatives) {
+                checkCancelled()
                 val negBase = (i * numNegatives + n) * TRIPLE.toInt()
                 if (corruptHead != null) {
-                    val candidate = sampleOnSide(TripleKey(fst, sec, trd), corruptHead, availableHeads, availableTails)
+                    val candidate = sampleOnSide(TripleKey(fst, sec, trd), corruptHead, availableHeads, availableTails, checkCancelled)
                     negatives[negBase] = candidate.head
                     negatives[negBase + 1] = candidate.rel
                     negatives[negBase + 2] = candidate.tail
@@ -275,7 +309,14 @@ internal class NegativeSampler(
                     negatives[negBase + 2] = checkTriplet.tail
                 } else {
                     val fallback =
-                        findNegative(fst, sec, trd, preferHead = !keepBernoulliSide || replaceHeadFlag, uniform = keepBernoulliSide)
+                        findNegative(
+                            fst,
+                            sec,
+                            trd,
+                            preferHead = !keepBernoulliSide || replaceHeadFlag,
+                            uniform = keepBernoulliSide,
+                            checkCancelled = checkCancelled,
+                        )
                     checkNotNull(fallback) { "No valid negative exists for ($fst, $sec, $trd)." }
                     negatives[negBase] = fallback.head
                     negatives[negBase + 1] = fallback.rel
@@ -283,6 +324,6 @@ internal class NegativeSampler(
                 }
             }
         }
-        return manager.create(negatives, Shape(totalNegatives, TRIPLE))
+        return negatives
     }
 }

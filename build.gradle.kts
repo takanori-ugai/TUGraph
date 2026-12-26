@@ -48,6 +48,7 @@ repositories {
 }
 
 dependencies {
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0")
     implementation("ai.djl:basicdataset:$v")
     implementation("ai.djl:api:$v")
 //    implementation("ai.djl.mxnet:mxnet-engine:$v")

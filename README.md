@@ -123,6 +123,12 @@ To run the DistMult FB15k protocol, provide three disjoint TSV splits in head, r
 
 This run uses 100 dimensions, 100 epochs, 10 mini-batches per epoch and AdaGrad with an initial learning rate of 0.1. It reports raw and filtered test MRR and Hits@10 averaged across head and tail prediction. Filtered evaluation uses known facts from all three splits.
 
+By default, a CPU coroutine prepares one batch of training IDs while DJL
+trains on the current batch. Set `TUGRAPH_PREFETCH_NEGATIVES=false` for
+sequential preparation, or pass `prefetchNegatives = false` when constructing
+`EmbeddingTrainer`. Interrupting the training thread cancels prefetch and can
+raise `InterruptedException`. Sequential preparation has no interrupt check.
+
 ## RotatE link prediction
 
 Run the [RotatE](https://arxiv.org/pdf/1902.10197) benchmark workflow with

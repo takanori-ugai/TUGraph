@@ -30,6 +30,12 @@ import jp.live.ugai.tugraph.eval.ResultEvalTransE
 import jp.live.ugai.tugraph.readLongIds
 import jp.live.ugai.tugraph.tripleIdCapacity
 import jp.live.ugai.tugraph.withValidatedTripleIds
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.Executors
 import java.util.concurrent.ThreadLocalRandom
 import kotlin.math.min
 
@@ -42,6 +48,7 @@ import kotlin.math.min
  * @param trainer DJL trainer configured with the model and optimizer.
  * @param epoch Number of epochs to train.
  * @param enableMatryoshka Enables Matryoshka loss for supported blocks when true.
+ * @param prefetchNegatives Prepares the next batch on a CPU worker while the current batch trains.
  */
 class EmbeddingTrainer(
     private val manager: NDManager,
@@ -50,6 +57,7 @@ class EmbeddingTrainer(
     private val trainer: Trainer,
     private val epoch: Int,
     private val enableMatryoshka: Boolean = false,
+    private val prefetchNegatives: Boolean = System.getenv("TUGRAPH_PREFETCH_NEGATIVES")?.toBoolean() ?: true,
 ) : java.io.Closeable {
     private val triples: LongArray
     private val validatedBounds: TripleIdBounds
@@ -233,13 +241,31 @@ class EmbeddingTrainer(
         validateInputs()
         require(batchSize > 0) { "Batch size must be positive." }
         val plan = buildTrainingPlan(batchSize)
+        if (prefetchNegatives && plan.numTriplesInt > plan.batchSize) {
+            // The caller can be on Dispatchers.Default. Sampling must have an independent worker.
+            Executors
+                .newSingleThreadExecutor { work -> Thread(work, "tugraph-negative-prefetch") }
+                .asCoroutineDispatcher()
+                .use { worker -> trainEpochs(plan, maxEpochs, shouldStop, onEpoch, worker) }
+        } else {
+            trainEpochs(plan, maxEpochs, shouldStop, onEpoch, null)
+        }
+    }
+
+    private fun trainEpochs(
+        plan: TrainingPlan,
+        maxEpochs: Int,
+        shouldStop: ((Int) -> Boolean)?,
+        onEpoch: (Int) -> Unit,
+        worker: CoroutineDispatcher?,
+    ) {
         val state = TrainingState()
         val logEvery = maxOf(1, maxEpochs / 500L)
         val updatesPerEpoch = (plan.numTriplesInt - 1) / plan.batchSize + 1
         val samplesPerEpoch =
             if (transE != null) updatesPerEpoch.toLong() * plan.batchSize else numOfTriples
         for (epochIndex in 1..maxEpochs) {
-            val epochLoss = trainEpoch(plan, state, epochIndex)
+            val epochLoss = trainEpoch(plan, state, epochIndex, worker)
             val trainAvg = epochLoss / samplesPerEpoch
             val checkValidation = epochIndex % plan.evalEvery == 0 || epochIndex == maxEpochs
             if (checkValidation && shouldStop == null) {
@@ -341,22 +367,105 @@ class EmbeddingTrainer(
         )
     }
 
+    private data class PreparedBatch(
+        val start: Int,
+        val end: Int,
+        val positives: LongArray,
+        val negatives: LongArray,
+    )
+
+    private fun prepareBatch(
+        plan: TrainingPlan,
+        batch: IntRange,
+        corruptHead: Boolean?,
+        checkCancelled: () -> Unit = {},
+    ): PreparedBatch {
+        val start = batch.first
+        val end = batch.last + 1
+        val positives =
+            if (transEBatchIndices != null) {
+                sampleTransEBatch(transEBatchIndices, plan.batchSize)
+            } else {
+                triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
+            }
+        val negatives =
+            when {
+                transE != null -> {
+                    sampler.sampleTransECorruptionsHost(positives, checkCancelled)
+                }
+
+                distMult != null -> {
+                    sampler.samplePairedHost(positives, checkCancelled)
+                }
+
+                else -> {
+                    sampler
+                        .sampleHost(
+                            positives,
+                            plan.numNegatives,
+                            plan.useBernoulli,
+                            keepBernoulliSide = plan.adapter.block is TransR,
+                            corruptHead = corruptHead,
+                            checkCancelled = checkCancelled,
+                        )
+                }
+            }
+        return PreparedBatch(start, end, positives, negatives)
+    }
+
     private fun trainEpoch(
         plan: TrainingPlan,
         state: TrainingState,
         epochIndex: Int,
+        worker: CoroutineDispatcher?,
     ): Float {
         if (plan.adapter.block is RotatE) shuffleRotateTriples()
         val batchesPerEpoch = (plan.numTriplesInt - 1) / plan.batchSize + 1
-        var batch = (epochIndex - 1L) * batchesPerEpoch
+        val firstBatch = (epochIndex - 1L) * batchesPerEpoch
+        if (worker != null) return trainPrefetchedEpoch(plan, state, firstBatch, worker)
         var epochLoss = 0f
-        for (rows in epochBatches(plan)) {
-            val end = rows.last + 1
-            transE?.normalize()
-            epochLoss += trainBatch(plan, state, rows.first, end, plan.rotateHeadBatch(batch++))
-            stepAndPostUpdate(plan, rows.first, end)
+        for ((index, batch) in epochBatches(plan).withIndex()) {
+            epochLoss += trainAndStep(plan, state, prepareBatch(plan, batch, plan.rotateHeadBatch(firstBatch + index)))
         }
         return epochLoss
+    }
+
+    private fun trainPrefetchedEpoch(
+        plan: TrainingPlan,
+        state: TrainingState,
+        firstBatch: Long,
+        worker: CoroutineDispatcher,
+    ): Float =
+        runBlocking {
+            var epochLoss = 0f
+            val batches = epochBatches(plan).iterator()
+            val first = batches.next()
+            var nextIndex = firstBatch
+
+            fun prefetch(
+                rows: IntRange,
+                index: Long,
+            ) = async(worker) { prepareBatch(plan, rows, plan.rotateHeadBatch(index)) { ensureActive() } }
+            var pending = prefetch(first, nextIndex++)
+            while (true) {
+                val batch = pending.await()
+                val next = if (batches.hasNext()) batches.next() else null
+                if (next != null) pending = prefetch(next, nextIndex++)
+                epochLoss += trainAndStep(plan, state, batch)
+                if (next == null) break
+            }
+            epochLoss
+        }
+
+    private fun trainAndStep(
+        plan: TrainingPlan,
+        state: TrainingState,
+        batch: PreparedBatch,
+    ): Float {
+        transE?.normalize()
+        val loss = trainBatch(plan, state, batch)
+        stepAndPostUpdate(plan, batch.start, batch.end)
+        return loss
     }
 
     private fun shuffleRotateTriples() {
@@ -417,20 +526,13 @@ class EmbeddingTrainer(
     private fun trainBatch(
         plan: TrainingPlan,
         state: TrainingState,
-        start: Int,
-        end: Int,
-        corruptHead: Boolean?,
+        batch: PreparedBatch,
     ): Float {
+        val (start, end, positives, negatives) = batch
         var batchLossSum = 0f
         manager.newSubManager().use { batchManager ->
-            val ids =
-                if (transEBatchIndices != null) {
-                    sampleTransEBatch(transEBatchIndices, plan.batchSize)
-                } else {
-                    triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
-                }
-            val sample = batchManager.create(ids, Shape((ids.size / TRIPLE.toInt()).toLong(), TRIPLE))
-            val negativeSample = sampleNegatives(batchManager, ids, plan, corruptHead)
+            val sample = batchManager.create(positives, Shape(positives.size / TRIPLE, TRIPLE))
+            val negativeSample = batchManager.create(negatives, Shape(negatives.size / TRIPLE, TRIPLE))
             trainer.newGradientCollector().use { gc ->
                 if (plan.adapter is HyperComplExAdapter) {
                     val hyperBlock = plan.adapter.block
