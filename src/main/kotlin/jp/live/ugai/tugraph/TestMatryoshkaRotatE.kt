@@ -10,10 +10,10 @@ import ai.djl.training.ParameterStore
 import ai.djl.training.listener.EpochTrainingListener
 import ai.djl.training.loss.Loss
 import ai.djl.training.tracker.Tracker
-import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.demo.newTrainer
 import jp.live.ugai.tugraph.eval.ResultEvalRotatE
+import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.DenseAdagrad
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import jp.live.ugai.tugraph.train.HingeLossLoggingListener
@@ -61,7 +61,7 @@ fun main() {
         }
         println(trainer.trainingResult)
 
-        val predictor = model.newPredictor(NoopTranslator())
+        val predictor = TriplePredictor(model)
 
         // Matryoshka scores using nested dimensions on RotatE triples.
         val matryoshkaDims = MATRYOSHKA_ROTATE_DIMS

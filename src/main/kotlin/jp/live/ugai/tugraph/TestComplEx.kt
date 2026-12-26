@@ -8,9 +8,9 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.loss.Loss
 import ai.djl.training.tracker.Tracker
-import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.eval.ResultEvalComplEx
+import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.ComplExTrainer
 import jp.live.ugai.tugraph.train.DenseAdagrad
 import jp.live.ugai.tugraph.train.TripleKey
@@ -68,7 +68,7 @@ internal fun runComplExDemo(args: Array<String>) {
                 }
             }
 
-            model.newPredictor(NoopTranslator(), manager.device).use { predictor ->
+            TriplePredictor(model).use { predictor ->
                 for (filtered in if (paper) listOf(false, true) else listOf(false)) {
                     ResultEvalComplEx(
                         test.inputList,
@@ -105,7 +105,7 @@ private fun trainWithValidation(
         val bestRelations = relations.duplicate().also { it.attach(snapshots) }
         var bestMrr = Double.NEGATIVE_INFINITY
         var bestEpoch = 0
-        model.newPredictor(NoopTranslator(), manager.device).use { predictor ->
+        TriplePredictor(model).use { predictor ->
             for (epoch in 1..PAPER_MAX_EPOCHS) {
                 trainer.trainEpoch(manager)
                 if (epoch % PAPER_VALIDATION_INTERVAL != 0) continue

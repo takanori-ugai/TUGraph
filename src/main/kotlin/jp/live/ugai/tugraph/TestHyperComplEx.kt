@@ -10,10 +10,10 @@ import ai.djl.training.listener.EpochTrainingListener
 import ai.djl.training.loss.Loss
 import ai.djl.training.optimizer.Adam
 import ai.djl.training.tracker.Tracker
-import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.demo.newTrainer
 import jp.live.ugai.tugraph.eval.ResultEvalHyperComplEx
+import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import jp.live.ugai.tugraph.train.HingeLossLoggingListener
 
@@ -78,7 +78,7 @@ fun main() {
         hyperComplEx.getEntitiesC().use { println(it) }
         hyperComplEx.getEntitiesE().use { println(it) }
 
-        val predictor = model.newPredictor(NoopTranslator())
+        val predictor = TriplePredictor(model)
         val test = manager.create(longArrayOf(1, 1, 2))
         test.use {
             println(predictor.predict(NDList(it)).singletonOrThrow())
