@@ -175,14 +175,7 @@ class ResultEvalHyperComplEx(
                                             }
                                         scores.use { sc ->
                                             requireFiniteScores(sc)
-                                            val countBetterNd =
-                                                if (higherIsBetter) {
-                                                    sc.gt(trueScore).sum(intArrayOf(1))
-                                                } else {
-                                                    sc.lt(trueScore).sum(intArrayOf(1))
-                                                }
-                                            countBetter.addi(countBetterNd)
-                                            countBetterNd.close()
+                                            accumulateBetter(countBetter, sc, trueScore, trueEntityCol, batch.trueIds, chunkStart)
                                         }
                                     }
                                 }

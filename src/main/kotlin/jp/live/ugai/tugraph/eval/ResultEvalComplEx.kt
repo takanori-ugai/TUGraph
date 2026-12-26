@@ -102,7 +102,8 @@ class ResultEvalComplEx(
                         b = b,
                         trueScore = trueScore,
                         countBetter = countBetter,
-                        higherIsBetter = higherIsBetter,
+                        targetIds = trueEntityCol,
+                        hostTargetIds = batch.trueIds,
                         chunkSize = chunkSize,
                         numEntitiesInt = numEntitiesInt,
                         batchManager = batchManager,
@@ -125,7 +126,7 @@ class ResultEvalComplEx(
      *
      * Processes `entities` in chunks of up to `chunkSize`, computes ComplEx-style scores for each chunk using
      * the provided score components `a` and `b`, compares those scores to `trueScore` according to
-     * `higherIsBetter`, and increments `countBetter` (in-place) by the number of entities in each chunk
+     * the ranking direction, and increments `countBetter` (in-place) by the number of entities in each chunk
      * whose score is strictly better than the true score for each example.
      *
      * @param entities 2-D array of all entity embeddings shaped (numEntities, embeddingDim).
@@ -135,7 +136,8 @@ class ResultEvalComplEx(
      * @param b Second score component for the batch shaped (batchSize, embeddingHalfDim).
      * @param trueScore True entity scores shaped (batchSize, 1) used as the comparison baseline.
      * @param countBetter 1-D integer array shaped (batchSize) that is updated in-place with counts of better-scoring entities.
-     * @param higherIsBetter If `true`, an entity is counted when its score is greater than `trueScore`; otherwise when it is less.
+     * @param targetIds Column of target entity IDs to exclude.
+     * @param hostTargetIds The same IDs on the host, for checking chunk membership.
      * @param chunkSize Maximum number of entities processed per chunk to limit memory usage.
      * @param numEntitiesInt Total number of entities to iterate over (as an Int).
      * @param batchManager NDManager used to create sub-managers for chunk-scoped tensors.
@@ -148,7 +150,8 @@ class ResultEvalComplEx(
         b: NDArray,
         trueScore: NDArray,
         countBetter: NDArray,
-        higherIsBetter: Boolean,
+        targetIds: NDArray,
+        hostTargetIds: IntArray,
         chunkSize: Int,
         numEntitiesInt: Int,
         batchManager: NDManager,
@@ -168,14 +171,7 @@ class ResultEvalComplEx(
                 val sc2 = b.matMul(eiT).also { it.attach(chunkManager) }
                 sc.addi(sc2)
                 if (checkFiniteScores) checkFinite(sc) else requireFiniteScores(sc)
-                val cmp =
-                    if (higherIsBetter) {
-                        sc.gt(trueScore)
-                    } else {
-                        sc.lt(trueScore)
-                    }.also { it.attach(chunkManager) }
-                val countBetterNd = cmp.sum(intArrayOf(1)).also { it.attach(chunkManager) }
-                countBetter.addi(countBetterNd)
+                accumulateBetter(countBetter, sc, trueScore, targetIds, hostTargetIds, chunkStart)
             }
             chunkStart = chunkEnd
         }
