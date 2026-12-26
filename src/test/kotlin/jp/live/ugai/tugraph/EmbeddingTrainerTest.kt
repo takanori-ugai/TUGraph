@@ -456,27 +456,21 @@ class EmbeddingTrainerTest {
 
     @Test
     fun testEmbeddingTrainerLossDecreases() {
-        val triples =
-            manager.create(
-                longArrayOf(
-                    0,
-                    0,
-                    1,
-                    1,
-                    1,
-                    2,
-                    2,
-                    0,
-                    1,
-                ),
-            )
-        val numEntities = 3L
-        val numEdges = 2L
-        val dim = 16L
+        // Either corruption yields a self-loop with the same TransE energy.
+        val triples = manager.create(longArrayOf(0, 0, 1), Shape(1, TRIPLE))
+        val numEntities = 2L
         val epochs = 10
         val transE =
-            TransE(numEntities, numEdges, dim).also {
-                it.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
+            TransE(numEntities, 1, 2).also {
+                it.initialize(manager, DataType.FLOAT32, triples.shape)
+                it.parameters
+                    .get("entities")
+                    .array
+                    .set(floatArrayOf(1f, 0f, -1f, 0f))
+                it.parameters
+                    .get("edges")
+                    .array
+                    .set(floatArrayOf(0f, 0f))
             }
         val model = Model.newInstance("transe").also { it.block = transE }
         val config =
@@ -497,11 +491,7 @@ class EmbeddingTrainerTest {
         embeddingTrainer.training()
         val firstLoss = embeddingTrainer.lossList[0]
         val lastLoss = embeddingTrainer.lossList[epochs - 1]
-        // Loss should generally decrease over training (with some tolerance for fluctuation)
-        assertTrue(
-            lastLoss <= firstLoss * 1.5f,
-            "Loss should not increase significantly over training: first=$firstLoss, last=$lastLoss",
-        )
+        assertTrue(lastLoss < firstLoss, "Training should reduce loss: first=$firstLoss, last=$lastLoss")
         embeddingTrainer.close()
         trainer.close()
         model.close()
