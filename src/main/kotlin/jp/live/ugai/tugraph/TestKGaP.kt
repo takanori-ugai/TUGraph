@@ -1,13 +1,12 @@
 package jp.live.ugai.tugraph
 
-import ai.djl.Model
 import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer
 import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDArrays
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
-import ai.djl.training.ParameterStore
+import jp.live.ugai.tugraph.kgap.KGaPBert
 import jp.live.ugai.tugraph.kgap.KGaPGraph
 import jp.live.ugai.tugraph.kgap.KGaPPrompt
 import jp.live.ugai.tugraph.train.TripleKey
@@ -53,33 +52,28 @@ private fun encodeKGaPText(
     descriptions: List<String>,
     batchSize: Int,
 ): NDArray =
-    HuggingFaceTokenizer.newInstance(bundle.resolve("encoder-tokenizer/tokenizer.json")).use { tokenizer ->
-        Model.newInstance("encoder", manager.device, "PyTorch").use { model ->
-            model.load(bundle, "encoder")
-            manager.newSubManager().use { scope ->
-                val batches =
-                    descriptions.chunked(batchSize).map { texts ->
+    manager.newSubManager().use { encoderManager ->
+        val directory = bundle.resolve("encoder")
+        val encoder = KGaPBert(encoderManager, directory)
+        HuggingFaceTokenizer.newInstance(directory.resolve("tokenizer.json")).use { tokenizer ->
+            val batches =
+                descriptions.chunked(batchSize).map { texts ->
+                    encoderManager.newSubManager().use { scope ->
                         val rows = texts.map { tokenizer.encode(it, true, false).ids.take(128) }
                         val width = rows.maxOf { it.size }.coerceAtLeast(1)
                         val ids = LongArray(rows.size * width)
                         val mask = LongArray(ids.size)
                         rows.forEachIndexed { i, tokens ->
-                            tokens.forEachIndexed { j, id ->
-                                ids[i * width + j] = id
-                                mask[i * width + j] = 1
-                            }
+                            tokens.forEachIndexed { j, id -> ids[i * width + j] = id }
+                            mask.fill(1, i * width, i * width + tokens.size)
                         }
                         val shape = Shape(rows.size.toLong(), width.toLong())
-                        model.block
-                            .forward(
-                                ParameterStore(scope, false),
-                                NDList(scope.create(ids, shape), scope.create(mask, shape)),
-                                false,
-                            ).singletonOrThrow()
-                            .also { it.attach(scope) }
+                        encoder
+                            .encode(scope, scope.create(ids, shape), scope.create(mask, shape))
+                            .also { it.attach(encoderManager) }
                     }
-                NDArrays.concat(NDList(batches)).also { it.attach(manager) }
-            }
+                }
+            NDArrays.concat(NDList(batches)).also { it.attach(manager) }
         }
     }
 

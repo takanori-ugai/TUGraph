@@ -1,18 +1,15 @@
 package jp.live.ugai.tugraph.kgap
 
-import ai.djl.Model
 import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer
 import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
-import ai.djl.training.ParameterStore
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.train.TripleKey
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.Properties
 
 internal class KGaPPrompt(
     private val manager: NDManager,
@@ -22,20 +19,14 @@ internal class KGaPPrompt(
     private val relations: List<String>,
     private val prefixLength: Long,
 ) : AutoCloseable {
-    private val config = Properties().also { props -> Files.newInputStream(bundle.resolve("decoder.properties")).use(props::load) }
-    private val layers = config.getProperty("layers").toLong()
-    private val hidden = config.getProperty("hidden").toLong()
-    private val bos = config.getProperty("bos").toLong()
-    private val eos = config.getProperty("eos").toLong()
-    private val pad = config.getProperty("pad").toLong()
-    private val tokenizer = HuggingFaceTokenizer.newInstance(bundle.resolve("decoder-tokenizer/tokenizer.json"))
-    private val model =
-        Model.newInstance("decoder", manager.device, "PyTorch").also { model ->
-            model.load(bundle, "decoder", mapOf("trainParam" to "true"))
-            model.block.parameters
-                .values()
-                .forEach { it.array.setRequiresGradient(false) }
-        }
+    private val directory = bundle.resolve("decoder")
+    private val model = KGaPLlama(manager, directory)
+    private val layers = model.layers
+    private val hidden = model.hidden
+    private val tokenizer = HuggingFaceTokenizer.newInstance(directory.resolve("tokenizer.json"))
+    private val bos = model.tokenId(tokenizer, "bos") ?: -1
+    private val eos = requireNotNull(model.tokenId(tokenizer, "eos")) { "Llama must define an EOS token." }
+    private val pad = model.tokenId(tokenizer, "pad") ?: eos
     private val graphWidth = embeddings[0].shape[2]
     private val groups = embeddings[0].shape[1] + 1
     private val weights =
@@ -102,12 +93,7 @@ internal class KGaPPrompt(
                 .swapAxes(1, 2)
                 .reshape(rows.size.toLong(), layers, groups * prefixLength, hidden)
         val shape = Shape(rows.size.toLong(), width.toLong())
-        // DJL inference mode creates tensors incompatible with the traced decoder.
-        val logits =
-            model.block
-                .forward(ParameterStore(scope, false), NDList(scope.create(ids, shape), scope.create(mask, shape), prefix), true)
-                .singletonOrThrow()
-                .also { it.attach(scope) }
+        val logits = model.logits(scope, scope.create(ids, shape), scope.create(mask, shape), prefix)
         val logScores = logits.get(":, 0:${width - 1}, :").logSoftmax(2)
         val outputShape = Shape(rows.size.toLong(), (width - 1).toLong())
         val selected = logScores.gather(scope.create(labels).reshape(rows.size.toLong(), (width - 1).toLong(), 1), 2)
@@ -142,7 +128,6 @@ internal class KGaPPrompt(
     }
 
     override fun close() {
-        model.close()
         tokenizer.close()
     }
 }

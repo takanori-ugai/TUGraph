@@ -126,17 +126,22 @@ Tests use JUnit Jupiter and Gradle generates a JaCoCo coverage report after the 
 ## KGaP
 
 The [KGaP](https://doi.org/10.1016/j.is.2026.102701) example runs graph learning,
-layerwise prompt training, and filtered link prediction in Kotlin/DJL. A model
-preparation script converts the pretrained BERT encoder and Llama decoder to
-TorchScript, preserving the decoder's input gradients for prompt training.
+layerwise prompt training, and filtered link prediction in Kotlin/DJL.
+Place a Hugging Face BERT checkpoint under `backbones/encoder/` and a Llama
+checkpoint under `backbones/decoder/`. Each directory needs `config.json`,
+`tokenizer.json`, and either `model.safetensors` or the safetensors index
+and all of its shards. Include `tokenizer_config.json` when the decoder defines
+its special tokens there. The runner loads these files directly.
 
 ```sh
-python -m pip install -r kgap/requirements.txt
-python kgap/export_models.py --encoder bert-base-uncased \
-  --llama /path/to/llama-checkpoint --output build/kgap/backbones
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestKGaP \
-  --args="train.tsv valid.tsv test.tsv entities.tsv relations.tsv build/kgap/backbones build/kgap/model.params"
+  --args="train.tsv valid.tsv test.tsv entities.tsv relations.tsv backbones build/kgap/model.params"
 ```
+
+The runner supports BERT with absolute position embeddings and GELU, and
+Llama with standard or Llama 3 rotary embeddings and SiLU. It loads F32,
+F16, and BF16 weights as FP32 tensors. Provision memory for the FP32 decoder
+weights and the training activations.
 
 The split format is zero-based `head relation tail`. Both description files
 use `ID<TAB>description` with consecutive IDs. Entity descriptions also serve
