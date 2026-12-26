@@ -10,6 +10,7 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.nn.AbstractBlock
 import ai.djl.nn.Parameter
 import ai.djl.training.ParameterStore
+import ai.djl.training.initializer.Initializer
 import ai.djl.training.initializer.UniformInitializer
 import ai.djl.training.initializer.XavierInitializer
 import ai.djl.util.PairList
@@ -136,27 +137,12 @@ class HyperComplEx(
                     .setName("attnW")
                     .setType(Parameter.Type.WEIGHT)
                     .optShape(Shape(numEdge, 3))
-                    .build(),
+                    .optInitializer(
+                        Initializer { manager, shape, dataType ->
+                            manager.randomUniform(0f, 1f, shape, dataType)
+                        },
+                    ).build(),
             )
-    }
-
-    override fun initialize(
-        manager: ai.djl.ndarray.NDManager,
-        dataType: ai.djl.ndarray.types.DataType?,
-        vararg inputShapes: Shape?,
-    ) {
-        super.initialize(manager, dataType, *inputShapes)
-        val attnArr = getParameters().get("attnW").array
-        val init =
-            manager.randomUniform(
-                0.0f,
-                1.0f,
-                attnArr.shape,
-                attnArr.dataType,
-                attnArr.device,
-            )
-        init.copyTo(attnArr)
-        init.close()
     }
 
     /**
@@ -208,6 +194,7 @@ class HyperComplEx(
         parameterStore: ParameterStore,
         training: Boolean,
     ): ScoreParts {
+        validateTripleIds(input, numEnt, numEdge)
         val device = input.device
         val attnArr = parameterStore.getValue(attnW, device, training)
         val numTriples = input.size() / TRIPLE

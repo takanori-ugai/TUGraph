@@ -9,12 +9,12 @@ import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.loss.Loss
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
-import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.demo.newTrainer
 import jp.live.ugai.tugraph.eval.NonFiniteTransEScore
 import jp.live.ugai.tugraph.eval.ResultEvalTransE
 import jp.live.ugai.tugraph.eval.ResultEvalTransR
+import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import jp.live.ugai.tugraph.train.TripleKey
 
@@ -75,7 +75,7 @@ internal fun runTransRDemo(args: Array<String>) {
             }
 
             val knownTriples = training.inputList + validation?.inputList.orEmpty() + test.inputList
-            model.newPredictor(NoopTranslator(), manager.device).use { predictor ->
+            TriplePredictor(model).use { predictor ->
                 val modes = if (paperSettings) listOf(false, true) else listOf(false)
                 for (filtered in modes) {
                     ResultEvalTransR(
@@ -132,7 +132,7 @@ internal fun pretrainForTransR(
         var bestRank = Double.POSITIVE_INFINITY
         var bestEpoch = 0
         var checksWithoutImprovement = 0
-        model.newPredictor(NoopTranslator(), manager.device).use { predictor ->
+        TriplePredictor(model).use { predictor ->
             trainer.trainingWithValidation { epoch ->
                 val rank =
                     try {
