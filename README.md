@@ -105,6 +105,15 @@ With no held-out split, the results are labeled as training data.
 TransE uses validation for early stopping, and RotatE restores its best validation checkpoint.
 Validation rankings are also reported after training. For TransE and DistMult, head and tail evaluation after training runs concurrently by default on CPU and GPU when a split has at least 16 queries. Use `--parallel-eval false` or `EmbeddingRunOptions(parallelEvaluation = false)` for sequential scoring. Use `--rank raw` to include other known facts among the candidates. `--seed` sets DJL's seed and the run-specific random generator for ConvE, KGaP, and CustomizE. The shared trainer's negative sampler retains its own random draws.
 
+To initialize TransD from trained TransE embeddings, run TransE with
+`--transe-output transe.params`, then run TransD with
+`--transd-init-transe transe.params`. Use the same entity and relation ID
+mapping, training triples, and embedding dimensions for both runs. The checkpoint
+verifies the numeric training triples independently of their order in the file.
+From Kotlin, set
+`EmbeddingRunOptions.transeOutput` or `EmbeddingRunOptions.transdInitTransE`
+to the corresponding path.
+
 For the same run from Kotlin, pass an `EmbeddingRunOptions` instance to `runEmbedding`.
 
 ```kotlin
