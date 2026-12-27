@@ -69,6 +69,9 @@ internal class KGaPGraph(
                 ?.values()
                 .orEmpty()
                 .map { it.array }
+
+    internal fun parameterDataTypes() = weights.map { it.dataType }
+
     private val optimizer = Optimizer.adam().optLearningRateTracker(Tracker.fixed(0.0001f)).build()
 
     private data class Neighborhood(

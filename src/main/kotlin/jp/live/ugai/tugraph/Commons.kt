@@ -75,7 +75,7 @@ const val HYPERCOMPLEX_ENTITY_SHARDS = 4
 const val HYPERCOMPLEX_RELATION_SHARDS = 1
 
 /** Enable mixed-precision training for HyperComplEx. */
-const val HYPERCOMPLEX_MIXED_PRECISION = true
+const val HYPERCOMPLEX_MIXED_PRECISION = false
 
 /** Loss scale for mixed-precision HyperComplEx training. */
 const val HYPERCOMPLEX_LOSS_SCALE = 1024.0f
