@@ -35,6 +35,13 @@ data class TuckERRunOptions(
     }
 }
 
+internal fun TuckERRunOptions.effectiveBatchSize(numEntities: Int): Int {
+    // Bound each FP32 batch tensor independently. Allow a single query even if it exceeds a budget.
+    val candidateLimit = 1_000_000 / numEntities
+    val matrixLimit = 8_000_000L / entityDimension / entityDimension
+    return minOf(batchSize.toLong(), candidateLimit.toLong(), matrixLimit).coerceAtLeast(1).toInt()
+}
+
 internal fun runTuckER(
     manager: NDManager,
     data: EmbeddingDataset,
@@ -44,7 +51,7 @@ internal fun runTuckER(
     val settings = options.tucker ?: TuckERRunOptions()
     val random = options.seed?.let(::Random) ?: Random.Default
     val entities = Math.toIntExact(data.numEntities)
-    val batchSize = minOf(settings.batchSize, (1_000_000 / entities).coerceAtLeast(1))
+    val batchSize = settings.effectiveBatchSize(entities)
     val shape = Shape(batchSize.toLong(), 2)
     val train = data.train.inputList
     val targets = groupConvEQueries(train + train.map { (h, r, t) -> longArrayOf(t, r + data.numRelations, h) }).entries.toList()

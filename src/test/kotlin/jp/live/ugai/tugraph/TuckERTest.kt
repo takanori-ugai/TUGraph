@@ -8,6 +8,8 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
 import jp.live.ugai.tugraph.demo.EvaluationSplit
 import jp.live.ugai.tugraph.demo.TripleLinks
+import jp.live.ugai.tugraph.demo.TuckERRunOptions
+import jp.live.ugai.tugraph.demo.effectiveBatchSize
 import jp.live.ugai.tugraph.demo.rankAllCandidates
 import jp.live.ugai.tugraph.train.TripleKey
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -15,6 +17,15 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class TuckERTest {
+    @Test
+    fun limitsCandidateAndRelationMatrixMemoryIndependently() {
+        val defaults = TuckERRunOptions()
+        assertEquals(128, defaults.effectiveBatchSize(3))
+        assertEquals(66, defaults.effectiveBatchSize(14_951))
+        assertEquals(7, defaults.copy(entityDimension = 1024).effectiveBatchSize(3))
+        assertEquals(1, defaults.copy(entityDimension = 4096).effectiveBatchSize(3))
+    }
+
     @Test
     fun contractsAnAsymmetricCoreWithDistinctEntityAndRelationDimensions() {
         NDManager.newBaseManager(Device.cpu()).use { manager ->

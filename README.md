@@ -350,3 +350,9 @@ The common runner reports head and tail MRR and Hits@1/3/10/100.
 
 Use `EmbeddingRunOptions.tucker` in Kotlin to set the embedding dimensions, dropout rates, learning rate,
 decay, batch size, or label smoothing through `TuckERRunOptions`.
+
+The runner caps the effective batch size using both the candidate score matrix
+(one million FP32 values per batch) and the contracted relation matrices
+(eight million FP32 values per batch). At least one query is processed at a
+time. For example, 1,024 entity dimensions cap the batch at seven queries even
+for a small graph.
