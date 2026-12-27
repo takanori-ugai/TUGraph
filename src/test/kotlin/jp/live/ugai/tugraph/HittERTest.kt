@@ -1,11 +1,13 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.Device
+import ai.djl.ndarray.NDManager
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.EvaluationSplit
 import jp.live.ugai.tugraph.demo.HittERNeighborhoods
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.runEmbedding
+import jp.live.ugai.tugraph.train.HittERAdamax
 import jp.live.ugai.tugraph.train.TripleKey
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -17,14 +19,27 @@ import kotlin.random.Random
 
 class HittERTest {
     @Test
-    fun neighborhoodIncludesReciprocalEdgesAndExcludesTheTrainingTarget() {
+    fun neighborhoodUsesDirectionalRelationIdsAndLatestEdgePerPair() {
         val direct = TripleKey(0, 0, 1)
         val other = TripleKey(0, 1, 1)
         val remaining = TripleKey(0, 1, 2)
         val graph = HittERNeighborhoods(listOf(direct, other, remaining, direct), 3, 2, 42)
-        assertEquals(setOf(graph.inverse(direct), graph.inverse(other)), graph.sample(1, null, 8, null).toSet())
-        assertEquals(listOf(remaining), graph.sample(0, 1, 8, Random(42)))
-        assertEquals(emptyList<TripleKey>(), graph.sample(2, 0, 8, Random(42)))
+        assertEquals(listOf(TripleKey(1, 0, 0)), graph.sample(1, 8, null))
+        assertEquals(setOf(graph.targetEdge(direct), graph.targetEdge(remaining)), graph.sample(0, 8, Random(42)).toSet())
+        assertEquals(listOf(TripleKey(2, 1, 0)), graph.sample(2, 8, null))
+    }
+
+    @Test
+    fun adamaxUsesWarmupAndClippedGradient() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val weight = manager.create(floatArrayOf(2f))
+            val grad = manager.create(floatArrayOf(3f))
+            val optimizer = HittERAdamax(totalSteps = 10, peakLearningRate = 0.01f)
+            optimizer.update("weight", weight, grad)
+            assertEquals(2f, weight.getFloat(0), 1e-7f)
+            optimizer.update("weight", weight, grad)
+            assertEquals(1.9979f, weight.getFloat(0), 1e-6f)
+        }
     }
 
     @Test
@@ -42,7 +57,7 @@ class HittERTest {
                     valid = valid.toString(),
                     test = test.toString(),
                     device = Device.cpu(),
-                    epochs = 1,
+                    epochs = 2,
                     seed = 42,
                     hitter = HittERRunOptions(dimension = 8, heads = 2, entityLayers = 1, contextLayers = 1, neighbors = 2, batchSize = 4),
                 ),

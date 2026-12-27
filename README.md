@@ -319,19 +319,24 @@ evaluation require substantial compute on benchmark-scale graphs.
 entity–relation pairs and contextualize each query with a second Transformer.
 It trains reciprocal queries for head prediction and uses all entities in the
 classification loss. The optional masked-entity recovery task shares the entity
-embedding table with link prediction. HittER removes the target entity from
-training neighborhoods and uses only training facts to construct context.
+embedding table with link prediction. HittER masks the target edge in training neighborhoods and uses only training
+facts to construct context.
 
 ```bash
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
   --args="--model hitter --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --device gpu:0"
 ```
 
-The default uses a 3-layer entity encoder and a 6-layer context encoder with
-8 heads and hidden size 320. The common runner uses Adam at a fixed learning
-rate and evaluates after the requested epochs. From Kotlin, set
-`EmbeddingRunOptions.hitter` to a `HittERRunOptions` instance to configure the
-architecture, neighborhood and masked-entity recovery.
+The model defaults follow the authors' published FB15k-237 configuration with
+a 3-layer entity encoder, a 6-layer context encoder, 8 heads, hidden size 320
+and up to 50 neighbors. A batch of 512 original triples contributes both
+prediction directions to one Adamax update. The schedule warms up over the
+first 10% of updates and decays linearly afterwards. Half of the query entities
+are masked during training. The default loss uses unsmoothed cross-entropy
+without the optional entity-recovery loss, following the released configuration.
+The runner checks validation MRR each epoch and restores the best parameters.
+Set `--epochs` explicitly for the experiment budget. From Kotlin, use
+`EmbeddingRunOptions.hitter` to configure architecture and training.
 
 ## CustomizE
 

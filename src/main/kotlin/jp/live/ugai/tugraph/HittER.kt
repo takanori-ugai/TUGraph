@@ -46,7 +46,25 @@ internal class HittER(
     private val pairTypes = table("pairTypes", 3)
     private val contextTypes = table("contextTypes", 3)
     private val entityEncoder = List(entityLayers) { addChildBlock("entity$it", HittERLayer(width, heads)) }
-    private val contextEncoder = List(contextLayers) { addChildBlock("context$it", HittERLayer(width, heads)) }
+    private val contextEncoder = List(contextLayers) { addChildBlock("context$it", HittERLayer(width, heads, upper = true)) }
+    private val pairInputNorm =
+        addChildBlock(
+            "pairInputNorm",
+            LayerNorm
+                .builder()
+                .axis(2)
+                .optEpsilon(1e-12f)
+                .build(),
+        )
+    private val contextInputNorm =
+        addChildBlock(
+            "contextInputNorm",
+            LayerNorm
+                .builder()
+                .axis(2)
+                .optEpsilon(1e-12f)
+                .build(),
+        )
 
     override fun initializeChildBlocks(
         manager: NDManager,
@@ -55,9 +73,11 @@ internal class HittER(
     ) {
         val shape = Shape(1, 3, width.toLong())
         for (layer in entityEncoder + contextEncoder) layer.initialize(manager, dataType, shape)
+        pairInputNorm.initialize(manager, dataType, shape)
+        contextInputNorm.initialize(manager, dataType, shape)
     }
 
-    override fun getOutputShapes(inputs: Array<Shape>): Array<Shape> = Array(2) { Shape(inputs[0][0], numEntities) }
+    override fun getOutputShapes(inputs: Array<Shape>): Array<Shape> = Array(2) { Shape(inputs[2][0], numEntities) }
 
     override fun forwardInternal(
         parameterStore: ParameterStore,
@@ -65,14 +85,15 @@ internal class HittER(
         training: Boolean,
         params: PairList<String, Any>?,
     ): NDList {
-        val (entityIds, relationIds, present) = inputs
+        val (entityIds, relationIds, present, pairOrder) = inputs
         val owner = entityIds.manager
         val device = entityIds.device
-        val batch = entityIds.shape[0]
-        val pairs = entityIds.shape[1]
+        val batch = present.shape[0]
+        val pairs = present.shape[1]
+        val activePairs = entityIds.size()
         val dim = width.toLong()
         return owner.newSubManager().use { scope ->
-            scope.tempAttachAll(entityIds, relationIds, present)
+            scope.tempAttachAll(entityIds, relationIds, present, pairOrder)
 
             fun weights(parameter: Parameter) = parameterStore.getValue(parameter, device, training)
 
@@ -80,13 +101,14 @@ internal class HittER(
             val entityTokens = entityTable.get(entityIds.reshape(-1)).also { it.attach(scope) }
             val relationTokens = weights(relations).get(relationIds.reshape(-1)).also { it.attach(scope) }
             val specialTokens = weights(specials).get(":, :").also { it.attach(scope) }
-            val cls = specialTokens.get("0").reshape(1, 1, dim).broadcast(Shape(batch * pairs, 1, dim))
+            val cls = specialTokens.get("0").reshape(1, 1, dim).broadcast(Shape(activePairs, 1, dim))
             val lowerTypes = weights(pairTypes).get(":, :").also { it.attach(scope) }
             val tokens = cls.concat(entityTokens.expandDims(1), 1).concat(relationTokens.expandDims(1), 1).add(lowerTypes)
-            var lower = Dropout.dropout(tokens, 0.6f, training).head()
+            val pairInput = Dropout.dropout(tokens, 0.6f, training).head()
+            var lower = pairInputNorm.forward(parameterStore, NDList(pairInput), training).head()
             for (layer in entityEncoder) lower = layer.encode(parameterStore, lower, null, training)
 
-            val pairsEncoded = lower.get(":, 0, :").reshape(batch, pairs, dim)
+            val pairsEncoded = lower.get(":, 0, :").get(pairOrder).reshape(batch, pairs, dim)
             val global = specialTokens.get("1").reshape(1, 1, dim).broadcast(Shape(batch, 1, dim))
             val typeIds = scope.create(LongArray(pairs.toInt() + 1) { index -> minOf(index, 2).toLong() })
             val upperTypes = weights(contextTypes).get(typeIds).also { it.attach(scope) }
@@ -97,13 +119,15 @@ internal class HittER(
                     .sub(1f)
                     .mul(1e9f)
                     .reshape(batch, 1, 1, pairs + 1)
-            var context = global.concat(pairsEncoded, 1).add(upperTypes)
+            val contextInput = Dropout.dropout(global.concat(pairsEncoded, 1).add(upperTypes), 0.1f, training).head()
+            var context = contextInputNorm.forward(parameterStore, NDList(contextInput), training).head()
             for (layer in contextEncoder) context = layer.encode(parameterStore, context, padding, training)
 
-            val vocabulary = entityTable.get("0:$numEntities, :").also { it.attach(scope) }.transpose()
-            val link = context.get(":, 0, :").matMul(vocabulary).also { it.attach(owner) }
+            val vocabulary = entityTable.get("0:$numEntities, :").also { it.attach(scope) }
+            val candidates = Dropout.dropout(vocabulary, 0.6f, training).head().transpose()
+            val link = context.get(":, 0, :").matMul(candidates).also { it.attach(owner) }
             if (training) {
-                val recovery = context.get(":, 1, :").matMul(vocabulary).also { it.attach(owner) }
+                val recovery = context.get(":, 1, :").matMul(candidates).also { it.attach(owner) }
                 NDList(link, recovery)
             } else {
                 NDList(link)
@@ -116,18 +140,37 @@ internal class HittER(
 private class HittERLayer(
     private val width: Int,
     private val heads: Int,
+    private val upper: Boolean = false,
 ) : AbstractBlock() {
     private fun linear(
         name: String,
         units: Int,
-    ) = addChildBlock(name, Linear.builder().setUnits(units.toLong()).build())
+    ) = addChildBlock(name, Linear.builder().setUnits(units.toLong()).build()).also {
+        it.setInitializer(NormalInitializer(0.02f), Parameter.Type.WEIGHT)
+    }
 
     private val qkv = linear("qkv", 3 * width)
     private val attentionOutput = linear("attentionOutput", width)
     private val expand = linear("expand", 4 * width)
     private val contract = linear("contract", width)
-    private val attentionNorm = addChildBlock("attentionNorm", LayerNorm.builder().axis(2).build())
-    private val outputNorm = addChildBlock("outputNorm", LayerNorm.builder().axis(2).build())
+    private val attentionNorm =
+        addChildBlock(
+            "attentionNorm",
+            LayerNorm
+                .builder()
+                .axis(2)
+                .optEpsilon(if (upper) 1e-5f else 1e-12f)
+                .build(),
+        )
+    private val outputNorm =
+        addChildBlock(
+            "outputNorm",
+            LayerNorm
+                .builder()
+                .axis(2)
+                .optEpsilon(if (upper) 1e-5f else 1e-12f)
+                .build(),
+        )
 
     override fun initializeChildBlocks(
         manager: NDManager,
@@ -183,7 +226,14 @@ private class HittERLayer(
         val attention = Dropout.dropout(masked.softmax(3), 0.1f, training).head()
         val attended = attention.matMul(component(2)).swapAxes(1, 2).reshape(batch, length, width.toLong())
         val state = run(attentionNorm, residual(tokens, run(attentionOutput, attended)))
-        val feedForward = run(contract, Activation.gelu(run(expand, state)))
+        val expanded = run(expand, state)
+        val intermediate =
+            if (upper) {
+                Dropout.dropout(Activation.gelu(expanded), 0.1f, training).head()
+            } else {
+                Activation.gelu(expanded)
+            }
+        val feedForward = run(contract, intermediate)
         return NDList(run(outputNorm, residual(state, feedForward)))
     }
 }
