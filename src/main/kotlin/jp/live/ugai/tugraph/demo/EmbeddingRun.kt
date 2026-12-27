@@ -4,6 +4,7 @@ import ai.djl.Device
 import ai.djl.Model
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.nn.Block
 import ai.djl.training.DefaultTrainingConfig
@@ -11,6 +12,7 @@ import ai.djl.training.loss.Loss
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.BATCH_SIZE
+import jp.live.ugai.tugraph.BoxE
 import jp.live.ugai.tugraph.ComplEx
 import jp.live.ugai.tugraph.ConvE
 import jp.live.ugai.tugraph.CsvToNdarray
@@ -47,6 +49,7 @@ data class EmbeddingRunOptions(
     val parallelEvaluation: Boolean = true,
     val transeOutput: Path? = null,
     val transdInitTransE: Path? = null,
+    val tucker: TuckERRunOptions? = null,
     val compgcn: CompGCNRunOptions? = null,
 )
 
@@ -128,6 +131,7 @@ internal fun runEmbedding(
     require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
     require(options.transeOutput == null || modelName == "transe") { "TransE checkpoint output requires model transe." }
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
+    require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
     require(options.compgcn == null || modelName == "compgcn") { "CompGCN options require model compgcn." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
@@ -142,6 +146,7 @@ internal fun runEmbedding(
             "kgap" -> return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
             "compgcn" -> return@use runCompGCN(manager, data, options, reportTraining)
             "customize" -> return@use runCustomizE(manager, data, options, onCustomizEDimensions)
+            "tucker" -> return@use runTuckER(manager, data, options, reportTraining)
         }
         val block =
             if (rotateSettings == null) {
@@ -173,7 +178,7 @@ internal fun runEmbedding(
             } else if (block is ComplEx) {
                 val batchSize = maxOf(1, data.train.numTriples / 100)
                 val shape = Shape(batchSize.toLong(), TRIPLE)
-                block.initialize(manager, embeddingDataType(block), shape)
+                block.initialize(manager, DataType.FLOAT32, shape)
                 val config =
                     DefaultTrainingConfig(Loss.l1Loss())
                         .optOptimizer(embeddingOptimizer(block))
@@ -183,12 +188,12 @@ internal fun runEmbedding(
                     repeat(options.epochs) { loop.trainEpoch(manager) }
                 }
             } else {
-                val batchSize = (block as? RotatE)?.batchSize ?: BATCH_SIZE
+                val batchSize = (block as? RotatE)?.batchSize ?: (block as? BoxE)?.batchSize ?: BATCH_SIZE
                 val shape = Shape(batchSize.toLong(), TRIPLE)
                 val optimizer =
                     rotateSettings?.let { Optimizer.adam().optLearningRateTracker(Tracker.fixed(it.learningRate)).build() }
                         ?: embeddingOptimizer(block)
-                block.initialize(manager, embeddingDataType(block), shape)
+                block.initialize(manager, DataType.FLOAT32, shape)
                 if (block is TransD) options.transdInitTransE?.let { loadTransECheckpoint(manager, block, it, data.train.inputList) }
                 val config =
                     DefaultTrainingConfig(Loss.l1Loss())

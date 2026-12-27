@@ -43,6 +43,9 @@ internal class CustomizE(
                 parameter(Shape(width), zeros = true),
             )
         } + parameter(Shape(numRelations.toLong(), width))
+
+    internal fun parameterDataTypes() = (selector + weights).map { it.dataType }
+
     private val real =
         ai.djl.ndarray.index
             .NDIndex(":, 0:${width / 2}")

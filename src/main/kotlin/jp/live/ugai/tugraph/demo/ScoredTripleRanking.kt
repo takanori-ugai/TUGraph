@@ -57,8 +57,7 @@ internal fun rankScoredTriples(
                         scores.count { it > reference }
                     }
             }
-        return mapOf("MRR" to ranks.map { 1.0 / it }.average().toFloat()) +
-            listOf(1, 3, 10, 100).associate { k -> "HIT@$k" to ranks.count { it <= k }.toFloat() / ranks.size }
+        return rankMetrics(ranks)
     }
 
     return LinkPredictionResult(split, known != null, metrics(true), metrics(false))
@@ -70,3 +69,39 @@ internal fun LinkPredictionResult.overallMetrics(): Map<String, Double> =
         .associate { key ->
             key.replace("HIT@", "Hits@") to (head.getValue(key).toDouble() + tail.getValue(key)) / 2
         }
+
+internal fun rankAllCandidates(
+    split: EvaluationSplit,
+    queries: List<TripleKey>,
+    known: TripleLinks?,
+    entities: Int,
+    batchSize: Int,
+    score: (Boolean, List<TripleKey>) -> FloatArray,
+): LinkPredictionResult {
+    fun metrics(head: Boolean): Map<String, Float> {
+        val ranks =
+            queries.chunked(batchSize).flatMap { batch ->
+                val scores = score(head, batch)
+                check(scores.size == batch.size * entities)
+                batch.mapIndexed { row, triple ->
+                    val target = Math.toIntExact(if (head) triple.head else triple.tail)
+                    val start = row * entities
+                    val reference = scores[start + target]
+                    val excluded = known?.known(triple, head).orEmpty()
+                    var rank = 1
+                    for (candidate in 0 until entities) {
+                        val value = scores[start + candidate]
+                        check(value.isFinite()) { "Non-finite candidate score for $triple." }
+                        if (value > reference && candidate.toLong() !in excluded) rank++
+                    }
+                    rank
+                }
+            }
+        return rankMetrics(ranks)
+    }
+    return LinkPredictionResult(split, known != null, metrics(true), metrics(false))
+}
+
+private fun rankMetrics(ranks: List<Int>): Map<String, Float> =
+    mapOf("MRR" to ranks.map { 1.0 / it }.average().toFloat()) +
+        listOf(1, 3, 10, 100).associate { k -> "HIT@$k" to ranks.count { it <= k }.toFloat() / ranks.size }

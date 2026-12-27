@@ -14,6 +14,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | TransH | Relation-hyperplane translation distance | `TestTransHKt` | `transh` |
 | ComplEx | Complex-valued similarity | `TestComplExKt` | `complex` |
 | HolE | Circular correlation similarity | `TestHolEKt` | `hole` |
+| BoxE | Bumped entity points and head/tail relation boxes | `RunEmbedding` | `boxe` |
 | DistMult | Bilinear similarity | `TestDistMultKt` | `distmult` |
 | ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` | `conve` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` | `rotate` |
@@ -25,8 +26,14 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | CompGCN | Compositional graph convolution with a link prediction decoder | `RunEmbedding` | `compgcn` |
 | KGaP | Graph-conditioned language model log likelihood | `TestKGaP` | `kgap` |
 | CustomizE | ComplEx similarity with adaptive embedding dimensions | `TestCustomizE` | `customize` |
+| TuckER | Tucker decomposition with reciprocal relations and 1-N scoring | `RunEmbedding` | `tucker` |
 
 The example main classes are in the `jp.live.ugai.tugraph` package and can be launched with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`.
+
+[BoxE](https://arxiv.org/abs/2007.06267) supports binary triples through the shared
+runner. The default uses L2 distance, uniform corruption that excludes known
+training triples, 16 negatives, and Adam. The `BoxE` Kotlin constructor also
+supports L1 distance and self-adversarial weighting through a positive temperature.
 
 Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExample`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 
@@ -104,6 +111,9 @@ supplied validation or test split using known facts from all splits.
 With no held-out split, the results are labeled as training data.
 TransE uses validation for early stopping, and RotatE restores its best validation checkpoint.
 Validation rankings are also reported after training. For TransE and DistMult, head and tail evaluation after training runs concurrently by default on CPU and GPU when a split has at least 16 queries. Use `--parallel-eval false` or `EmbeddingRunOptions(parallelEvaluation = false)` for sequential scoring. Use `--rank raw` to include other known facts among the candidates. `--seed` sets DJL's seed and the run-specific random generator for ConvE, KGaP, and CustomizE. The shared trainer's negative sampler retains its own random draws.
+
+The shared runner uses FP32 for model weights and scoring. Direct HyperComplEx
+callers can explicitly opt in to mixed-precision scoring.
 
 To initialize TransD from trained TransE embeddings, run TransE with
 `--transe-output transe.params`, then run TransD with
@@ -374,3 +384,22 @@ The candidate embedding tables remain dense during optimization. The example use
 ## License
 
 [Apache License 2.0](LICENSE).
+
+## TuckER
+
+[TuckER](https://arxiv.org/pdf/1901.09590) trains with reciprocal relations and scores all candidate entities together.
+The common runner reports head and tail MRR and Hits@1/3/10/100.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model tucker --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
+```
+
+Use `EmbeddingRunOptions.tucker` in Kotlin to set the embedding dimensions, dropout rates, learning rate,
+decay, batch size, or label smoothing through `TuckERRunOptions`.
+
+The runner caps the effective batch size using both the candidate score matrix
+(one million FP32 values per batch) and the contracted relation matrices
+(eight million FP32 values per batch). At least one query is processed at a
+time. For example, 1,024 entity dimensions cap the batch at seven queries even
+for a small graph.

@@ -38,6 +38,9 @@ internal class KGaPPrompt(
             manager.kgapWeight(200, layers * hidden * prefixLength),
             manager.kgapWeight(layers * hidden * prefixLength),
         )
+
+    internal fun parameterDataTypes() = weights.map { it.dataType }
+
     private val optimizer = Optimizer.adam().optLearningRateTracker(Tracker.fixed(0.0001f)).build()
     private val answers = entities.map { tokenizer.encode(" $it", false, false).ids + eos }
 

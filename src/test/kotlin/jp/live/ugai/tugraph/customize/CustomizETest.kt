@@ -2,6 +2,7 @@ package jp.live.ugai.tugraph.customize
 
 import ai.djl.Device
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.types.DataType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -12,6 +13,7 @@ class CustomizETest {
         NDManager.newBaseManager(Device.cpu()).use { manager ->
             manager.engine.setRandomSeed(42)
             val model = CustomizE(manager, intArrayOf(0, 1, 3, 3), 2, listOf(2, 4), 8)
+            assertEquals(setOf(DataType.FLOAT32), model.parameterDataTypes().toSet())
             val before = model.selectedDimensions()
             assertEquals(4, before.size)
             assertEquals(before[2], before[3])

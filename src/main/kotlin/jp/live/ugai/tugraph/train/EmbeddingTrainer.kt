@@ -9,6 +9,7 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.training.Trainer
 import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.BATCH_SIZE
+import jp.live.ugai.tugraph.BoxE
 import jp.live.ugai.tugraph.COMPLEX_L2
 import jp.live.ugai.tugraph.ComplEx
 import jp.live.ugai.tugraph.DISTMULT_L2
@@ -154,7 +155,14 @@ class EmbeddingTrainer(
      * The loop batches triples, generates negatives, computes the configured loss, and updates parameters.
      * It also tracks metrics, applies post-update normalization/projection when needed, and logs anomalies.
      */
-    fun training() = training((trainer.model.block as? RotatE)?.batchSize ?: BATCH_SIZE)
+    private fun defaultBatchSize(): Int =
+        when (val block = trainer.model.block) {
+            is RotatE -> block.batchSize
+            is BoxE -> block.batchSize
+            else -> BATCH_SIZE
+        }
+
+    fun training() = training(defaultBatchSize())
 
     fun training(batchSize: Int) = train(batchSize, epoch)
 
@@ -231,8 +239,7 @@ class EmbeddingTrainer(
         }
     }
 
-    internal fun training(onEpoch: (Int) -> Unit) =
-        train((trainer.model.block as? RotatE)?.batchSize ?: BATCH_SIZE, epoch, onEpoch = onEpoch)
+    internal fun training(onEpoch: (Int) -> Unit) = train(defaultBatchSize(), epoch, onEpoch = onEpoch)
 
     private fun train(
         batchSize: Int,
@@ -306,7 +313,9 @@ class EmbeddingTrainer(
             when {
                 distMult != null -> 2
                 transE != null -> 1
-                else -> (trainer.model.block as? RotatE)?.numNegatives ?: maxOf(1, NEGATIVE_SAMPLES)
+                trainer.model.block is RotatE -> (trainer.model.block as RotatE).numNegatives
+                trainer.model.block is BoxE -> (trainer.model.block as BoxE).numNegatives
+                else -> maxOf(1, NEGATIVE_SAMPLES)
             }
         val numTriplesInt = numOfTriples.toInt()
         val adapter = ModelAdapter.from(trainer.model.block)
