@@ -7,6 +7,7 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
+import jp.live.ugai.tugraph.train.ModelAdapter
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -49,6 +50,20 @@ class HolEScoreTest {
                 }
             }
             assertArrayEquals(floatArrayOf(7f, 6f, 4f, 3f, 1f, 2f), entities.gradient.toFloatArray(), 1e-5f)
+        }
+    }
+
+    @Test
+    fun postUpdateClipsOnlyRowsOutsideUnitBall() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val block = HolE(3, 1, 2)
+            block.initialize(manager, DataType.FLOAT32, Shape(1, 3))
+            val entities = block.parameters.get("entities").array
+            entities.set(floatArrayOf(3f, 4f, 0.3f, 0.4f, 0f, 0f))
+
+            ModelAdapter.from(block).postUpdateHook()
+
+            assertArrayEquals(floatArrayOf(0.6f, 0.8f, 0.3f, 0.4f, 0f, 0f), entities.toFloatArray(), 1e-6f)
         }
     }
 
