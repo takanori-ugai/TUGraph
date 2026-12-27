@@ -185,7 +185,7 @@ internal fun runEmbedding(
                     rotateSettings?.let { Optimizer.adam().optLearningRateTracker(Tracker.fixed(it.learningRate)).build() }
                         ?: embeddingOptimizer(block)
                 block.initialize(manager, embeddingDataType(block), shape)
-                if (block is TransD) options.transdInitTransE?.let { loadTransECheckpoint(manager, block, it) }
+                if (block is TransD) options.transdInitTransE?.let { loadTransECheckpoint(manager, block, it, data.train.inputList) }
                 val config =
                     DefaultTrainingConfig(Loss.l1Loss())
                         .optOptimizer(optimizer)
@@ -207,7 +207,7 @@ internal fun runEmbedding(
                     }
                 }
             }
-            if (block is TransE) options.transeOutput?.let { saveTransECheckpoint(block, it) }
+            if (block is TransE) options.transeOutput?.let { saveTransECheckpoint(block, it, data.train.inputList) }
             afterTraining(block, data.train)
             TriplePredictor(model).use { predictor ->
                 onExampleScore?.let { report ->

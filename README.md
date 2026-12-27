@@ -107,7 +107,9 @@ Validation rankings are also reported after training. Use `--rank raw` to includ
 To initialize TransD from trained TransE embeddings, run TransE with
 `--transe-output transe.params`, then run TransD with
 `--transd-init-transe transe.params`. Use the same entity and relation ID
-mapping and embedding dimensions for both runs. From Kotlin, set
+mapping, training triples, and embedding dimensions for both runs. The checkpoint
+verifies the numeric training triples independently of their order in the file.
+From Kotlin, set
 `EmbeddingRunOptions.transeOutput` or `EmbeddingRunOptions.transdInitTransE`
 to the corresponding path.
 

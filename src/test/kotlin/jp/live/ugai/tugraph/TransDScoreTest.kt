@@ -30,9 +30,10 @@ class TransDScoreTest {
             source.getEntities().set(floatArrayOf(0.2f, 0.3f, 0.5f, 0.6f))
             source.getEdges().set(floatArrayOf(0.1f, 0.4f))
             val checkpoint = directory.resolve("transe.params")
-            saveTransECheckpoint(source, checkpoint)
+            val triples = listOf(longArrayOf(0, 0, 1), longArrayOf(1, 0, 1))
+            saveTransECheckpoint(source, checkpoint, triples)
 
-            loadTransECheckpoint(manager, block, checkpoint)
+            loadTransECheckpoint(manager, block, checkpoint, triples.reversed())
 
             assertArrayEquals(
                 source.getEntities().toFloatArray(),
@@ -60,7 +61,7 @@ class TransDScoreTest {
             )
             val incompatible = TransD(2, 1, 3)
             incompatible.initialize(manager, DataType.FLOAT32, shape)
-            assertThrows(IllegalArgumentException::class.java) { loadTransECheckpoint(manager, incompatible, checkpoint) }
+            assertThrows(IllegalArgumentException::class.java) { loadTransECheckpoint(manager, incompatible, checkpoint, triples) }
         }
     }
 
