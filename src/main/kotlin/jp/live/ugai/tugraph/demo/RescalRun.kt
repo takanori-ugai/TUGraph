@@ -66,6 +66,7 @@ internal fun runRescal(
     Model.newInstance("rescal", manager.device).use { model ->
         model.block = block
         block.initialize(manager, DataType.FLOAT32, shape)
+        val weights = block.parameters.values().map { it.array }
         val optimizer =
             DenseAdagrad
                 .builder()
@@ -102,6 +103,8 @@ internal fun runRescal(
                             }
                         }
                         trainer.step()
+                        // The local DJL parameter server updates the weights without clearing PyTorch gradients.
+                        weights.forEach { weight -> weight.gradient.use { it.muli(0f) } }
                     }
                 }
                 println("RESCAL epoch ${epoch + 1}: loss=${lossSum / data.train.numTriples}")
