@@ -24,6 +24,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | RotatE with Matryoshka training | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` | `rotate-matryoshka` |
 | KGaP | Graph-conditioned language model log likelihood | `TestKGaP` | `kgap` |
 | CustomizE | ComplEx similarity with adaptive embedding dimensions | `TestCustomizE` | `customize` |
+| TuckER | Tucker decomposition with reciprocal relations and 1-N scoring | `RunEmbedding` | `tucker` |
 
 The example main classes are in the `jp.live.ugai.tugraph` package and can be launched with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`.
 
@@ -336,3 +337,16 @@ The candidate embedding tables remain dense during optimization. The example use
 ## License
 
 [Apache License 2.0](LICENSE).
+
+## TuckER
+
+[TuckER](https://arxiv.org/pdf/1901.09590) trains with reciprocal relations and scores all candidate entities together.
+The common runner reports head and tail MRR and Hits@1/3/10/100.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model tucker --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
+```
+
+Use `EmbeddingRunOptions.tucker` in Kotlin to set the embedding dimensions, dropout rates, learning rate,
+decay, batch size, or label smoothing through `TuckERRunOptions`.
