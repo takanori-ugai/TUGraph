@@ -1,0 +1,59 @@
+package jp.live.ugai.tugraph
+
+import ai.djl.Device
+import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.EvaluationSplit
+import jp.live.ugai.tugraph.demo.HittERNeighborhoods
+import jp.live.ugai.tugraph.demo.HittERRunOptions
+import jp.live.ugai.tugraph.demo.runEmbedding
+import jp.live.ugai.tugraph.train.TripleKey
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.random.Random
+
+class HittERTest {
+    @Test
+    fun neighborhoodIncludesReciprocalEdgesAndExcludesTheTrainingTarget() {
+        val direct = TripleKey(0, 0, 1)
+        val other = TripleKey(0, 1, 1)
+        val remaining = TripleKey(0, 1, 2)
+        val graph = HittERNeighborhoods(listOf(direct, other, remaining, direct), 3, 2, 42)
+        assertEquals(setOf(graph.inverse(direct), graph.inverse(other)), graph.sample(1, null, 8, null).toSet())
+        assertEquals(listOf(remaining), graph.sample(0, 1, 8, Random(42)))
+        assertEquals(emptyList<TripleKey>(), graph.sample(2, 0, 8, Random(42)))
+    }
+
+    @Test
+    fun trainsAndReportsFilteredHeadAndTailMetrics(
+        @TempDir directory: Path,
+    ) {
+        val train = Files.writeString(directory.resolve("train.tsv"), "0\t0\t1\n1\t0\t2\n2\t1\t3\n3\t1\t0\n")
+        val valid = Files.writeString(directory.resolve("valid.tsv"), "0\t1\t2\n")
+        val test = Files.writeString(directory.resolve("test.tsv"), "1\t1\t3\n")
+        val results =
+            runEmbedding(
+                EmbeddingRunOptions(
+                    "hitter",
+                    train = train.toString(),
+                    valid = valid.toString(),
+                    test = test.toString(),
+                    device = Device.cpu(),
+                    epochs = 1,
+                    seed = 42,
+                    hitter = HittERRunOptions(dimension = 8, heads = 2, entityLayers = 1, contextLayers = 1, neighbors = 2, batchSize = 4),
+                ),
+            )
+        assertEquals(listOf(EvaluationSplit.VALID, EvaluationSplit.TEST), results.map { it.split })
+        for (result in results) {
+            assertTrue(result.filtered)
+            for (direction in listOf(result.head, result.tail)) {
+                assertEquals(setOf("MRR", "HIT@1", "HIT@3", "HIT@10", "HIT@100"), direction.keys)
+                assertTrue(direction.values.all { it in 0f..1f })
+            }
+        }
+    }
+}

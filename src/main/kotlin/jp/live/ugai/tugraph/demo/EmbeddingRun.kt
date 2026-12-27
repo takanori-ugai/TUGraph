@@ -43,6 +43,7 @@ data class EmbeddingRunOptions(
     val kgap: KGaPRunOptions? = null,
     val customize: CustomizERunOptions? = null,
     val parallelEvaluation: Boolean = true,
+    val hitter: HittERRunOptions? = null,
 )
 
 internal data class RotatERunSettings(
@@ -121,6 +122,7 @@ internal fun runEmbedding(
     require(modelName in embeddingModels) { "Unknown model ${options.model}. Available models: ${embeddingModels.joinToString()}." }
     require(options.kgap == null || modelName == "kgap") { "KGaP options require model kgap." }
     require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
+    require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
         (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
@@ -132,6 +134,7 @@ internal fun runEmbedding(
             )
         when (modelName) {
             "kgap" -> return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
+            "hitter" -> return@use runHittER(manager, data, options)
             "customize" -> return@use runCustomizE(manager, data, options, onCustomizEDimensions)
         }
         val block =

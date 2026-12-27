@@ -22,6 +22,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` | `hypercomplex` |
 | QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` | `quate-matryoshka` |
 | RotatE with Matryoshka training | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` | `rotate-matryoshka` |
+| HittER | Hierarchical Transformers over entity–relation pairs and their graph neighborhoods | `RunEmbedding` | `hitter` |
 | KGaP | Graph-conditioned language model log likelihood | `TestKGaP` | `kgap` |
 | CustomizE | ComplEx similarity with adaptive embedding dimensions | `TestCustomizE` | `customize` |
 
@@ -293,6 +294,26 @@ weights fixed. Evaluation ranks complete dictionary answers by log likelihood
 with known positives filtered across all splits. Head ranking scores the inverse relation.
 With `--output`, the runner saves the projector and graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
 evaluation require substantial compute on benchmark-scale graphs.
+
+## HittER
+
+[HittER](https://arxiv.org/abs/2008.12813) uses the training graph to encode
+entity–relation pairs and contextualize each query with a second Transformer.
+It trains reciprocal queries for head prediction and uses all entities in the
+classification loss. The optional masked-entity recovery task shares the entity
+embedding table with link prediction. HittER removes the target entity from
+training neighborhoods and uses only training facts to construct context.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model hitter --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --device gpu:0"
+```
+
+The default uses a 3-layer entity encoder and a 6-layer context encoder with
+8 heads and hidden size 320. The common runner uses Adam at a fixed learning
+rate and evaluates after the requested epochs. From Kotlin, set
+`EmbeddingRunOptions.hitter` to a `HittERRunOptions` instance to configure the
+architecture, neighborhood and masked-entity recovery.
 
 ## CustomizE
 
