@@ -46,8 +46,6 @@ class SharedEmbeddingCliTest {
                         output.toString(),
                         "--graph-epochs",
                         "1",
-                        "--graph-batch-size",
-                        "4",
                         "--epochs",
                         "1",
                         "--batch-size",

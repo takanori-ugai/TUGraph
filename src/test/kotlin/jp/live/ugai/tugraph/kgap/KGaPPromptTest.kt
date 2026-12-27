@@ -8,12 +8,23 @@ import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.train.TripleKey
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import java.nio.file.Path
 
 class KGaPPromptTest {
     @Test
-    fun compactTrainingMatchesDenseScoringForPaddedAnswersAndEos() {
+    fun compactTrainingMatchesDenseScoringForPaddedAnswersAndEos() = compareTrainingAndScoring(Device.cpu())
+
+    @Test
+    fun compactTrainingMatchesDenseScoringOnGpu() {
+        NDManager.newBaseManager(Device.cpu()).use {
+            assumeTrue(it.engine.gpuCount > 0)
+        }
+        compareTrainingAndScoring(Device.gpu())
+    }
+
+    private fun compareTrainingAndScoring(device: Device) {
         val bundle = Path.of(requireNotNull(javaClass.getResource("/kgap-tiny/decoder/config.json")).toURI()).parent.parent
         val entities = listOf("alpha", "beta gamma", "delta alpha beta")
         val rows = listOf(TripleKey(0, 0, 1), TripleKey(1, 0, 2), TripleKey(2, 0, 0))
@@ -21,7 +32,7 @@ class KGaPPromptTest {
             HuggingFaceTokenizer.newInstance(bundle.resolve("decoder/tokenizer.json")).use { tokenizer ->
                 rows.sumOf { tokenizer.encode(" ${entities[it.tail.toInt()]}", false, false).ids.size + 1 }
             }
-        NDManager.newBaseManager(Device.cpu()).use { manager ->
+        NDManager.newBaseManager(device).use { manager ->
             val graph =
                 NDList(
                     manager.create(floatArrayOf(.1f, .2f, .3f, .4f, .5f, .6f), Shape(3, 1, 2)),
