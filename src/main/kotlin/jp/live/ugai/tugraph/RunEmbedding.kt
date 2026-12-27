@@ -19,6 +19,7 @@ object RunEmbedding {
                     "[--format csv|tsv] [--epochs <n>] [--device cpu|gpu:0] [--rank raw|filtered] " +
                     "[--parallel-eval true|false] [--seed <int>]",
             )
+            println("TransE: [--transe-output <path>] / TransD: [--transd-init-transe <path>]")
             println("CustomizE: [--dimensions 64,128,256,512,768] [--batch-size 512]")
             println(
                 "KGaP: --entities <path> --relations <path> --bundle <dir> [--output <path>] " +
@@ -54,7 +55,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--graph-scorer",
         )
     val customizEOnly = setOf("--dimensions")
-    val specialized = kgapOnly + customizEOnly + "--batch-size"
+    val specialized = kgapOnly + customizEOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
     for (index in args.indices step 2) {
@@ -71,6 +72,8 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         when (modelName) {
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
+            "transe" -> setOf("--transe-output")
+            "transd" -> setOf("--transd-init-transe")
             else -> emptySet()
         }
     require(values.keys.all { it in shared || it in modelOptions }) { "Invalid options for model $model." }
@@ -134,6 +137,8 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         parallelEvaluation = values["--parallel-eval"]?.toBooleanStrict() ?: true,
         kgap = kgap,
         customize = customize,
+        transeOutput = values["--transe-output"]?.let(Path::of),
+        transdInitTransE = values["--transd-init-transe"]?.let(Path::of),
     )
 }
 

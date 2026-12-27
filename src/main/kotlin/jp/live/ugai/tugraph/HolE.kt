@@ -18,6 +18,13 @@ class HolE(
         require(margin > 0f && margin < 1f)
     }
 
+    internal fun boundEntities() {
+        val embedding = entities.array
+        embedding.norm(featureAxis, true).use { norm ->
+            norm.maximum(1f).use { embedding.divi(it) }
+        }
+    }
+
     override fun optimizer(): Optimizer = DenseAdagrad.builder().optLearningRateTracker(Tracker.fixed(LEARNING_RATE)).build()
 
     override fun trainingLoss(

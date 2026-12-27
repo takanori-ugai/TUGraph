@@ -107,6 +107,15 @@ Validation rankings are also reported after training. For TransE and DistMult, h
 The shared runner uses FP32 for model weights and scoring. Direct HyperComplEx
 callers can explicitly opt in to mixed-precision scoring.
 
+To initialize TransD from trained TransE embeddings, run TransE with
+`--transe-output transe.params`, then run TransD with
+`--transd-init-transe transe.params`. Use the same entity and relation ID
+mapping, training triples, and embedding dimensions for both runs. The checkpoint
+verifies the numeric training triples independently of their order in the file.
+From Kotlin, set
+`EmbeddingRunOptions.transeOutput` or `EmbeddingRunOptions.transdInitTransE`
+to the corresponding path.
+
 For the same run from Kotlin, pass an `EmbeddingRunOptions` instance to `runEmbedding`.
 
 ```kotlin

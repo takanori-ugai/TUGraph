@@ -15,6 +15,30 @@ import java.nio.file.Path
 @ResourceLock(Resources.SYSTEM_OUT)
 class SharedEmbeddingCliTest {
     @Test
+    fun transeCheckpointCanInitializeTransDThroughCli(
+        @TempDir directory: Path,
+    ) {
+        val train = Files.writeString(directory.resolve("train.tsv"), "0\t0\t1\n1\t0\t2\n")
+        val changed = Files.writeString(directory.resolve("changed.tsv"), "1\t0\t0\n0\t0\t2\n")
+        val checkpoint = directory.resolve("transe.params")
+
+        fun arguments(
+            model: String,
+            path: Path,
+            option: String,
+        ) = arrayOf("--model", model, "--train", path.toString(), "--epochs", "1", "--device", "cpu", option, checkpoint.toString())
+
+        capture { RunEmbedding.main(arguments("transe", train, "--transe-output")) }
+        val result = capture { RunEmbedding.main(arguments("transd", train, "--transd-init-transe")) }
+        assertTrue(result.contains("train filtered head") && result.contains("train filtered tail"), result)
+        val failure =
+            assertThrows(IllegalArgumentException::class.java) {
+                RunEmbedding.main(arguments("transd", changed, "--transd-init-transe"))
+            }
+        assertTrue(failure.message.orEmpty().contains("different training split or ID mapping"))
+    }
+
+    @Test
     fun kgapCliTrainsRanksAndExports(
         @TempDir directory: Path,
     ) {
