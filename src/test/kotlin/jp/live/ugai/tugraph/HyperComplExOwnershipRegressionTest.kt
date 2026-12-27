@@ -56,6 +56,38 @@ class HyperComplExOwnershipRegressionTest {
     }
 
     @Test
+    fun defaultEvaluatorRanksSmallHyperbolicDistances() {
+        val device = Device.cpu()
+        NDManager.newBaseManager(device).use { manager ->
+            val block = HyperComplEx(3, 1, 1, 1, 1, entityShards = 1)
+            block.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
+            block.parameters
+                .get("entH-0")
+                .array
+                .set(floatArrayOf(0f, 0.005f, 0.01f))
+            block.parameters
+                .get("relH-0")
+                .array
+                .set(floatArrayOf(0f))
+            block.getAttention().set(floatArrayOf(100f, 0f, 0f))
+            for (name in listOf("entC-0", "relC-0", "entE-0", "relE-0")) {
+                val array = block.parameters.get(name).array
+                array.set(FloatArray(array.size().toInt()))
+            }
+            Model.newInstance("hyper-fp32", device).use { model ->
+                model.block = block
+                model.newPredictor(NoopTranslator()).use { predictor ->
+                    val rows = listOf(longArrayOf(0, 0, 2))
+                    ResultEvalHyperComplEx(rows, manager.newSubManager(), predictor, 3, block).use { evaluation ->
+                        assertEquals(1f / 3f, evaluation.getHeadResult().getValue("MRR"), 1e-6f)
+                        assertEquals(1f / 3f, evaluation.getTailResult().getValue("MRR"), 1e-6f)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun regression() {
         NDManager.newBaseManager().use { manager ->
             val block = HyperComplEx(3, 1, 1, 1, 1, entityShards = 1, relationShards = 1, mixedPrecision = false)
