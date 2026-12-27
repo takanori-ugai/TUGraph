@@ -8,6 +8,7 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import kotlin.math.hypot
 import kotlin.math.tanh
 
 class BoxEScoreTest {
@@ -53,6 +54,43 @@ class BoxEScoreTest {
             val triples = manager.create(longArrayOf(0, 0, 1), shape)
             block.forward(ParameterStore(manager, false), NDList(triples), false).use { scores ->
                 assertEquals((headDistance + tailDistance).toFloat(), scores.head().getFloat(0), 1e-6f)
+            }
+        }
+    }
+
+    @Test
+    fun normalizesUnequalShapesAndDistinguishesDistanceOrders() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val shape = Shape(1, TRIPLE)
+            val triples = manager.create(longArrayOf(0, 0, 1), shape)
+            // Both points are inside. Geometric normalization yields extents (0.25, 1) and (1, 0.25).
+            val headX = tanh(0.1) / (1 + 2 * tanh(0.25))
+            val headY = tanh(0.2) / (1 + 2 * tanh(1.0))
+            val tailX = tanh(0.3) / (1 + 2 * tanh(1.0))
+            val tailY = tanh(0.15) / (1 + 2 * tanh(0.25))
+            val expected = listOf(headX + headY + tailX + tailY, hypot(headX, headY) + hypot(tailX, tailY))
+            for ((index, order) in listOf(1, 2).withIndex()) {
+                val block = BoxE(2, 1, dimension = 2, distanceOrder = order)
+                block.initialize(manager, DataType.FLOAT32, shape)
+                for (name in listOf("entities", "relations", "tailCenter", "headScale", "tailScale")) {
+                    val array = block.parameters.get(name).array
+                    array.set(FloatArray(array.size().toInt()))
+                }
+                block.parameters
+                    .get("bumps")
+                    .array
+                    .set(floatArrayOf(0.3f, 0.15f, 0.1f, 0.2f))
+                block.parameters
+                    .get("headShape")
+                    .array
+                    .set(floatArrayOf(1f, 4f))
+                block.parameters
+                    .get("tailShape")
+                    .array
+                    .set(floatArrayOf(9f, 2.25f))
+                block.forward(ParameterStore(manager, false), NDList(triples), false).use { scores ->
+                    assertEquals(expected[index].toFloat(), scores.head().getFloat(0), 1e-6f)
+                }
             }
         }
     }
