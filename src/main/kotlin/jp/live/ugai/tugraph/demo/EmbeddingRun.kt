@@ -4,6 +4,7 @@ import ai.djl.Device
 import ai.djl.Model
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.nn.Block
 import ai.djl.training.DefaultTrainingConfig
@@ -170,7 +171,7 @@ internal fun runEmbedding(
             } else if (block is ComplEx) {
                 val batchSize = maxOf(1, data.train.numTriples / 100)
                 val shape = Shape(batchSize.toLong(), TRIPLE)
-                block.initialize(manager, embeddingDataType(block), shape)
+                block.initialize(manager, DataType.FLOAT32, shape)
                 val config =
                     DefaultTrainingConfig(Loss.l1Loss())
                         .optOptimizer(embeddingOptimizer(block))
@@ -185,7 +186,7 @@ internal fun runEmbedding(
                 val optimizer =
                     rotateSettings?.let { Optimizer.adam().optLearningRateTracker(Tracker.fixed(it.learningRate)).build() }
                         ?: embeddingOptimizer(block)
-                block.initialize(manager, embeddingDataType(block), shape)
+                block.initialize(manager, DataType.FLOAT32, shape)
                 if (block is TransD) options.transdInitTransE?.let { loadTransECheckpoint(manager, block, it, data.train.inputList) }
                 val config =
                     DefaultTrainingConfig(Loss.l1Loss())

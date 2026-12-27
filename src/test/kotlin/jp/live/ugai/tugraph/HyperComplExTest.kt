@@ -277,6 +277,33 @@ class HyperComplExTest {
     }
 
     @Test
+    fun defaultScoringPreservesSmallHyperbolicDistances() {
+        val block = HyperComplEx(3, 1, 1, 1, 1, entityShards = 1)
+        val shape = Shape(2, TRIPLE)
+        block.initialize(manager, DataType.FLOAT32, shape)
+        block.parameters
+            .get("entH-0")
+            .array
+            .set(floatArrayOf(0.005f, 0f, 0.01f))
+        block.parameters
+            .get("relH-0")
+            .array
+            .set(floatArrayOf(0f))
+        val ids = manager.create(longArrayOf(0, 0, 1, 2, 0, 1), shape)
+        val parts = block.scoreParts(ids, ParameterStore(manager, false), false)
+        try {
+            val scores = parts.hyperbolic.toFloatArray()
+            assertEquals(-0.01f, scores[0], 1e-4f)
+            assertEquals(-0.02f, scores[1], 1e-4f)
+        } finally {
+            parts.total.close()
+            parts.hyperbolic.close()
+            parts.complex.close()
+            parts.euclidean.close()
+        }
+    }
+
+    @Test
     fun testHyperComplExMixedPrecision() {
         val numEntities = 10L
         val numEdges = 3L
