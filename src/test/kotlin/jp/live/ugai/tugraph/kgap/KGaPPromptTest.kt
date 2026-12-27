@@ -14,10 +14,10 @@ import java.nio.file.Path
 
 class KGaPPromptTest {
     @Test
-    fun compactTrainingMatchesDenseScoringForPaddedAnswersAndEos() = compareTrainingAndScoring(Device.cpu())
+    fun compactTrainingMatchesBatchedScoringForPaddedAnswersAndEos() = compareTrainingAndScoring(Device.cpu())
 
     @Test
-    fun compactTrainingMatchesDenseScoringOnGpu() {
+    fun compactTrainingMatchesBatchedScoringOnGpu() {
         NDManager.newBaseManager(Device.cpu()).use {
             assumeTrue(it.engine.gpuCount > 0)
         }
@@ -40,6 +40,10 @@ class KGaPPromptTest {
                 )
             KGaPPrompt(manager, bundle, graph, entities, listOf("joins"), prefixLength = 1).use { prompt ->
                 val before = prompt.scores(rows)
+                for ((index, row) in rows.withIndex()) {
+                    assertEquals(prompt.scores(listOf(row)).single(), before[index], 2e-5f)
+                }
+                assertEquals(0, prompt.scores(emptyList()).size)
                 val expected = -before.sum() / tokenCount
                 assertEquals(expected, prompt.step(rows), 2e-5f)
                 assertFalse(before.contentEquals(prompt.scores(rows)))

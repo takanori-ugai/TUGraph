@@ -102,44 +102,11 @@ internal class KGaPPrompt(
             .reshape(rows.size.toLong(), layers, groups * prefixLength, hidden)
     }
 
-    private fun tokenLosses(
+    private fun answerLogProbabilities(
         scope: NDManager,
         rows: List<TripleKey>,
+        batch: TokenBatch,
     ): NDArray {
-        val batch = tokenBatch(rows)
-        val width = batch.shape[1].toInt()
-        val labels = LongArray(rows.size * (width - 1))
-        val labelMask = FloatArray(labels.size)
-        for ((index, answer) in batch.answers.withIndex()) {
-            val offset = index * (width - 1) + batch.answerStarts[index]
-            answer.copyInto(labels, offset)
-            labelMask.fill(1f, offset, offset + answer.size)
-        }
-        val logits =
-            model.logits(
-                scope,
-                scope.create(batch.ids, batch.shape),
-                scope.create(batch.mask, batch.shape),
-                projectedPrefix(scope, rows),
-            )
-        val outputShape = Shape(batch.shape[0], batch.shape[1] - 1)
-        val selected =
-            logits
-                .get(":, 0:${width - 1}, :")
-                .logSoftmax(2)
-                .gather(scope.create(labels).reshape(outputShape[0], outputShape[1], 1), 2)
-        return selected
-            .reshape(outputShape)
-            .mul(scope.create(labelMask, outputShape))
-            .sum(intArrayOf(1))
-            .neg()
-    }
-
-    private fun trainingLoss(
-        scope: NDManager,
-        rows: List<TripleKey>,
-    ): NDArray {
-        val batch = tokenBatch(rows)
         val count = batch.answers.sumOf { it.size }
         val positions = LongArray(count)
         val labels = LongArray(count)
@@ -163,15 +130,13 @@ internal class KGaPPrompt(
         return logits
             .logSoftmax(1)
             .gather(scope.create(labels).reshape(-1, 1), 1)
-            .mean()
-            .neg()
     }
 
     fun step(rows: List<TripleKey>): Float {
         val loss =
             manager.newSubManager().use { scope ->
                 manager.engine.newGradientCollector().use { collector ->
-                    val total = trainingLoss(scope, rows)
+                    val total = answerLogProbabilities(scope, rows, tokenBatch(rows)).mean().neg()
                     collector.backward(total)
                     total.getFloat()
                 }
@@ -180,7 +145,19 @@ internal class KGaPPrompt(
         return loss
     }
 
-    fun scores(rows: List<TripleKey>): FloatArray = manager.newSubManager().use { tokenLosses(it, rows).neg().toFloatArray() }
+    fun scores(rows: List<TripleKey>): FloatArray {
+        if (rows.isEmpty()) return FloatArray(0)
+        return manager.newSubManager().use { scope ->
+            val batch = tokenBatch(rows)
+            val logProbabilities = answerLogProbabilities(scope, rows, batch).toFloatArray()
+            var offset = 0
+            FloatArray(rows.size) { row ->
+                var sum = 0f
+                repeat(batch.answers[row].size) { sum += logProbabilities[offset++] }
+                sum
+            }
+        }
+    }
 
     fun save(path: Path) {
         val destination = path.toAbsolutePath()
