@@ -60,7 +60,9 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
     )
 
 /** Model names accepted by the common runner. */
-val embeddingModels: Set<String> get() = blockFactories.keys + setOf("rotate-matryoshka", "quate-matryoshka", "kgap", "customize", "hitter")
+val embeddingModels: Set<String> get() =
+    blockFactories.keys +
+        setOf("rotate-matryoshka", "quate-matryoshka", "kgap", "customize", "tucker", "hitter")
 
 internal fun createEmbeddingBlock(
     model: String,
