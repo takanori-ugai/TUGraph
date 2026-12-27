@@ -661,7 +661,7 @@ class EmbeddingTrainer(
                                     batchLossSum += lossSum.getFloat()
                                     gc
                                         .backward(
-                                            if (transE != null || distMult != null || plan.adapter.block is TransR) lossSum else meanLoss,
+                                            if (usesSummedLoss(plan)) lossSum else meanLoss,
                                         )
                                 }
                                 trainer.metrics?.addMetric("train_loss", batchLoss)
@@ -852,6 +852,10 @@ class EmbeddingTrainer(
             else -> null
         } ?: losses.computeLossFromScores(pos, neg, plan.useSimilarityLoss, plan.useSelfAdversarial, plan.higherIsBetter)
 
+    private fun usesSummedLoss(plan: TrainingPlan): Boolean =
+        transE != null || distMult != null || plan.adapter.block is TransR ||
+            (plan.adapter.block as? TripleScoringBlock)?.sumRankingLoss == true
+
     private fun addTrainingPenalty(
         plan: TrainingPlan,
         loss: NDArray,
@@ -862,7 +866,11 @@ class EmbeddingTrainer(
             ) {
                 computeL2Reg(plan.regWeight, loss.size())
             } else {
-                (plan.adapter.block as? TripleScoringBlock)?.trainingPenalty()
+                val block = plan.adapter.block as? TripleScoringBlock
+                block?.trainingPenalty()?.let { value ->
+                    // The scalar penalty contributes once when the model sums the per-example loss.
+                    if (block.sumRankingLoss) value.use { it.div(loss.size()) } else value
+                }
             }
         return if (penalty == null) loss else penalty.use { loss.use { scores -> scores.add(it) } }
     }
