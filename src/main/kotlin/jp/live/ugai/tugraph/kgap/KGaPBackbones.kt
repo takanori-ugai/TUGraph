@@ -207,6 +207,7 @@ internal class KGaPLlama(
         ids: NDArray,
         mask: NDArray,
         prefix: NDArray,
+        outputPositions: NDArray? = null,
     ): NDArray {
         weights.useIn(scope)
         val length = prefix.shape[2]
@@ -249,6 +250,8 @@ internal class KGaPLlama(
             text = textStates.add(weights.linear(gate.mul(Activation.sigmoid(gate)).mul(up), "$layer.mlp.down_proj", mlpBias))
         }
         val output = weights.optional("lm_head.weight") ?: weights["model.embed_tokens.weight"]
-        return normalize(text, "model.norm").matMul(output.transpose())
+        val states = outputPositions?.let { text.reshape(-1, hidden).get(it).expandDims(0) } ?: text
+        val logits = normalize(states, "model.norm").matMul(output.transpose())
+        return if (outputPositions == null) logits else logits.squeeze(0)
     }
 }
