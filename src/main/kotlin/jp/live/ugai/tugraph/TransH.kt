@@ -18,6 +18,8 @@ class TransH(
         require(orthogonalityTolerance in 0f..1f)
     }
 
+    override val sumRankingLoss: Boolean = true
+
     override val useBernoulliSampling: Boolean = true
 
     private val normals = weight("normals", numRelations, dimension)
