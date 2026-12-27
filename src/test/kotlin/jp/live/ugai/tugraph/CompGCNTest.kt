@@ -58,4 +58,33 @@ class CompGCNTest {
             assertTrue(result.head.getValue("MRR") in 0f..1f && result.tail.getValue("MRR") in 0f..1f, decoder.name)
         }
     }
+
+    @Test
+    fun trainsRawTransEWithSubtractionAndWithoutRelationBases(
+        @TempDir directory: Path,
+    ) {
+        val train = Files.writeString(directory.resolve("train.tsv"), "0\t0\t1\n1\t0\t2\n")
+        val result =
+            runEmbedding(
+                EmbeddingRunOptions(
+                    "compgcn",
+                    train = train.toString(),
+                    device = Device.cpu(),
+                    epochs = 1,
+                    filtered = false,
+                    seed = 42,
+                    compgcn =
+                        CompGCNRunOptions(
+                            dimension = 4,
+                            bases = 0,
+                            composition = CompGCNComposition.SUBTRACTION,
+                            decoder = CompGCNDecoder.TRANSE,
+                        ),
+                ),
+            ).single()
+        assertEquals(EvaluationSplit.TRAIN, result.split)
+        assertEquals(false, result.filtered)
+        assertTrue(result.head.getValue("MRR") in (1f / 3f)..1f)
+        assertTrue(result.tail.getValue("MRR") in (1f / 3f)..1f)
+    }
 }
