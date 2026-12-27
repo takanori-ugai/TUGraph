@@ -131,7 +131,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                 else -> error("--rank must be raw or filtered.")
             },
         seed = values["--seed"]?.toInt(),
-        parallelEvaluation = values["--parallel-eval"]?.toBooleanStrict(),
+        parallelEvaluation = values["--parallel-eval"]?.toBooleanStrict() ?: true,
         kgap = kgap,
         customize = customize,
     )

@@ -42,7 +42,7 @@ data class EmbeddingRunOptions(
     val seed: Int? = null,
     val kgap: KGaPRunOptions? = null,
     val customize: CustomizERunOptions? = null,
-    val parallelEvaluation: Boolean? = null,
+    val parallelEvaluation: Boolean = true,
 )
 
 internal data class RotatERunSettings(

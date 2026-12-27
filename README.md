@@ -102,7 +102,7 @@ only training triples. The runner reports filtered rankings for each
 supplied validation or test split using known facts from all splits.
 With no held-out split, the results are labeled as training data.
 TransE uses validation for early stopping, and RotatE restores its best validation checkpoint.
-Validation rankings are also reported after training. For TransE and DistMult, head and tail evaluation after training runs concurrently by default on CPU when a split has at least 16 queries. GPU evaluation is sequential by default. Set `--parallel-eval true` or `EmbeddingRunOptions(parallelEvaluation = true)` to opt in on GPU, and use `false` for sequential scoring on either device. Use `--rank raw` to include other known facts among the candidates. `--seed` sets DJL's seed and the run-specific random generator for ConvE, KGaP, and CustomizE. The shared trainer's negative sampler retains its own random draws.
+Validation rankings are also reported after training. For TransE and DistMult, head and tail evaluation after training runs concurrently by default on CPU and GPU when a split has at least 16 queries. Use `--parallel-eval false` or `EmbeddingRunOptions(parallelEvaluation = false)` for sequential scoring. Use `--rank raw` to include other known facts among the candidates. `--seed` sets DJL's seed and the run-specific random generator for ConvE, KGaP, and CustomizE. The shared trainer's negative sampler retains its own random draws.
 
 For the same run from Kotlin, pass an `EmbeddingRunOptions` instance to `runEmbedding`.
 
