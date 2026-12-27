@@ -6,12 +6,64 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
+import jp.live.ugai.tugraph.demo.loadTransECheckpoint
+import jp.live.ugai.tugraph.demo.saveTransECheckpoint
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
 import kotlin.math.sqrt
 
 class TransDScoreTest {
+    @Test
+    fun restoresTransEWeightsWithIdentityProjection(
+        @TempDir directory: Path,
+    ) {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val source = TransE(2, 1, 2)
+            val block = TransD(2, 1, 2)
+            val shape = Shape(1, 3)
+            source.initialize(manager, DataType.FLOAT32, shape)
+            block.initialize(manager, DataType.FLOAT32, shape)
+            source.getEntities().set(floatArrayOf(0.2f, 0.3f, 0.5f, 0.6f))
+            source.getEdges().set(floatArrayOf(0.1f, 0.4f))
+            val checkpoint = directory.resolve("transe.params")
+            saveTransECheckpoint(source, checkpoint)
+
+            loadTransECheckpoint(manager, block, checkpoint)
+
+            assertArrayEquals(
+                source.getEntities().toFloatArray(),
+                block.parameters
+                    .get("entities")
+                    .array
+                    .toFloatArray(),
+                0f,
+            )
+            assertArrayEquals(
+                source.getEdges().toFloatArray(),
+                block.parameters
+                    .get("relations")
+                    .array
+                    .toFloatArray(),
+                0f,
+            )
+            assertArrayEquals(
+                FloatArray(2),
+                block.parameters
+                    .get("relationProjection")
+                    .array
+                    .toFloatArray(),
+                0f,
+            )
+            val incompatible = TransD(2, 1, 3)
+            incompatible.initialize(manager, DataType.FLOAT32, shape)
+            assertThrows(IllegalArgumentException::class.java) { loadTransECheckpoint(manager, incompatible, checkpoint) }
+        }
+    }
+
     @Test
     fun boundsOriginalAndProjectedVectorsWithDifferentDimensions() {
         NDManager.newBaseManager(Device.cpu()).use { manager ->

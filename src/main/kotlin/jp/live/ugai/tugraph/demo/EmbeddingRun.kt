@@ -17,6 +17,7 @@ import jp.live.ugai.tugraph.CsvToNdarray
 import jp.live.ugai.tugraph.NEPOCH
 import jp.live.ugai.tugraph.RotatE
 import jp.live.ugai.tugraph.TRIPLE
+import jp.live.ugai.tugraph.TransD
 import jp.live.ugai.tugraph.TransE
 import jp.live.ugai.tugraph.TsvToNdarray
 import jp.live.ugai.tugraph.eval.NonFiniteRankingScore
@@ -24,6 +25,7 @@ import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.ComplExTrainer
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import jp.live.ugai.tugraph.train.TripleKey
+import java.nio.file.Path
 import kotlin.random.Random
 
 /** File format for triples in head, relation, tail order. */
@@ -42,6 +44,8 @@ data class EmbeddingRunOptions(
     val seed: Int? = null,
     val kgap: KGaPRunOptions? = null,
     val customize: CustomizERunOptions? = null,
+    val transeOutput: Path? = null,
+    val transdInitTransE: Path? = null,
 )
 
 internal data class RotatERunSettings(
@@ -120,6 +124,8 @@ internal fun runEmbedding(
     require(modelName in embeddingModels) { "Unknown model ${options.model}. Available models: ${embeddingModels.joinToString()}." }
     require(options.kgap == null || modelName == "kgap") { "KGaP options require model kgap." }
     require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
+    require(options.transeOutput == null || modelName == "transe") { "TransE checkpoint output requires model transe." }
+    require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
         (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
@@ -179,6 +185,7 @@ internal fun runEmbedding(
                     rotateSettings?.let { Optimizer.adam().optLearningRateTracker(Tracker.fixed(it.learningRate)).build() }
                         ?: embeddingOptimizer(block)
                 block.initialize(manager, embeddingDataType(block), shape)
+                if (block is TransD) options.transdInitTransE?.let { loadTransECheckpoint(manager, block, it) }
                 val config =
                     DefaultTrainingConfig(Loss.l1Loss())
                         .optOptimizer(optimizer)
@@ -200,6 +207,7 @@ internal fun runEmbedding(
                     }
                 }
             }
+            if (block is TransE) options.transeOutput?.let { saveTransECheckpoint(block, it) }
             afterTraining(block, data.train)
             TriplePredictor(model).use { predictor ->
                 onExampleScore?.let { report ->

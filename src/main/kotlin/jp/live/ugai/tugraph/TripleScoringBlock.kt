@@ -88,6 +88,8 @@ abstract class TripleScoringBlock(
         tailIds: NDArray,
     ): NDArray
 
+    internal open val sumRankingLoss: Boolean = false
+
     internal open val useBernoulliSampling: Boolean = false
 
     internal open fun optimizer(): Optimizer = Optimizer.sgd().setLearningRateTracker(Tracker.fixed(LEARNING_RATE)).build()
