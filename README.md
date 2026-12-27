@@ -27,7 +27,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 
 The example main classes are in the `jp.live.ugai.tugraph` package and can be launched with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`.
 
-Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExample`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
+Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExampleKt`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 
 ## Requirements
 

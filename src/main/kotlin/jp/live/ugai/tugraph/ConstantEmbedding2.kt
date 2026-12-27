@@ -71,32 +71,30 @@ open class ConstantEmbedding2(
         }
 
     override fun hasItem(item: Any?): Boolean = true
+}
 
-    companion object {
-        @JvmStatic
-        fun main(args: Array<String>) {
-            NDManager.newBaseManager().use { manager ->
-                println("Heelo")
-                val config = DefaultTrainingConfig(Loss.l2Loss()).optInitializer(Initializer.ONES, Parameter.Type.WEIGHT)
-                val block = ConstantEmbedding2(manager.create(floatArrayOf(1f, 2f)))
-                val shape = Shape(2).addAll(block.embedding.shape)
-                block.embed(manager, arrayOf("x", "y")).use { repeated ->
-                    repeated.reshape(2, block.embedding.size()).use { println(it) }
-                    println(shape)
-                    println(repeated)
-                }
-                Model.newInstance("model").use { model ->
-                    model.block = block
-                    model.newTrainer(config).use { trainer ->
-                        trainer.initialize(Shape(1, 2))
-                        val inputManager = trainer.manager
-                        println(block.embedding.size())
-                        println(block.embed("x"))
-                        println(block.embed(arrayOf("x", "y")))
-                        trainer.forward(NDList(inputManager.create("x"))).use { println(it.singletonOrThrow()) }
-                        trainer.forward(NDList(inputManager.create(intArrayOf(1, 2)))).use { println(it.singletonOrThrow()) }
-                    }
-                }
+fun main() {
+    NDManager.newBaseManager().use { manager ->
+        println("Heelo")
+        val config = DefaultTrainingConfig(Loss.l2Loss()).optInitializer(Initializer.ONES, Parameter.Type.WEIGHT)
+        val embedding = manager.create(floatArrayOf(1f, 2f))
+        val block = ConstantEmbedding2(embedding)
+        val shape = Shape(2).addAll(embedding.shape)
+        block.embed(manager, arrayOf("x", "y")).use { repeated ->
+            repeated.reshape(2, embedding.size()).use { println(it) }
+            println(shape)
+            println(repeated)
+        }
+        Model.newInstance("model").use { model ->
+            model.block = block
+            model.newTrainer(config).use { trainer ->
+                trainer.initialize(Shape(1, 2))
+                val inputManager = trainer.manager
+                println(embedding.size())
+                println(block.embed("x"))
+                println(block.embed(arrayOf("x", "y")))
+                trainer.forward(NDList(inputManager.create("x"))).use { println(it.singletonOrThrow()) }
+                trainer.forward(NDList(inputManager.create(intArrayOf(1, 2)))).use { println(it.singletonOrThrow()) }
             }
         }
     }

@@ -40,7 +40,6 @@ open class FillMaskTranslator2(
     }
 
     companion object {
-        @JvmStatic
         @Throws(TranslateException::class)
         fun getMaskIndex(
             indices: LongArray,
@@ -58,7 +57,6 @@ open class FillMaskTranslator2(
             return maskIndex
         }
 
-        @JvmStatic
         fun toClassifications(
             tokenizer: HuggingFaceTokenizer,
             output: NDList,
@@ -82,11 +80,9 @@ open class FillMaskTranslator2(
             }
 
         /** Creates a builder for a fill-mask translator. */
-        @JvmStatic
         fun builder(tokenizer: HuggingFaceTokenizer): Builder = Builder(tokenizer)
 
         /** Creates a builder configured with the model arguments. */
-        @JvmStatic
         fun builder(
             tokenizer: HuggingFaceTokenizer,
             arguments: Map<String, *>,
