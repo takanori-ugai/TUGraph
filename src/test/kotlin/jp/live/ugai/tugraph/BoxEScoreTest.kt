@@ -6,9 +6,12 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
+import jp.live.ugai.tugraph.train.distanceNegativeSamplingLoss
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.ln1p
 import kotlin.math.tanh
 
 class BoxEScoreTest {
@@ -91,6 +94,25 @@ class BoxEScoreTest {
                 block.forward(ParameterStore(manager, false), NDList(triples), false).use { scores ->
                     assertEquals(expected[index].toFloat(), scores.head().getFloat(0), 1e-6f)
                 }
+            }
+        }
+    }
+
+    @Test
+    fun distanceLossWeightsNearerNegativesAtPositiveTemperature() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val positive = manager.create(floatArrayOf(1f))
+            val negatives = manager.create(floatArrayOf(2f, 4f), Shape(1, 2))
+            val positiveLoss = ln1p(exp(-2.0))
+            val nearLoss = ln1p(exp(1.0))
+            val farLoss = ln1p(exp(-1.0))
+            val nearWeight = 1.0 / (1.0 + exp(-2.0))
+            distanceNegativeSamplingLoss(3f, 0f, positive, negatives).use { loss ->
+                assertEquals((positiveLoss + (nearLoss + farLoss) / 2.0).toFloat(), loss.getFloat(0), 1e-6f)
+            }
+            distanceNegativeSamplingLoss(3f, 1f, positive, negatives).use { loss ->
+                val expected = positiveLoss + nearWeight * nearLoss + (1 - nearWeight) * farLoss
+                assertEquals(expected.toFloat(), loss.getFloat(0), 1e-6f)
             }
         }
     }
