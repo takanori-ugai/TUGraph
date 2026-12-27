@@ -40,10 +40,12 @@ internal class HittER(
                 .build(),
         )
 
-    // The final input row is [MASK]. It is excluded from the candidate vocabulary.
-    private val entities = table("entities", numEntities + 1)
+    // Adamax clips each parameter separately, so keep [MASK] outside the vocabulary table.
+    private val entities = table("entities", numEntities)
+    private val maskEntity = table("maskEntity", 1)
     private val relations = table("relations", 2 * numRelations)
-    private val specials = table("specials", 2)
+    private val localCls = table("localCls", 1)
+    private val globalCls = table("globalCls", 1)
     private val pairTypes = table("pairTypes", 3)
     private val contextTypes = table("contextTypes", 3)
     private val entityEncoder = List(entityLayers) { addChildBlock("entity$it", HittERLayer(width, heads)) }
@@ -104,8 +106,9 @@ internal class HittER(
 
             fun weights(parameter: Parameter) = parameterStore.getValue(parameter, device, training)
 
-            val entityTable = weights(entities)
-            val lookedUp = entityTable.get(entityIds.reshape(-1)).also { it.attach(scope) }
+            val entityTable = weights(entities).get(":, :").also { it.attach(scope) }
+            val entityInputs = entityTable.concat(weights(maskEntity), 0)
+            val lookedUp = entityInputs.get(entityIds.reshape(-1))
             val entityTokens =
                 if (training && detachReplacements) {
                     val replaced = replacements.reshape(-1, 1)
@@ -114,8 +117,8 @@ internal class HittER(
                     lookedUp
                 }
             val relationTokens = weights(relations).get(relationIds.reshape(-1)).also { it.attach(scope) }
-            val specialTokens = weights(specials).get(":, :").also { it.attach(scope) }
-            val cls = specialTokens.get("0").reshape(1, 1, dim).broadcast(Shape(activePairs, 1, dim))
+            val clsWeights = weights(localCls).get(":, :").also { it.attach(scope) }
+            val cls = clsWeights.reshape(1, 1, dim).broadcast(Shape(activePairs, 1, dim))
             val lowerTypes = weights(pairTypes).get(":, :").also { it.attach(scope) }
             val tokens = cls.concat(entityTokens.expandDims(1), 1).concat(relationTokens.expandDims(1), 1).add(lowerTypes)
             val pairInput = Dropout.dropout(tokens, 0.6f, training).head()
@@ -123,7 +126,8 @@ internal class HittER(
             for (layer in entityEncoder) lower = layer.encode(parameterStore, lower, null, training)
 
             val pairsEncoded = lower.get(":, 0, :").get(pairOrder).reshape(batch, pairs, dim)
-            val global = specialTokens.get("1").reshape(1, 1, dim).broadcast(Shape(batch, 1, dim))
+            val globalWeights = weights(globalCls).get(":, :").also { it.attach(scope) }
+            val global = globalWeights.reshape(1, 1, dim).broadcast(Shape(batch, 1, dim))
             val typeIds = scope.create(LongArray(pairs.toInt() + 1) { index -> minOf(index, 2).toLong() })
             val upperTypes = weights(contextTypes).get(typeIds).also { it.attach(scope) }
             val padding =
@@ -137,11 +141,10 @@ internal class HittER(
             var context = contextInputNorm.forward(parameterStore, NDList(contextInput), training).head()
             for (layer in contextEncoder) context = layer.encode(parameterStore, context, padding, training)
 
-            val vocabulary = entityTable.get("0:$numEntities, :").also { it.attach(scope) }
             val query = context.get(":, 0, :")
             val recovery =
                 if (training && inputs.size == 6) {
-                    val candidates = Dropout.dropout(vocabulary, 0.6f, true).head().transpose()
+                    val candidates = Dropout.dropout(entityTable, 0.6f, true).head().transpose()
                     context
                         .get(":, 1, :")
                         .get(inputs[5].reshape(-1))
@@ -150,7 +153,7 @@ internal class HittER(
                 } else {
                     null
                 }
-            val candidates = Dropout.dropout(vocabulary, 0.6f, training).head().transpose()
+            val candidates = Dropout.dropout(entityTable, 0.6f, training).head().transpose()
             val link = query.matMul(candidates).also { it.attach(owner) }
             if (!training && inputs.size == 6) {
                 val targets = entityTable.get(inputs[5]).also { it.attach(scope) }
@@ -178,7 +181,10 @@ private class HittERLayer(
         it.setInitializer(NormalInitializer(0.02f), Parameter.Type.WEIGHT)
     }
 
-    private val qkv = linear("qkv", 3 * width)
+    // Independent projections also retain independent gradient clipping.
+    private val query = linear("query", width)
+    private val key = linear("key", width)
+    private val value = linear("value", width)
     private val attentionOutput = linear("attentionOutput", width)
     private val expand = linear("expand", 4 * width)
     private val contract = linear("contract", width)
@@ -206,7 +212,7 @@ private class HittERLayer(
         dataType: DataType,
         vararg inputShapes: Shape,
     ) {
-        for (child in listOf(qkv, attentionOutput, expand, attentionNorm, outputNorm)) {
+        for (child in listOf(query, key, value, attentionOutput, expand, attentionNorm, outputNorm)) {
             child.initialize(manager, dataType, inputShapes[0])
         }
         contract.initialize(manager, dataType, expand.getOutputShapes(arrayOf(inputShapes[0]))[0])
@@ -242,18 +248,15 @@ private class HittERLayer(
             update: NDArray,
         ) = value.add(Dropout.dropout(update, 0.1f, training).head())
 
-        val combined = run(qkv, tokens)
-
-        fun component(offset: Int) =
-            combined
-                .get(":, :, ${offset * width}:${(offset + 1) * width}")
+        fun project(block: AbstractBlock) =
+            run(block, tokens)
                 .reshape(batch, length, heads.toLong(), headWidth)
                 .swapAxes(1, 2)
 
-        val logits = component(0).matMul(component(1).swapAxes(2, 3)).div(sqrt(headWidth.toDouble()))
+        val logits = project(query).matMul(project(key).swapAxes(2, 3)).div(sqrt(headWidth.toDouble()))
         val masked = if (inputs.size == 2) logits.add(inputs[1]) else logits
         val attention = Dropout.dropout(masked.softmax(3), 0.1f, training).head()
-        val attended = attention.matMul(component(2)).swapAxes(1, 2).reshape(batch, length, width.toLong())
+        val attended = attention.matMul(project(value)).swapAxes(1, 2).reshape(batch, length, width.toLong())
         val state = run(attentionNorm, residual(tokens, run(attentionOutput, attended)))
         val expanded = Activation.gelu(run(expand, state))
         val intermediate =
