@@ -24,12 +24,36 @@ data class HittERRunOptions(
     val batchSize: Int = 512,
     val recoverMaskedEntities: Boolean = false,
     val learningRate: Float = 0.01f,
+    val contextDropout: Float = 0.3f,
+    val sourceDropout: Float = 0.5f,
+    val maskProbability: Float = 1f,
+    val replacementProbability: Float = 0f,
+    val labelSmoothing: Float = 0f,
+    val defaultEpochs: Int = 300,
 ) {
     init {
         require(dimension > 0 && heads > 0 && dimension % heads == 0)
         require(entityLayers > 0 && contextLayers > 0)
-        require(neighbors >= 0 && batchSize > 0)
+        require(neighbors >= 0 && batchSize > 0 && defaultEpochs > 0)
         require(learningRate.isFinite() && learningRate > 0f)
+        require(listOf(contextDropout, sourceDropout, maskProbability, replacementProbability).all { it in 0f..1f })
+        require(labelSmoothing in 0f..<1f)
+    }
+
+    companion object {
+        /** Hyperparameters in the authors' WN18RR configuration. */
+        fun wn18rr(): HittERRunOptions =
+            HittERRunOptions(
+                neighbors = 12,
+                recoverMaskedEntities = true,
+                learningRate = 0.008f,
+                contextDropout = 0.5f,
+                sourceDropout = 0.8f,
+                maskProbability = 0.6f,
+                replacementProbability = 0.3f,
+                labelSmoothing = 0.1f,
+                defaultEpochs = 500,
+            )
     }
 }
 
@@ -82,14 +106,22 @@ internal fun runHittER(
 ): List<LinkPredictionResult> {
     val settings = options.hitter ?: HittERRunOptions()
     val entityCount = Math.toIntExact(data.numEntities)
-    val seed = options.seed ?: 42
-    manager.engine.setRandomSeed(seed)
+    val seed = options.seed ?: 333
+    manager.engine.setRandomSeed(options.seed ?: 339)
     val random = Random(seed)
     val train = data.train.keys()
     val graph = HittERNeighborhoods(train, entityCount, data.numRelations, seed)
     val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
     val block =
-        HittER(data.numEntities, data.numRelations, settings.dimension, settings.heads, settings.entityLayers, settings.contextLayers)
+        HittER(
+            data.numEntities,
+            data.numRelations,
+            settings.dimension,
+            settings.heads,
+            settings.entityLayers,
+            settings.contextLayers,
+            settings.replacementProbability > 0f,
+        )
     val batchSize = settings.batchSize
     val shape = Shape(batchSize.toLong(), settings.neighbors.toLong() + 1)
 
@@ -103,13 +135,14 @@ internal fun runHittER(
         val neighbors =
             rows.map { row ->
                 graph.sample(row.head, settings.neighbors, random.takeIf { training }).filter { edge ->
-                    (!excludeTarget || edge != graph.targetEdge(row)) && (!training || random.nextDouble() >= 0.3)
+                    (!excludeTarget || edge != graph.targetEdge(row)) && (!training || random.nextFloat() >= settings.contextDropout)
                 }
             }
         val pairs = neighbors.maxOf { it.size } + 1
         val activePairs = rows.size + neighbors.sumOf { it.size }
         val entityIds = LongArray(activePairs)
         val relationIds = LongArray(activePairs)
+        val detached = FloatArray(activePairs)
         val positions = LongArray(rows.size * pairs)
         val present = FloatArray(positions.size)
         var cursor = 0
@@ -126,11 +159,39 @@ internal fun runHittER(
                 relationIds[cursor++] = relation
             }
 
-            addPair(0, if (masked[index]) data.numEntities else row.head, row.rel)
+            val source =
+                when {
+                    !masked[index] -> {
+                        row.head
+                    }
+
+                    random.nextFloat() < settings.maskProbability -> {
+                        data.numEntities
+                    }
+
+                    random.nextFloat() < settings.replacementProbability -> {
+                        detached[cursor] = 1f
+                        random.nextLong(data.numEntities)
+                    }
+
+                    else -> {
+                        row.head
+                    }
+                }
+            addPair(0, source, row.rel)
             for ((offset, edge) in neighbors[index].withIndex()) addPair(offset + 1, edge.tail, edge.rel)
         }
         val batchShape = Shape(rows.size.toLong(), pairs.toLong())
-        return NDList(scope.create(entityIds), scope.create(relationIds), scope.create(present, batchShape), scope.create(positions))
+        val input =
+            NDList(
+                scope.create(entityIds),
+                scope.create(relationIds),
+                scope.create(present, batchShape),
+                scope.create(positions),
+                scope.create(detached),
+            )
+        if (!training) input.add(scope.create(rows.map { it.tail }.toLongArray()))
+        return input
     }
 
     Model.newInstance("hitter", manager.device).use { model ->
@@ -146,25 +207,19 @@ internal fun runHittER(
             fun metrics(head: Boolean): Map<String, Float> {
                 val ranks = IntArray(queries.size)
                 var index = 0
-                for (batch in queries.chunked(batchSize)) {
+                for (batch in queries.chunked(1024)) {
                     manager.newSubManager().use { scope ->
                         val rows = if (head) batch.map(graph::inverse) else batch
                         val input =
                             inputs(scope, rows, BooleanArray(rows.size), training = false, excludeTarget = split == EvaluationSplit.TRAIN)
                         block.forward(ParameterStore(scope, false), input, false).use { predicted ->
-                            val scores = predicted.singletonOrThrow().toFloatArray()
+                            val scores = predicted[0].toFloatArray()
+                            val trueScores = predicted[1].toFloatArray()
                             for ((offset, query) in batch.withIndex()) {
                                 val start = offset * entityCount
                                 val target = rows[offset].tail.toInt()
-                                val reference = scores[start + target]
                                 val blocked = known?.known(query, head).orEmpty()
-                                var rank = 1
-                                for (id in 0 until entityCount) {
-                                    val score = scores[start + id]
-                                    check(score.isFinite()) { "Non-finite HittER score for $query." }
-                                    if (id != target && score > reference && id.toLong() !in blocked) rank++
-                                }
-                                ranks[index++] = rank
+                                ranks[index++] = hitterRank(scores, start, entityCount, target, trueScores[offset], blocked)
                             }
                         }
                     }
@@ -192,32 +247,45 @@ internal fun runHittER(
                         // Both prediction directions contribute to one optimizer update.
                         for (rows in listOf(batch, batch.map(graph::inverse))) {
                             manager.newSubManager().use { scope ->
-                                val masked = BooleanArray(rows.size) { settings.neighbors > 0 && random.nextDouble() < 0.5 }
+                                val masked =
+                                    BooleanArray(rows.size) { settings.neighbors > 0 && random.nextFloat() < settings.sourceDropout }
                                 val input = inputs(scope, rows, masked, training = true, excludeTarget = true)
+                                val recoveryRows =
+                                    if (settings.recoverMaskedEntities) masked.indices.filter { masked[it] } else emptyList()
+                                if (recoveryRows.isNotEmpty()) {
+                                    input
+                                        .add(
+                                            scope
+                                                .create(
+                                                    recoveryRows.map { it.toLong() }.toLongArray(),
+                                                    Shape(recoveryRows.size.toLong(), 1),
+                                                ),
+                                        )
+                                }
                                 val targets = scope.create(rows.map { it.tail }.toLongArray()).reshape(-1, 1)
                                 trainer.newGradientCollector().use { collector ->
                                     trainer.forward(input).use { logits ->
-                                        val linkLoss = hitterCrossEntropy(logits[0], targets).mean()
-                                        val count = masked.count { it }
+                                        val linkLoss = hitterCrossEntropy(logits[0], targets, settings.labelSmoothing).mean()
                                         val total =
-                                            if (settings.recoverMaskedEntities && count > 0) {
-                                                val sources = scope.create(rows.map { it.head }.toLongArray()).reshape(-1, 1)
-                                                val mask = scope.create(FloatArray(masked.size) { if (masked[it]) 1f else 0f })
-                                                val recovered = hitterCrossEntropy(logits[1], sources).mul(mask).sum().div(count)
-                                                linkLoss.add(recovered.div(3f))
+                                            if (recoveryRows.isNotEmpty()) {
+                                                val sources = scope.create(recoveryRows.map { rows[it].head }.toLongArray()).reshape(-1, 1)
+                                                val recovered = hitterCrossEntropy(logits[1], sources).mean()
+                                                linkLoss.add(recovered.mul(settings.sourceDropout / (1f + settings.sourceDropout)))
                                             } else {
                                                 linkLoss
                                             }
+                                        val batchLoss = total.getFloat()
+                                        check(batchLoss.isFinite()) { "Non-finite HittER training loss in epoch $epoch." }
                                         collector.backward(total)
-                                        lossSum += total.getFloat() * rows.size
+                                        lossSum += batchLoss * rows.size
                                     }
                                 }
                             }
                         }
                         trainer.step()
                     }
-                    println("HittER epoch $epoch: link loss per direction=${lossSum / (2 * train.size)}")
-                    if (data.valid != null && bestParameters != null) {
+                    println("HittER epoch $epoch: loss per direction=${lossSum / (2 * train.size)}")
+                    if (epoch % 5 == 0 && data.valid != null && bestParameters != null) {
                         val validation = evaluate(EvaluationSplit.VALID, data.valid)
                         val mrr = (validation.head.getValue("MRR") + validation.tail.getValue("MRR")) / 2
                         println("HittER validation epoch $epoch: MRR=$mrr")
@@ -225,22 +293,54 @@ internal fun runHittER(
                             bestMrr = mrr
                             sinceBest = 0
                             parameters.zip(bestParameters).forEach { (value, best) -> value.copyTo(best) }
-                        } else if (++sinceBest >= 10) {
-                            break
+                        } else {
+                            sinceBest++
                         }
+                        if (sinceBest >= 10 || (epoch > 50 && bestMrr < 0.05f)) break
                     }
                 }
             }
-            bestParameters?.zip(parameters)?.forEach { (best, value) -> best.copyTo(value) }
+            if (bestMrr.isFinite()) bestParameters?.zip(parameters)?.forEach { (best, value) -> best.copyTo(value) }
         }
         return data.evaluationSplits().map { (split, triplets) -> evaluate(split, triplets) }
     }
 }
 
-private fun hitterCrossEntropy(
+/** One-based, rounded mean rank, using the separately scored target as the tie reference. */
+internal fun hitterRank(
+    scores: FloatArray,
+    start: Int,
+    candidates: Int,
+    target: Int,
+    trueScore: Float,
+    known: Set<Long>,
+): Int {
+    val reference = trueScore.nanToNegativeInfinity()
+    var better = 0
+    var ties = 1
+    for (id in 0 until candidates) {
+        if (id == target || id.toLong() in known) continue
+        val score = scores[start + id].nanToNegativeInfinity()
+        if (score > reference) better++
+        if (score == reference) ties++
+    }
+    return 1 + better + ties / 2
+}
+
+private fun Float.nanToNegativeInfinity(): Float = if (isNaN()) Float.NEGATIVE_INFINITY else this
+
+internal fun hitterCrossEntropy(
     logits: NDArray,
     labels: NDArray,
+    smoothing: Float = 0f,
 ): NDArray {
     val logScores = logits.logSoftmax(1)
-    return logScores.gather(labels, 1).reshape(-1).neg()
+    val selected = logScores.gather(labels, 1).reshape(-1)
+    if (smoothing == 0f || logits.shape[1] == 1L) return selected.neg()
+    val confidence = 1f - smoothing
+    val other = smoothing / (logits.shape[1] - 1)
+    val negativeLogs = logScores.sum(intArrayOf(1)).sub(selected)
+    // KL divergence to the smoothed target used by the reference training loss.
+    val targetLogProbability = confidence * kotlin.math.ln(confidence) + smoothing * kotlin.math.ln(other)
+    return selected.mul(-confidence).sub(negativeLogs.mul(other)).add(targetLogProbability)
 }

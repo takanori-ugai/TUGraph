@@ -3,6 +3,7 @@ package jp.live.ugai.tugraph
 import ai.djl.Device
 import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
 import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.embeddingModels
@@ -26,6 +27,7 @@ object RunEmbedding {
                     "[--graph-epochs 15] [--clusters 2] [--batch-size 8] [--width 200] " +
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
+            println("HittER: [--hitter-profile fb15k-237|wn18rr]")
             println("Models: ${embeddingModels.joinToString()}")
             return
         }
@@ -55,7 +57,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--graph-scorer",
         )
     val customizEOnly = setOf("--dimensions")
-    val specialized = kgapOnly + customizEOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe")
+    val specialized = kgapOnly + customizEOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
     for (index in args.indices step 2) {
@@ -74,6 +76,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "customize" -> customizEOnly + "--batch-size"
             "transe" -> setOf("--transe-output")
             "transd" -> setOf("--transd-init-transe")
+            "hitter" -> setOf("--hitter-profile")
             else -> emptySet()
         }
     require(values.keys.all { it in shared || it in modelOptions }) { "Invalid options for model $model." }
@@ -107,6 +110,16 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         } else {
             null
         }
+    val hitter =
+        if (modelName == "hitter") {
+            when (values["--hitter-profile"]?.lowercase()) {
+                null, "fb15k-237" -> HittERRunOptions()
+                "wn18rr" -> HittERRunOptions.wn18rr()
+                else -> error("--hitter-profile must be fb15k-237 or wn18rr.")
+            }
+        } else {
+            null
+        }
     return EmbeddingRunOptions(
         model = model,
         train = values["--train"] ?: "data/sample.csv",
@@ -124,6 +137,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             values["--epochs"]?.toInt() ?: when (modelName) {
                 "kgap" -> 15;
                 "customize" -> 20;
+                "hitter" -> checkNotNull(hitter).defaultEpochs
                 else -> NEPOCH
             },
         device = values["--device"]?.let(::parseEmbeddingDevice),
@@ -139,6 +153,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         customize = customize,
         transeOutput = values["--transe-output"]?.let(Path::of),
         transdInitTransE = values["--transd-init-transe"]?.let(Path::of),
+        hitter = hitter,
     )
 }
 

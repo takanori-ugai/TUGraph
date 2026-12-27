@@ -2,10 +2,13 @@ package jp.live.ugai.tugraph
 
 import ai.djl.Device
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.EvaluationSplit
 import jp.live.ugai.tugraph.demo.HittERNeighborhoods
 import jp.live.ugai.tugraph.demo.HittERRunOptions
+import jp.live.ugai.tugraph.demo.hitterCrossEntropy
+import jp.live.ugai.tugraph.demo.hitterRank
 import jp.live.ugai.tugraph.demo.runEmbedding
 import jp.live.ugai.tugraph.train.HittERAdamax
 import jp.live.ugai.tugraph.train.TripleKey
@@ -43,6 +46,33 @@ class HittERTest {
     }
 
     @Test
+    fun authorProfilesUseDatasetSpecificTrainingSettings() {
+        val default = parseEmbeddingOptions(arrayOf("--model", "hitter"))
+        assertEquals(300, default.epochs)
+        assertEquals(HittERRunOptions(), default.hitter)
+        val wn18rr = parseEmbeddingOptions(arrayOf("--model", "hitter", "--hitter-profile", "wn18rr"))
+        assertEquals(500, wn18rr.epochs)
+        assertEquals(HittERRunOptions.wn18rr(), wn18rr.hitter)
+    }
+
+    @Test
+    fun rankingUsesRoundedMeanRankAndSeparatelyScoredTarget() {
+        val scores = floatArrayOf(100f, 3f, 9f, 1f, 1f)
+        assertEquals(3, hitterRank(scores, 0, scores.size, 2, 1f, setOf(0L)))
+        assertEquals(2, hitterRank(scores, 0, scores.size, 2, 1f, setOf(0L, 3L, 4L)))
+    }
+
+    @Test
+    fun wn18rrLossUsesOffTargetLabelSmoothing() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val logits = manager.zeros(Shape(1, 3))
+            val labels = manager.create(longArrayOf(1), Shape(1, 1))
+            val expected = kotlin.math.ln(3.0) + 0.9 * kotlin.math.ln(0.9) + 0.1 * kotlin.math.ln(0.05)
+            assertEquals(expected.toFloat(), hitterCrossEntropy(logits, labels, 0.1f).getFloat(0), 1e-6f)
+        }
+    }
+
+    @Test
     fun trainsAndReportsFilteredHeadAndTailMetrics(
         @TempDir directory: Path,
     ) {
@@ -57,9 +87,17 @@ class HittERTest {
                     valid = valid.toString(),
                     test = test.toString(),
                     device = Device.cpu(),
-                    epochs = 2,
+                    epochs = 5,
                     seed = 42,
-                    hitter = HittERRunOptions(dimension = 8, heads = 2, entityLayers = 1, contextLayers = 1, neighbors = 2, batchSize = 4),
+                    hitter =
+                        HittERRunOptions.wn18rr().copy(
+                            dimension = 8,
+                            heads = 2,
+                            entityLayers = 1,
+                            contextLayers = 1,
+                            neighbors = 2,
+                            batchSize = 4,
+                        ),
                 ),
             )
         assertEquals(listOf(EvaluationSplit.VALID, EvaluationSplit.TEST), results.map { it.split })

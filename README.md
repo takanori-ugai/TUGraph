@@ -334,9 +334,17 @@ prediction directions to one Adamax update. The schedule warms up over the
 first 10% of updates and decays linearly afterwards. Half of the query entities
 are masked during training. The default loss uses unsmoothed cross-entropy
 without the optional entity-recovery loss, following the released configuration.
-The runner checks validation MRR each epoch and restores the best parameters.
-Set `--epochs` explicitly for the experiment budget. From Kotlin, use
-`EmbeddingRunOptions.hitter` to configure architecture and training.
+The runner checks validation MRR every five epochs and restores the best
+validated parameters. With a shorter run, results are reported from the final
+parameters. Evaluations use separately scored target triples and rounded mean
+ranks for tied candidates.
+
+The CLI defaults to the FB15k-237 profile and a 300-epoch limit. Use
+`--hitter-profile wn18rr` for the authors' WN18RR profile, including 12
+neighbors, label smoothing, and masked-entity recovery with a 500-epoch limit.
+Use `--epochs` to override the limit. From Kotlin, pass `HittERRunOptions.wn18rr()`
+as `EmbeddingRunOptions.hitter` and set `EmbeddingRunOptions.epochs` explicitly
+for the desired training budget.
 
 ## CustomizE
 

@@ -24,6 +24,7 @@ internal class HittER(
     heads: Int,
     entityLayers: Int,
     contextLayers: Int,
+    private val detachReplacements: Boolean,
 ) : AbstractBlock() {
     private fun table(
         name: String,
@@ -77,7 +78,13 @@ internal class HittER(
         contextInputNorm.initialize(manager, dataType, shape)
     }
 
-    override fun getOutputShapes(inputs: Array<Shape>): Array<Shape> = Array(2) { Shape(inputs[2][0], numEntities) }
+    override fun getOutputShapes(inputs: Array<Shape>): Array<Shape> {
+        val batch = inputs.getOrElse(2) { inputs[0] }[0]
+        val scores = Shape(batch, numEntities)
+        val selected = inputs.getOrNull(5) ?: return arrayOf(scores)
+        val auxiliary = if (selected.dimension() == 1) Shape(batch) else Shape(selected[0], numEntities)
+        return arrayOf(scores, auxiliary)
+    }
 
     override fun forwardInternal(
         parameterStore: ParameterStore,
@@ -85,7 +92,7 @@ internal class HittER(
         training: Boolean,
         params: PairList<String, Any>?,
     ): NDList {
-        val (entityIds, relationIds, present, pairOrder) = inputs
+        val (entityIds, relationIds, present, pairOrder, replacements) = inputs
         val owner = entityIds.manager
         val device = entityIds.device
         val batch = present.shape[0]
@@ -93,12 +100,19 @@ internal class HittER(
         val activePairs = entityIds.size()
         val dim = width.toLong()
         return owner.newSubManager().use { scope ->
-            scope.tempAttachAll(entityIds, relationIds, present, pairOrder)
+            scope.tempAttachAll(inputs)
 
             fun weights(parameter: Parameter) = parameterStore.getValue(parameter, device, training)
 
             val entityTable = weights(entities)
-            val entityTokens = entityTable.get(entityIds.reshape(-1)).also { it.attach(scope) }
+            val lookedUp = entityTable.get(entityIds.reshape(-1)).also { it.attach(scope) }
+            val entityTokens =
+                if (training && detachReplacements) {
+                    val replaced = replacements.reshape(-1, 1)
+                    lookedUp.mul(replaced.neg().add(1f)).add(lookedUp.stopGradient().mul(replaced))
+                } else {
+                    lookedUp
+                }
             val relationTokens = weights(relations).get(relationIds.reshape(-1)).also { it.attach(scope) }
             val specialTokens = weights(specials).get(":, :").also { it.attach(scope) }
             val cls = specialTokens.get("0").reshape(1, 1, dim).broadcast(Shape(activePairs, 1, dim))
@@ -124,10 +138,25 @@ internal class HittER(
             for (layer in contextEncoder) context = layer.encode(parameterStore, context, padding, training)
 
             val vocabulary = entityTable.get("0:$numEntities, :").also { it.attach(scope) }
+            val query = context.get(":, 0, :")
+            val recovery =
+                if (training && inputs.size == 6) {
+                    val candidates = Dropout.dropout(vocabulary, 0.6f, true).head().transpose()
+                    context
+                        .get(":, 1, :")
+                        .get(inputs[5].reshape(-1))
+                        .matMul(candidates)
+                        .also { it.attach(owner) }
+                } else {
+                    null
+                }
             val candidates = Dropout.dropout(vocabulary, 0.6f, training).head().transpose()
-            val link = context.get(":, 0, :").matMul(candidates).also { it.attach(owner) }
-            if (training) {
-                val recovery = context.get(":, 1, :").matMul(candidates).also { it.attach(owner) }
+            val link = query.matMul(candidates).also { it.attach(owner) }
+            if (!training && inputs.size == 6) {
+                val targets = entityTable.get(inputs[5]).also { it.attach(scope) }
+                val trueScores = query.mul(targets).sum(intArrayOf(1)).also { it.attach(owner) }
+                NDList(link, trueScores)
+            } else if (recovery != null) {
                 NDList(link, recovery)
             } else {
                 NDList(link)
@@ -226,12 +255,12 @@ private class HittERLayer(
         val attention = Dropout.dropout(masked.softmax(3), 0.1f, training).head()
         val attended = attention.matMul(component(2)).swapAxes(1, 2).reshape(batch, length, width.toLong())
         val state = run(attentionNorm, residual(tokens, run(attentionOutput, attended)))
-        val expanded = run(expand, state)
+        val expanded = Activation.gelu(run(expand, state))
         val intermediate =
             if (upper) {
-                Dropout.dropout(Activation.gelu(expanded), 0.1f, training).head()
+                Dropout.dropout(expanded, 0.1f, training).head()
             } else {
-                Activation.gelu(expanded)
+                expanded
             }
         val feedForward = run(contract, intermediate)
         return NDList(run(outputNorm, residual(state, feedForward)))
