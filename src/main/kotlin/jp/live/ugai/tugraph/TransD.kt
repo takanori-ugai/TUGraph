@@ -12,8 +12,31 @@ class TransD(
     dimension: Long = DIMENSION,
     private val relationDimension: Long = dimension,
 ) : TripleScoringBlock(numEntities, numRelations, dimension, higherIsBetter = false, relationDimension = relationDimension) {
+    override val sumRankingLoss: Boolean = true
+
     private val entityProjection = weight("entityProjection", numEntities, dimension)
     private val relationProjection = weight("relationProjection", numRelations, relationDimension)
+
+    internal fun initializeFromTransE(
+        sourceEntities: NDArray,
+        sourceRelations: NDArray,
+    ) {
+        require(sourceEntities.shape == entities.array.shape && sourceRelations.shape == relations.array.shape) {
+            "TransE checkpoint shapes must match the TransD entity and relation tables."
+        }
+
+        fun copy(
+            source: NDArray,
+            target: NDArray,
+        ) {
+            source.toType(target.dataType, true).use { target.set(NDIndex(":"), it) }
+        }
+
+        copy(sourceEntities, entities.array)
+        copy(sourceRelations, relations.array)
+        // Zero one factor of the outer product so the initial maps are identity and can learn.
+        relationProjection.array.muli(0f)
+    }
 
     override fun score(
         parameterStore: ParameterStore,
