@@ -313,6 +313,16 @@ The runner trains on all-entity targets using binary cross-entropy with label
 smoothing. It uses reciprocal queries for head prediction, and reuses the
 trained graph encoding across evaluation batches.
 
+Each training batch runs message passing over the entire training graph before
+scoring that batch's queries. The runner caps the effective query batch size at
+the configured `CompGCNRunOptions.batchSize` and at the candidate budget divided
+by the entity count, rounded down to at least one query. The candidate budget
+is 1,000,000 for ConvE and DistMult, and `max(1, 4_000_000 / dimension)` for
+TransE because it creates a candidate-by-dimension distance tensor. With the
+default ConvE setup, FB15k's 14,951 entities yield 66 queries per batch and about
+4,148 full-graph encodings per epoch. Smaller batches reduce temporary
+candidate memory and increase the number of graph encodings.
+
 ## CustomizE
 
 The Kotlin/DJL implementation of the [CustomizE ComplEx variant](https://aclanthology.org/2025.coling-main.604.pdf)
