@@ -7,6 +7,7 @@ import ai.djl.training.optimizer.Adam
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.ADAGRAD_LEARNING_RATE
+import jp.live.ugai.tugraph.BoxE
 import jp.live.ugai.tugraph.ComplEx
 import jp.live.ugai.tugraph.ConvE
 import jp.live.ugai.tugraph.ConvKB
@@ -47,6 +48,7 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
         "transh" to { e, r -> TransH(e, r) },
         "complex" to { e, r -> ComplEx(e, r, DIMENSION) },
         "hole" to { e, r -> HolE(e, r) },
+        "boxe" to { e, r -> BoxE(e, r) },
         "distmult" to { e, r -> DistMult(e, r, 100) },
         "conve" to { e, r -> ConvE(e, r) },
         "rotate" to { e, r -> RotatE(e, r, DIMENSION) },
