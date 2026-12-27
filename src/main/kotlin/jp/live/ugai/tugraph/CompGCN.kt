@@ -94,6 +94,35 @@ internal class CompGCNAdjacency(
         val zero = scope.zeros(Shape(1, width), entities.dataType)
         return NDArrays.concat(NDList(parts + zero)).get(order)
     }
+
+    fun aggregateCorrelation(
+        scope: NDManager,
+        conjugateEntities: NDArray,
+        relations: NDArray,
+        width: Long,
+    ): NDArray {
+        val frequencies = conjugateEntities.shape[1]
+        val parts =
+            groups.map { group ->
+                val nearby = conjugateEntities.get(group.neighbors).also { it.attach(scope) }
+                val edgeRelations = relations.get(group.relations).also { it.attach(scope) }
+                nearby
+                    .mul(edgeRelations)
+                    .mul(group.normalizers)
+                    .reshape(-1, group.degree, frequencies)
+                    .sum(intArrayOf(1))
+            }
+        // The inverse transform is linear, so take it after the weighted edge reduction.
+        val reduced =
+            if (parts.isEmpty()) {
+                scope.zeros(Shape(1, width), DataType.FLOAT32)
+            } else {
+                val spectra = NDArrays.concat(NDList(parts))
+                val spatial = spectra.irfft(width, 1)
+                spatial.concat(scope.zeros(Shape(1, width), spatial.dataType), 0)
+            }
+        return reduced.get(order)
+    }
 }
 
 internal fun composeCompGCN(
@@ -282,12 +311,31 @@ internal class CompGCN(
             val entities = inputs[0]
             val relations = inputs[1]
             val scope = entities.manager
+            val width = entities.shape[1]
 
             fun weights(parameter: Parameter) = parameterStore.getValue(parameter, entities.device, training)
-            val forward = original.aggregate(scope, entities, relations, composition).matMul(weights(originalWeight))
-            val backward = inverse.aggregate(scope, entities, relations, composition).matMul(weights(inverseWeight))
-            val loop = weights(loopRelation).repeat(0, entities.shape[0]).also { it.attach(scope) }
-            val loops = composeCompGCN(entities, loop, composition).matMul(weights(loopWeight))
+            val loopRelation = weights(loopRelation)
+            val (originalMessages, inverseMessages, loopMessages) =
+                if (composition == CompGCNComposition.CORRELATION) {
+                    val conjugateEntities = entities.rfft(width, 1).conj()
+                    val relationSpectra = relations.rfft(width, 1)
+                    val loopSpectrum = loopRelation.rfft(width, 1).also { it.attach(scope) }
+                    Triple(
+                        original.aggregateCorrelation(scope, conjugateEntities, relationSpectra, width),
+                        inverse.aggregateCorrelation(scope, conjugateEntities, relationSpectra, width),
+                        conjugateEntities.mul(loopSpectrum).irfft(width, 1),
+                    )
+                } else {
+                    val loop = loopRelation.repeat(0, entities.shape[0]).also { it.attach(scope) }
+                    Triple(
+                        original.aggregate(scope, entities, relations, composition),
+                        inverse.aggregate(scope, entities, relations, composition),
+                        composeCompGCN(entities, loop, composition),
+                    )
+                }
+            val forward = originalMessages.matMul(weights(originalWeight))
+            val backward = inverseMessages.matMul(weights(inverseWeight))
+            val loops = loopMessages.matMul(weights(loopWeight))
             val aggregate =
                 Dropout
                     .dropout(forward, 0.1f, training)

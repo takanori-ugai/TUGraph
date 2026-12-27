@@ -35,6 +35,41 @@ class CompGCNTest {
     }
 
     @Test
+    fun sharedCorrelationMatchesEdgewiseOutputsAndGradients() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val graph =
+                CompGCNAdjacency(
+                    manager,
+                    4,
+                    listOf(TripleKey(0, 0, 2), TripleKey(0, 1, 1), TripleKey(1, 0, 0), TripleKey(2, 1, 0)),
+                )
+            val width = 5L
+            val weights = manager.create(FloatArray(20) { it * 0.05f - 0.3f }, Shape(4, width))
+
+            fun run(shared: Boolean): List<FloatArray> =
+                manager.newSubManager().use { scope ->
+                    val entities = scope.create(FloatArray(20) { it * 0.04f - 0.24f }, Shape(4, width))
+                    val relations = scope.create(FloatArray(10) { 0.33f - it * 0.09f }, Shape(2, width))
+                    entities.setRequiresGradient(true)
+                    relations.setRequiresGradient(true)
+                    scope.engine.newGradientCollector().use { collector ->
+                        val output =
+                            if (shared) {
+                                graph.aggregateCorrelation(scope, entities.rfft(width, 1).conj(), relations.rfft(width, 1), width)
+                            } else {
+                                graph.aggregate(scope, entities, relations, CompGCNComposition.CORRELATION)
+                            }
+                        collector.backward(output.mul(weights).sum())
+                        listOf(output.toFloatArray(), entities.gradient.toFloatArray(), relations.gradient.toFloatArray())
+                    }
+                }
+            val edgewise = run(false)
+            val shared = run(true)
+            for ((expected, actual) in edgewise.zip(shared)) assertArrayEquals(expected, actual, 1e-6f)
+        }
+    }
+
+    @Test
     fun trainsAndEvaluatesWithEachDecoder(
         @TempDir directory: Path,
     ) {
