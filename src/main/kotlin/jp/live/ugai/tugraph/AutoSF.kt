@@ -110,7 +110,10 @@ class AutoSF(
         )
 
     internal fun projectEntities() {
-        clipEmbeddingRows(entities.array).use { it.copyTo(entities.array) }
+        val table = entities.array
+        table.norm(intArrayOf(1), true).use { norms ->
+            norms.maximum(1f).use { divisors -> table.divi(divisors) }
+        }
     }
 
     override fun getOutputShapes(inputs: Array<Shape>): Array<Shape> {
