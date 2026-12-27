@@ -29,10 +29,10 @@ class ParallelEmbeddingEvaluationTest {
     }
 
     @Test
-    fun cliCanDisableParallelEvaluation() {
+    fun cliDefaultsToParallelEvaluationAndCanDisableIt() {
         assertEquals(false, parseEmbeddingOptions(arrayOf("--model", "distmult", "--parallel-eval", "false")).parallelEvaluation)
         assertEquals(true, parseEmbeddingOptions(arrayOf("--model", "distmult", "--parallel-eval", "true")).parallelEvaluation)
-        assertEquals(null, parseEmbeddingOptions(arrayOf("--model", "distmult", "--device", "gpu:0")).parallelEvaluation)
+        assertEquals(true, parseEmbeddingOptions(arrayOf("--model", "distmult", "--device", "gpu:0")).parallelEvaluation)
     }
 
     private fun compareEvaluation(device: Device) {
@@ -51,7 +51,7 @@ class ParallelEmbeddingEvaluationTest {
                     block.initialize(manager, DataType.FLOAT32, Shape(8, TRIPLE))
                     TriplePredictor(model).use { predictor ->
                         for (filtered in listOf(false, true)) {
-                            val options = EmbeddingRunOptions(name, device = device, filtered = filtered, parallelEvaluation = true)
+                            val options = EmbeddingRunOptions(name, device = device, filtered = filtered)
                             val splits = data.evaluationSplits()
                             val serial =
                                 evaluateEmbeddingSplits(model, manager, predictor, data, splits, options.copy(parallelEvaluation = false))
