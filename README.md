@@ -34,7 +34,7 @@ runner. The default uses L2 distance, uniform corruption that excludes known
 training triples, 16 negatives, and Adam. The `BoxE` Kotlin constructor also
 supports L1 distance and self-adversarial weighting through a positive temperature.
 
-Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExample`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
+Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExampleKt`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 
 ## Requirements
 
