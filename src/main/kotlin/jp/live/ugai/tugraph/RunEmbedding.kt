@@ -24,7 +24,7 @@ object RunEmbedding {
             println("CustomizE: [--dimensions 64,128,256,512,768] [--batch-size 512]")
             println(
                 "KGaP: --entities <path> --relations <path> --bundle <dir> [--output <path>] " +
-                    "[--graph-epochs 15] [--clusters 2] [--batch-size 8] [--width 200] " +
+                    "[--graph-epochs 15] [--graph-batch-size <n>] [--clusters 2] [--batch-size 8] [--width 200] " +
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
             println("HittER: [--hitter-profile fb15k-237|wn18rr]")
@@ -51,6 +51,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--bundle",
             "--output",
             "--graph-epochs",
+            "--graph-batch-size",
             "--clusters",
             "--width",
             "--prefix-length",
@@ -91,6 +92,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                 bundle = requiredPath("--bundle"),
                 output = values["--output"]?.let(Path::of),
                 graphEpochs = values["--graph-epochs"]?.toInt() ?: 15,
+                graphBatchSize = values["--graph-batch-size"]?.toInt()?.also { require(it > 0) },
                 clusters = values["--clusters"]?.toLong() ?: 2,
                 batchSize = values["--batch-size"]?.toInt() ?: 8,
                 width = values["--width"]?.toLong() ?: 200,

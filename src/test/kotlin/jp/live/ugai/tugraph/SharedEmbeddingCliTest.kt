@@ -1,5 +1,10 @@
 package jp.live.ugai.tugraph
 
+import ai.djl.Device
+import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.KGaPRunOptions
+import jp.live.ugai.tugraph.demo.runEmbedding
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -14,6 +19,27 @@ import java.nio.file.Path
 
 @ResourceLock(Resources.SYSTEM_OUT)
 class SharedEmbeddingCliTest {
+    @Test
+    fun kotlinApiRejectsNonPositiveGraphBatchSize(
+        @TempDir directory: Path,
+    ) {
+        val options =
+            EmbeddingRunOptions(
+                model = "kgap",
+                train = splits(directory)[0],
+                device = Device.cpu(),
+                kgap =
+                    KGaPRunOptions(
+                        entityDescriptions = directory.resolve("entities.tsv"),
+                        relationDescriptions = directory.resolve("relations.tsv"),
+                        bundle = directory,
+                        graphBatchSize = 0,
+                    ),
+            )
+        val error = assertThrows(IllegalArgumentException::class.java) { runEmbedding(options) }
+        assertEquals("KGaP graph batch size must be positive.", error.message)
+    }
+
     @Test
     fun transeCheckpointCanInitializeTransDThroughCli(
         @TempDir directory: Path,
@@ -74,6 +100,8 @@ class SharedEmbeddingCliTest {
                         "1",
                         "--batch-size",
                         "2",
+                        "--graph-batch-size",
+                        "3",
                         "--width",
                         "4",
                         "--prefix-length",

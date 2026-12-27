@@ -35,7 +35,7 @@ runner. The default uses L2 distance, uniform corruption that excludes known
 training triples, 16 negatives, and Adam. The `BoxE` Kotlin constructor also
 supports L1 distance and self-adversarial weighting through a positive temperature.
 
-Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExample`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
+Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExampleKt`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 
 ## Requirements
 
@@ -302,7 +302,10 @@ weights and the training activations.
 The split format is zero-based `head relation tail`. Both description files
 use `ID<TAB>description` with consecutive IDs. Entity descriptions also serve
 as the decoder answer labels and must tokenize distinctly. Use `--graph-epochs`
-for graph training and `--epochs` for prompt training. The shared Kotlin API
+for graph training and `--epochs` for prompt training. Use `--graph-batch-size`
+to tune DKGL independently. It defaults to `--batch-size`, which also controls
+prompt training, text encoding, and evaluation. Set `KGaPRunOptions.graphBatchSize`
+for the same override from Kotlin. The shared Kotlin API
 takes these settings through `EmbeddingRunOptions.kgap`. The positional
 `TestKGaP` command also calls the shared runner.
 
