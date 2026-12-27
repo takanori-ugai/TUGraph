@@ -61,59 +61,117 @@ internal class KGaPPrompt(
         return if (bos < 0) ids else longArrayOf(bos) + ids
     }
 
-    private fun tokenLosses(
-        scope: NDManager,
-        rows: List<TripleKey>,
-    ): Pair<NDArray, Long> {
+    private data class TokenBatch(
+        val ids: LongArray,
+        val mask: LongArray,
+        val shape: Shape,
+        val answerStarts: IntArray,
+        val answers: List<LongArray>,
+    )
+
+    private fun tokenBatch(rows: List<TripleKey>): TokenBatch {
         val prompts = rows.map { instruction(it.head, it.rel) }
         val completions = rows.map { answers[it.tail.toInt()] }
         val width = rows.indices.maxOf { prompts[it].size + completions[it].size }
         val ids = LongArray(rows.size * width) { pad }
         val mask = LongArray(ids.size)
-        val labels = LongArray(rows.size * (width - 1))
-        val labelMask = FloatArray(labels.size)
         for (i in rows.indices) {
             val input = prompts[i] + completions[i]
             input.copyInto(ids, i * width)
             mask.fill(1, i * width, i * width + input.size)
-            val offset = i * (width - 1) + prompts[i].size - 1
-            completions[i].copyInto(labels, offset)
-            labelMask.fill(1f, offset, offset + completions[i].size)
         }
+        return TokenBatch(ids, mask, Shape(rows.size.toLong(), width.toLong()), IntArray(rows.size) { prompts[it].size - 1 }, completions)
+    }
+
+    private fun projectedPrefix(
+        scope: NDManager,
+        rows: List<TripleKey>,
+    ): NDArray {
         scope.tempAttachAll(*weights.toTypedArray(), embeddings[0], embeddings[1])
         val head = embeddings[0].get(scope.create(rows.map { it.head }.toLongArray()))
         val relation = embeddings[1].get(scope.create(rows.map { it.rel }.toLongArray())).expandDims(1)
-        val prefix =
-            head
-                .concat(relation, 1)
-                .matMul(weights[0])
-                .add(weights[1])
-                .tanh()
-                .matMul(weights[2])
-                .add(weights[3])
-                .reshape(rows.size.toLong(), groups, layers, prefixLength, hidden)
-                .swapAxes(1, 2)
-                .reshape(rows.size.toLong(), layers, groups * prefixLength, hidden)
-        val shape = Shape(rows.size.toLong(), width.toLong())
-        val logits = model.logits(scope, scope.create(ids, shape), scope.create(mask, shape), prefix)
-        val logScores = logits.get(":, 0:${width - 1}, :").logSoftmax(2)
-        val outputShape = Shape(rows.size.toLong(), (width - 1).toLong())
-        val selected = logScores.gather(scope.create(labels).reshape(rows.size.toLong(), (width - 1).toLong(), 1), 2)
-        val losses =
-            selected
-                .reshape(outputShape)
-                .mul(scope.create(labelMask, outputShape))
-                .sum(intArrayOf(1))
-                .neg()
-        return losses to completions.sumOf { it.size.toLong() }
+        return head
+            .concat(relation, 1)
+            .matMul(weights[0])
+            .add(weights[1])
+            .tanh()
+            .matMul(weights[2])
+            .add(weights[3])
+            .reshape(rows.size.toLong(), groups, layers, prefixLength, hidden)
+            .swapAxes(1, 2)
+            .reshape(rows.size.toLong(), layers, groups * prefixLength, hidden)
+    }
+
+    private fun tokenLosses(
+        scope: NDManager,
+        rows: List<TripleKey>,
+    ): NDArray {
+        val batch = tokenBatch(rows)
+        val width = batch.shape[1].toInt()
+        val labels = LongArray(rows.size * (width - 1))
+        val labelMask = FloatArray(labels.size)
+        for ((index, answer) in batch.answers.withIndex()) {
+            val offset = index * (width - 1) + batch.answerStarts[index]
+            answer.copyInto(labels, offset)
+            labelMask.fill(1f, offset, offset + answer.size)
+        }
+        val logits =
+            model.logits(
+                scope,
+                scope.create(batch.ids, batch.shape),
+                scope.create(batch.mask, batch.shape),
+                projectedPrefix(scope, rows),
+            )
+        val outputShape = Shape(batch.shape[0], batch.shape[1] - 1)
+        val selected =
+            logits
+                .get(":, 0:${width - 1}, :")
+                .logSoftmax(2)
+                .gather(scope.create(labels).reshape(outputShape[0], outputShape[1], 1), 2)
+        return selected
+            .reshape(outputShape)
+            .mul(scope.create(labelMask, outputShape))
+            .sum(intArrayOf(1))
+            .neg()
+    }
+
+    private fun trainingLoss(
+        scope: NDManager,
+        rows: List<TripleKey>,
+    ): NDArray {
+        val batch = tokenBatch(rows)
+        val count = batch.answers.sumOf { it.size }
+        val positions = LongArray(count)
+        val labels = LongArray(count)
+        var offset = 0
+        for ((index, answer) in batch.answers.withIndex()) {
+            val start = index * batch.shape[1] + batch.answerStarts[index]
+            for ((position, token) in answer.withIndex()) {
+                positions[offset] = start + position
+                labels[offset++] = token
+            }
+        }
+        // Each answer token, including EOS, is predicted by the preceding text position.
+        val logits =
+            model.logits(
+                scope,
+                scope.create(batch.ids, batch.shape),
+                scope.create(batch.mask, batch.shape),
+                projectedPrefix(scope, rows),
+                outputPositions = scope.create(positions),
+            )
+        return logits
+            .logSoftmax(1)
+            .gather(scope.create(labels).reshape(-1, 1), 1)
+            .mean()
+            .neg()
     }
 
     fun step(rows: List<TripleKey>): Float {
         val loss =
             manager.newSubManager().use { scope ->
                 manager.engine.newGradientCollector().use { collector ->
-                    val (losses, count) = tokenLosses(scope, rows)
-                    val total = losses.sum().div(count)
+                    val total = trainingLoss(scope, rows)
                     collector.backward(total)
                     total.getFloat()
                 }
@@ -122,7 +180,7 @@ internal class KGaPPrompt(
         return loss
     }
 
-    fun scores(rows: List<TripleKey>): FloatArray = manager.newSubManager().use { tokenLosses(it, rows).first.neg().toFloatArray() }
+    fun scores(rows: List<TripleKey>): FloatArray = manager.newSubManager().use { tokenLosses(it, rows).neg().toFloatArray() }
 
     fun save(path: Path) {
         val destination = path.toAbsolutePath()

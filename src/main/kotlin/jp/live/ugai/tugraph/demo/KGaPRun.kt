@@ -24,6 +24,7 @@ data class KGaPRunOptions(
     val width: Long = 200,
     val prefixLength: Long = 10,
     val graphScorer: String = "conve",
+    val graphBatchSize: Int? = null,
 )
 
 private fun descriptions(path: Path): List<String> {
@@ -92,6 +93,8 @@ internal fun runKGaP(
             it > 0
         },
     )
+    val graphBatchSize = settings.graphBatchSize ?: settings.batchSize
+    require(graphBatchSize > 0) { "KGaP graph batch size must be positive." }
     val entities = descriptions(settings.entityDescriptions)
     val originalRelations = descriptions(settings.relationDescriptions)
     require(data.numEntities <= entities.size && data.numRelations <= originalRelations.size) {
@@ -120,7 +123,7 @@ internal fun runKGaP(
         val loss =
             train
                 .shuffled(random)
-                .chunked(settings.batchSize)
+                .chunked(graphBatchSize)
                 .map(graph::step)
                 .average()
         println("DKGL epoch ${epoch + 1}: loss=$loss")

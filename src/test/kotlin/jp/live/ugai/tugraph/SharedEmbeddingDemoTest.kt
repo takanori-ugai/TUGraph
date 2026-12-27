@@ -100,6 +100,11 @@ class SharedEmbeddingDemoTest {
         assertEquals(Path.of("model.params"), kgap.output)
         assertEquals(3, kgap.graphEpochs)
         assertEquals(2, options.epochs)
+        assertEquals(null, options.kgap?.graphBatchSize)
+        val tuned = requireNotNull(parseEmbeddingOptions(args + arrayOf("--graph-batch-size", "512")).kgap)
+        assertEquals(512, tuned.graphBatchSize)
+        assertEquals(options.kgap?.batchSize, tuned.batchSize)
+        assertThrows(IllegalArgumentException::class.java) { parseEmbeddingOptions(args + arrayOf("--graph-batch-size", "0")) }
         assertThrows(IllegalArgumentException::class.java) { parseEmbeddingOptions(args + arrayOf("--dimensions", "2,4")) }
     }
 
