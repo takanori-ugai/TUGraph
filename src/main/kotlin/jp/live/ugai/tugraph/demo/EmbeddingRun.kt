@@ -49,6 +49,7 @@ data class EmbeddingRunOptions(
     val parallelEvaluation: Boolean = true,
     val transeOutput: Path? = null,
     val transdInitTransE: Path? = null,
+    val rescal: RescalRunOptions? = null,
 )
 
 internal data class RotatERunSettings(
@@ -129,6 +130,7 @@ internal fun runEmbedding(
     require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
     require(options.transeOutput == null || modelName == "transe") { "TransE checkpoint output requires model transe." }
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
+    require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
         (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
@@ -141,6 +143,7 @@ internal fun runEmbedding(
         when (modelName) {
             "kgap" -> return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
             "customize" -> return@use runCustomizE(manager, data, options, onCustomizEDimensions)
+            "rescal" -> return@use runRescal(manager, data, options, reportTraining)
         }
         val block =
             if (rotateSettings == null) {
