@@ -16,7 +16,8 @@ object RunEmbedding {
         if (args.isEmpty() || args.contentEquals(arrayOf("--help"))) {
             println(
                 "Usage: RunEmbedding --model <name> [--train <path>] [--valid <path>] [--test <path>] " +
-                    "[--format csv|tsv] [--epochs <n>] [--device cpu|gpu:0] [--rank raw|filtered] [--seed <int>]",
+                    "[--format csv|tsv] [--epochs <n>] [--device cpu|gpu:0] [--rank raw|filtered] " +
+                    "[--parallel-eval true|false] [--seed <int>]",
             )
             println("TransE: [--transe-output <path>] / TransD: [--transd-init-transe <path>]")
             println("CustomizE: [--dimensions 64,128,256,512,768] [--batch-size 512]")
@@ -40,7 +41,7 @@ object RunEmbedding {
 
 internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     require(args.size % 2 == 0) { "Each option requires a value. See --help." }
-    val shared = setOf("--model", "--train", "--valid", "--test", "--format", "--epochs", "--device", "--rank", "--seed")
+    val shared = setOf("--model", "--train", "--valid", "--test", "--format", "--epochs", "--device", "--rank", "--seed", "--parallel-eval")
     val kgapOnly =
         setOf(
             "--entities",
@@ -133,6 +134,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                 else -> error("--rank must be raw or filtered.")
             },
         seed = values["--seed"]?.toInt(),
+        parallelEvaluation = values["--parallel-eval"]?.toBooleanStrict() ?: true,
         kgap = kgap,
         customize = customize,
         transeOutput = values["--transe-output"]?.let(Path::of),

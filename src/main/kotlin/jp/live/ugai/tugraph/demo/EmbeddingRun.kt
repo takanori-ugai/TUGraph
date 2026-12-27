@@ -44,6 +44,7 @@ data class EmbeddingRunOptions(
     val seed: Int? = null,
     val kgap: KGaPRunOptions? = null,
     val customize: CustomizERunOptions? = null,
+    val parallelEvaluation: Boolean = true,
     val transeOutput: Path? = null,
     val transdInitTransE: Path? = null,
 )
@@ -217,21 +218,7 @@ internal fun runEmbedding(
                 }
                 val splits =
                     if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
-                splits.map { (split, queries) ->
-                    manager.newSubManager().use { scope ->
-                        embeddingEvaluator(
-                            queries.inputList,
-                            scope,
-                            predictor,
-                            data.numEntities,
-                            block,
-                            options.filtered,
-                            data.knownTriples,
-                        ).use { evaluator ->
-                            LinkPredictionResult(split, options.filtered, evaluator.getHeadResult(), evaluator.getTailResult())
-                        }
-                    }
-                }
+                evaluateEmbeddingSplits(model, manager, predictor, data, splits, options)
             }
         }
     }

@@ -111,11 +111,34 @@ class NegativeSamplerRegressionTest {
     }
 
     @Test
+    fun largeIndexesPreserveCandidateAvailabilityAndFallback() {
+        val known =
+            buildSet {
+                for (entity in 0L..2L) {
+                    for (tail in 0L..2L) add(TripleKey(entity, 0, tail))
+                    add(TripleKey(entity, 1, 0))
+                }
+                add(TripleKey(0, 2, 0))
+                add(TripleKey(1, 2, 0))
+                add(TripleKey(0, 2, 2))
+                for (rel in 3L..70_000L) add(TripleKey(0, rel, 0))
+            }
+        for (processors in listOf(1, 2)) {
+            val sampler = NegativeSampler(3, emptyMap(), known, maxResample = 0, availableProcessors = processors)
+            assertFalse(sampler.hasNegative(longArrayOf(0, 0, 0)))
+            assertTrue(sampler.hasNegative(longArrayOf(0, 1, 0)))
+            assertFalse(sampler.hasBothCorruptions(longArrayOf(0, 1, 0)))
+            assertTrue(sampler.hasBothCorruptions(longArrayOf(0, 2, 0)))
+            assertArrayEquals(longArrayOf(2, 2, 0, 0, 2, 1), sampler.samplePairedHost(longArrayOf(0, 2, 0)))
+        }
+    }
+
+    @Test
     fun transECorruptsOneEndpointEvenWhenAllReplacementsAreKnown() {
         NDManager.newBaseManager().use { manager ->
             val known =
                 setOf(TripleKey(0, 0, 0), TripleKey(1, 0, 0), TripleKey(0, 0, 1))
-            val sampler = NegativeSampler(2, mapOf(0L to 1f), known)
+            val sampler = NegativeSampler(2, emptyMap(), known, filteredCorruptions = false)
             val input = manager.create(LongArray(32 * 3), Shape(32, 3))
             sampler.sampleTransECorruptions(manager, input).use { negatives ->
                 assertEquals(input.shape, negatives.shape)

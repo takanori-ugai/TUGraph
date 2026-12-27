@@ -112,9 +112,11 @@ class EmbeddingTrainer(
             val triple = longArrayOf(head, rel, tail)
             _inputList.add(triple)
             inputSetMutable.add(TripleKey(head, rel, tail))
-            relCounts[rel] = (relCounts[rel] ?: 0) + 1
-            headSets.getOrPut(rel) { mutableSetOf() }.add(head)
-            tailSets.getOrPut(rel) { mutableSetOf() }.add(tail)
+            if (transE == null) {
+                relCounts[rel] = (relCounts[rel] ?: 0) + 1
+                headSets.getOrPut(rel) { mutableSetOf() }.add(head)
+                tailSets.getOrPut(rel) { mutableSetOf() }.add(tail)
+            }
         }
         validatedBounds = TripleIdBounds(numOfEntities, maxRelation + 1)
         inputSet = inputSetMutable
@@ -126,7 +128,7 @@ class EmbeddingTrainer(
                 val hpt = count.toFloat() / tails
                 tph / (tph + hpt)
             }
-        sampler = NegativeSampler(numOfEntities, bernoulliProb, inputSet)
+        sampler = NegativeSampler(numOfEntities, bernoulliProb, inputSet, filteredCorruptions = transE == null)
         val usable =
             when {
                 transE != null -> inputList

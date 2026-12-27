@@ -41,6 +41,45 @@ class EmbeddingTrainerTest {
     }
 
     @Test
+    fun transHAppliesTheConstraintOncePerOptimizerStep() {
+        fun trainOneBatch(size: Int): Float {
+            val shape = Shape(size.toLong(), TRIPLE)
+            val triples = manager.create(LongArray(size * 3) { if (it % 3 == 2) 1L else 0L }, shape)
+            val block = TransH(2, 1, dimension = 2, constraintWeight = 1f)
+            block.initialize(manager, DataType.FLOAT32, shape)
+            // Identical entities and zero translation make all ranking-score gradients zero.
+            block.parameters
+                .get("entities")
+                .array
+                .set(floatArrayOf(2f, 0f, 2f, 0f))
+            block.parameters
+                .get("relations")
+                .array
+                .set(floatArrayOf(0f, 0f))
+            block.parameters
+                .get("normals")
+                .array
+                .set(floatArrayOf(0f, 1f))
+            Model.newInstance("transh", manager.device).use { model ->
+                model.block = block
+                val optimizer = Optimizer.sgd().setLearningRateTracker(Tracker.fixed(0.1f)).build()
+                val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
+                model.newTrainer(config).use { trainer ->
+                    trainer.initialize(shape)
+                    EmbeddingTrainer(manager.newSubManager(), triples, 2, trainer, 1).use { it.training(size) }
+                }
+                return block.parameters
+                    .get("entities")
+                    .array
+                    .getFloat(0, 0)
+            }
+        }
+
+        assertEquals(1.6f, trainOneBatch(1), 1e-5f)
+        assertEquals(1.6f, trainOneBatch(4), 1e-5f)
+    }
+
+    @Test
     fun transENormalizesBeforeFirstBatchAndSumsGradients() {
         val shape = Shape(2, TRIPLE)
         val triples = manager.create(longArrayOf(0, 0, 1, 0, 1, 1), shape)
