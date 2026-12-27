@@ -12,6 +12,7 @@ import ai.djl.training.loss.Loss
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.BATCH_SIZE
+import jp.live.ugai.tugraph.BoxE
 import jp.live.ugai.tugraph.ComplEx
 import jp.live.ugai.tugraph.ConvE
 import jp.live.ugai.tugraph.CsvToNdarray
@@ -181,7 +182,7 @@ internal fun runEmbedding(
                     repeat(options.epochs) { loop.trainEpoch(manager) }
                 }
             } else {
-                val batchSize = (block as? RotatE)?.batchSize ?: BATCH_SIZE
+                val batchSize = (block as? RotatE)?.batchSize ?: (block as? BoxE)?.batchSize ?: BATCH_SIZE
                 val shape = Shape(batchSize.toLong(), TRIPLE)
                 val optimizer =
                     rotateSettings?.let { Optimizer.adam().optLearningRateTracker(Tracker.fixed(it.learningRate)).build() }

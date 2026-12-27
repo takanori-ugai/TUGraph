@@ -432,13 +432,20 @@ internal fun rotateLoss(
     block: RotatE,
     positive: NDArray,
     negatives: NDArray,
+): NDArray = distanceNegativeSamplingLoss(block.gamma, block.adversarialTemperature, positive, negatives)
+
+internal fun distanceNegativeSamplingLoss(
+    margin: Float,
+    temperature: Float,
+    positive: NDArray,
+    negatives: NDArray,
 ): NDArray {
     val parent = positive.manager
     return parent.newSubManager().use { scope ->
         scope.tempAttachAll(positive, negatives)
-        val positiveLoss = Activation.softPlus(positive.sub(block.gamma))
-        val weights = negatives.mul(-block.adversarialTemperature).softmax(1).stopGradient()
-        val negativeLoss = Activation.softPlus(negatives.neg().add(block.gamma))
+        val positiveLoss = Activation.softPlus(positive.sub(margin))
+        val weights = negatives.mul(-temperature).softmax(1).stopGradient()
+        val negativeLoss = Activation.softPlus(negatives.neg().add(margin))
         positiveLoss.add(weights.mul(negativeLoss).sum(intArrayOf(1))).also { it.attach(parent) }
     }
 }

@@ -14,6 +14,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | TransH | Relation-hyperplane translation distance | `TestTransHKt` | `transh` |
 | ComplEx | Complex-valued similarity | `TestComplExKt` | `complex` |
 | HolE | Circular correlation similarity | `TestHolEKt` | `hole` |
+| BoxE | Bumped entity points and head/tail relation boxes | `RunEmbedding` | `boxe` |
 | DistMult | Bilinear similarity | `TestDistMultKt` | `distmult` |
 | ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` | `conve` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` | `rotate` |
@@ -26,6 +27,11 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | CustomizE | ComplEx similarity with adaptive embedding dimensions | `TestCustomizE` | `customize` |
 
 The example main classes are in the `jp.live.ugai.tugraph` package and can be launched with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`.
+
+[BoxE](https://arxiv.org/abs/2007.06267) supports binary triples through the shared
+runner. The default uses L2 distance, uniform corruption that excludes known
+training triples, 16 negatives, and Adam. The `BoxE` Kotlin constructor also
+supports L1 distance and self-adversarial weighting through a positive temperature.
 
 Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExample`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 
