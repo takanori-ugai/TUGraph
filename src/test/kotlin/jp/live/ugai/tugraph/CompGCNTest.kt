@@ -1,0 +1,61 @@
+package jp.live.ugai.tugraph
+
+import ai.djl.Device
+import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.types.Shape
+import jp.live.ugai.tugraph.demo.CompGCNRunOptions
+import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.EvaluationSplit
+import jp.live.ugai.tugraph.demo.runEmbedding
+import jp.live.ugai.tugraph.train.TripleKey
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.math.sqrt
+
+class CompGCNTest {
+    @Test
+    fun aggregatesNormalizedComposedMessagesInEntityOrder() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val graph =
+                CompGCNAdjacency(
+                    manager,
+                    4,
+                    listOf(TripleKey(1, 0, 0), TripleKey(0, 0, 1), TripleKey(0, 1, 2), TripleKey(2, 1, 1)),
+                )
+            val entities = manager.create(floatArrayOf(2f, 3f, 4f, 5f), Shape(4, 1))
+            val relations = manager.create(floatArrayOf(0.5f, 2f), Shape(2, 1))
+            val messages = graph.aggregate(manager, entities, relations, CompGCNComposition.MULTIPLICATION)
+            assertArrayEquals(floatArrayOf(9.5f / sqrt(2f), 1f / sqrt(2f), 6f, 0f), messages.toFloatArray(), 1e-6f)
+        }
+    }
+
+    @Test
+    fun trainsAndEvaluatesWithEachDecoder(
+        @TempDir directory: Path,
+    ) {
+        val train = Files.writeString(directory.resolve("train.tsv"), "0\t0\t1\n1\t0\t2\n2\t1\t3\n3\t1\t0\n")
+        val test = Files.writeString(directory.resolve("test.tsv"), "1\t1\t3\n")
+        for (decoder in CompGCNDecoder.entries) {
+            val result =
+                runEmbedding(
+                    EmbeddingRunOptions(
+                        "compgcn",
+                        train = train.toString(),
+                        test = test.toString(),
+                        device = Device.cpu(),
+                        epochs = 1,
+                        seed = 42,
+                        compgcn = CompGCNRunOptions(dimension = 8, layers = 2, bases = 2, decoder = decoder, gridHeight = 2, batchSize = 4),
+                    ),
+                ).single()
+            assertEquals(EvaluationSplit.TEST, result.split)
+            assertTrue(result.filtered)
+            assertTrue(result.head.getValue("MRR") in 0f..1f && result.tail.getValue("MRR") in 0f..1f, decoder.name)
+        }
+    }
+}
