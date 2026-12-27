@@ -34,7 +34,13 @@ class SharedEmbeddingDemoTest {
         assertEquals(16, embeddingModels.size)
         for (model in embeddingModels - setOf("kgap", "customize")) {
             val options = EmbeddingRunOptions(model, epochs = 1, device = Device.cpu())
-            val result = runEmbedding(options).single()
+            val result =
+                runEmbedding(options, afterTraining = { block, _ ->
+                    assertTrue(block.parameters.values().isNotEmpty(), model)
+                    for (parameter in block.parameters.values()) {
+                        assertEquals(DataType.FLOAT32, parameter.array.dataType, "$model ${parameter.name}")
+                    }
+                }).single()
             assertEquals(EvaluationSplit.TRAIN, result.split, model)
             assertTrue(result.head.getValue("MRR").isFinite() && result.tail.getValue("MRR").isFinite(), model)
         }

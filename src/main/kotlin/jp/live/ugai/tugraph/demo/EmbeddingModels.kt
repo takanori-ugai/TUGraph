@@ -1,7 +1,6 @@
 package jp.live.ugai.tugraph.demo
 
 import ai.djl.ndarray.NDManager
-import ai.djl.ndarray.types.DataType
 import ai.djl.nn.Block
 import ai.djl.training.optimizer.Adam
 import ai.djl.training.optimizer.Optimizer
@@ -66,8 +65,6 @@ internal fun createEmbeddingBlock(
     entities: Long,
     relations: Long,
 ): Block = blockFactories.getValue(model.removeSuffix("-matryoshka"))(entities, relations)
-
-internal fun embeddingDataType(block: Block): DataType = if (block is TransE) DataType.FLOAT16 else DataType.FLOAT32
 
 internal fun embeddingOptimizer(block: Block): Optimizer =
     when (block) {
