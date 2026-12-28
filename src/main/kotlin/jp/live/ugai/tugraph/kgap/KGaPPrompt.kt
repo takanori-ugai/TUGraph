@@ -162,6 +162,16 @@ internal class KGaPPrompt(
         }
     }
 
+    fun loadParameters(checkpoint: NDList) {
+        weights.forEachIndexed { index, target ->
+            val source = checkpoint[index]
+            require(source.shape == target.shape && source.dataType == target.dataType) {
+                "KGaP checkpoint projector shape or type differs from this run."
+            }
+            source.copyTo(target)
+        }
+    }
+
     fun save(path: Path) {
         val destination = path.toAbsolutePath()
         Files.createDirectories(destination.parent)

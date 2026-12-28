@@ -49,20 +49,26 @@ internal fun runCustomizE(
     }
     val random = Random(options.seed ?: 42)
     val model = CustomizE(manager, frequencies, data.numRelations.toInt(), settings.dimensions)
-    val trainer = model.BilevelTrainer()
-    val trainingLinks = TripleLinks(train)
-    repeat(options.epochs) { epoch ->
-        val shuffled = train.shuffled(random)
-        val outerSize = maxOf(1, train.size / 5)
-        val outer = shuffled.take(outerSize).chunked(settings.batchSize)
-        val losses =
-            shuffled.drop(outerSize).chunked(settings.batchSize).mapIndexed { i, inner ->
-                trainer.step(
-                    customizEBatch(inner, trainingLinks, entities, random),
-                    customizEBatch(outer[i % outer.size], trainingLinks, entities, random),
-                )
-            }
-        println("Epoch ${epoch + 1} inner=${losses.map { it.first }.average()} outer=${losses.map { it.second }.average()}")
+    val modelInput = options.modelInput
+    if (modelInput != null) {
+        readEmbeddingCheckpoint(modelInput, "customize", data, model::loadParameters)
+        println("Loaded model from $modelInput")
+    } else {
+        val trainer = model.BilevelTrainer()
+        val trainingLinks = TripleLinks(train)
+        repeat(options.epochs) { epoch ->
+            val shuffled = train.shuffled(random)
+            val outerSize = maxOf(1, train.size / 5)
+            val outer = shuffled.take(outerSize).chunked(settings.batchSize)
+            val losses =
+                shuffled.drop(outerSize).chunked(settings.batchSize).mapIndexed { i, inner ->
+                    trainer.step(
+                        customizEBatch(inner, trainingLinks, entities, random),
+                        customizEBatch(outer[i % outer.size], trainingLinks, entities, random),
+                    )
+                }
+            println("Epoch ${epoch + 1} inner=${losses.map { it.first }.average()} outer=${losses.map { it.second }.average()}")
+        }
     }
     options.modelOutput?.let { writeEmbeddingCheckpoint(it, "customize", data, model::saveParameters) }
     val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null

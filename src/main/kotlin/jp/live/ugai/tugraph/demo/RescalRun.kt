@@ -67,49 +67,51 @@ internal fun runRescal(
         )
     Model.newInstance("rescal", manager.device).use { model ->
         model.block = block
-        block.initialize(manager, DataType.FLOAT32, shape)
-        val weights = block.parameters.values().map { it.array }
-        val optimizer =
-            DenseAdagrad
-                .builder()
-                .optLearningRateTracker(Tracker.fixed(settings.learningRate))
-                .optEpsilon(1e-10f)
-                .build()
-        val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
-        newTrainer(model, config, shape).use { trainer ->
-            repeat(options.epochs) { epoch ->
-                var lossSum = 0.0
-                for (rows in data.train.inputList
-                    .shuffled(random)
-                    .chunked(batchSize)) {
-                    manager.newSubManager().use { scope ->
-                        val triples = scope.create(rows.flatMap { it.asIterable() }.toLongArray(), Shape(rows.size.toLong(), TRIPLE))
-                        trainer.newGradientCollector().use { collector ->
-                            trainer.forward(NDList(triples)).use { scores ->
-                                var loss = scope.create(0f)
-                                for ((index, target) in targets.withIndex()) {
-                                    val labels = triples.get(":, ${target.column}").reshape(-1, 1)
-                                    val term =
-                                        scores[index]
-                                            .logSoftmax(1)
-                                            .gather(labels, 1)
-                                            .mean()
-                                            .neg()
-                                    loss = loss.add(term)
+        if (!loadModelInput(manager, options, data, block)) {
+            block.initialize(manager, DataType.FLOAT32, shape)
+            val weights = block.parameters.values().map { it.array }
+            val optimizer =
+                DenseAdagrad
+                    .builder()
+                    .optLearningRateTracker(Tracker.fixed(settings.learningRate))
+                    .optEpsilon(1e-10f)
+                    .build()
+            val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
+            newTrainer(model, config, shape).use { trainer ->
+                repeat(options.epochs) { epoch ->
+                    var lossSum = 0.0
+                    for (rows in data.train.inputList
+                        .shuffled(random)
+                        .chunked(batchSize)) {
+                        manager.newSubManager().use { scope ->
+                            val triples = scope.create(rows.flatMap { it.asIterable() }.toLongArray(), Shape(rows.size.toLong(), TRIPLE))
+                            trainer.newGradientCollector().use { collector ->
+                                trainer.forward(NDList(triples)).use { scores ->
+                                    var loss = scope.create(0f)
+                                    for ((index, target) in targets.withIndex()) {
+                                        val labels = triples.get(":, ${target.column}").reshape(-1, 1)
+                                        val term =
+                                            scores[index]
+                                                .logSoftmax(1)
+                                                .gather(labels, 1)
+                                                .mean()
+                                                .neg()
+                                        loss = loss.add(term)
+                                    }
+                                    if (settings.regularization > 0f) loss = loss.add(scores.last())
+                                    val scalar = loss.getFloat()
+                                    check(scalar.isFinite()) { "Non-finite RESCAL loss in epoch ${epoch + 1}." }
+                                    collector.backward(loss)
+                                    lossSum += scalar * rows.size
                                 }
-                                if (settings.regularization > 0f) loss = loss.add(scores.last())
-                                val scalar = loss.getFloat()
-                                check(scalar.isFinite()) { "Non-finite RESCAL loss in epoch ${epoch + 1}." }
-                                collector.backward(loss)
-                                lossSum += scalar * rows.size
                             }
+                            trainer.step()
+                            // The local DJL parameter server updates the weights without clearing PyTorch gradients.
+                            weights.forEach { weight -> weight.gradient.use { it.muli(0f) } }
                         }
-                        trainer.step()
-                        // The local DJL parameter server updates the weights without clearing PyTorch gradients.
-                        weights.forEach { weight -> weight.gradient.use { it.muli(0f) } }
                     }
+                    println("RESCAL epoch ${epoch + 1}: loss=${lossSum / data.train.numTriples}")
                 }
-                println("RESCAL epoch ${epoch + 1}: loss=${lossSum / data.train.numTriples}")
             }
         }
         saveModelOutput(options, data, block)

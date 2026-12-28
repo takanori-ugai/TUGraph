@@ -17,6 +17,18 @@ import java.nio.file.StandardCopyOption
 private const val TEACHER_MAGIC = 0x584b4554
 private const val TEACHER_VERSION = 1
 
+internal fun loadModelInput(
+    manager: NDManager,
+    options: EmbeddingRunOptions,
+    data: EmbeddingDataset,
+    block: Block,
+): Boolean {
+    val path = options.modelInput ?: return false
+    loadTeacherCheckpoint(manager, path, options.model.lowercase(), data, block)
+    println("Loaded model from $path")
+    return true
+}
+
 internal fun saveModelOutput(
     options: EmbeddingRunOptions,
     data: EmbeddingDataset,
@@ -76,7 +88,7 @@ internal fun loadTeacherCheckpoint(
     DataInputStream(BufferedInputStream(Files.newInputStream(path))).use { input ->
         val magic = input.readInt()
         if (magic != TEACHER_MAGIC) {
-            require(model == "transe" && block is TransE) { "Expected a TUGraph XKE teacher checkpoint." }
+            require(model == "transe" && block is TransE) { "Expected a TUGraph model checkpoint." }
             block.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
             withTransECheckpoint(manager, path, data.train.inputList) { entities, relations ->
                 require(entities.shape == block.getEntities().shape && relations.shape == block.getEdges().shape) {
@@ -87,18 +99,39 @@ internal fun loadTeacherCheckpoint(
             }
             return
         }
-        require(input.readInt() == TEACHER_VERSION) { "Unsupported XKE teacher checkpoint version." }
-        require(input.readUTF() == model) { "The XKE teacher checkpoint does not match --model $model." }
-        val entities = input.readLong()
-        val relations = input.readLong()
-        require(entities == data.numEntities && relations == data.numRelations) {
-            "The XKE teacher checkpoint vocabulary differs from this run."
-        }
-        val expected = trainingFingerprint(data.train.inputList)
-        val fingerprint = IntArray(expected.size) { input.readByte().toInt() }
-        require(fingerprint.contentEquals(expected)) {
-            "The XKE teacher checkpoint was exported from a different training split or ID mapping."
-        }
+        readEmbeddingHeader(input, model, data)
         block.loadParameters(manager, input)
+    }
+}
+
+internal fun readEmbeddingCheckpoint(
+    path: Path,
+    model: String,
+    data: EmbeddingDataset,
+    loadParameters: (DataInputStream) -> Unit,
+) {
+    DataInputStream(Files.newInputStream(path).buffered()).use { input ->
+        require(input.readInt() == TEACHER_MAGIC) { "Expected a TUGraph model checkpoint." }
+        readEmbeddingHeader(input, model, data)
+        loadParameters(input)
+    }
+}
+
+private fun readEmbeddingHeader(
+    input: DataInputStream,
+    model: String,
+    data: EmbeddingDataset,
+) {
+    require(input.readInt() == TEACHER_VERSION) { "Unsupported model checkpoint version." }
+    require(input.readUTF() == model) { "The model checkpoint does not match --model $model." }
+    val entities = input.readLong()
+    val relations = input.readLong()
+    require(entities == data.numEntities && relations == data.numRelations) {
+        "The model checkpoint vocabulary differs from this run."
+    }
+    val expected = trainingFingerprint(data.train.inputList)
+    val fingerprint = IntArray(expected.size) { input.readByte().toInt() }
+    require(fingerprint.contentEquals(expected)) {
+        "The model checkpoint was exported from a different training split or ID mapping."
     }
 }

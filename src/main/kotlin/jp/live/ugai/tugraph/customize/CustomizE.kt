@@ -7,6 +7,7 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.nn.Activation
 import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.train.DenseAdagrad
+import java.io.DataInputStream
 import java.io.DataOutputStream
 import kotlin.math.exp
 import kotlin.math.sqrt
@@ -50,6 +51,25 @@ internal class CustomizE(
         output.writeInt(dimensions.size)
         dimensions.forEach(output::writeInt)
         NDList(listOf(bucketIds) + selector + weights).encode(output)
+    }
+
+    internal fun loadParameters(input: DataInputStream) {
+        require(input.readInt() == dimensions.size && dimensions.all { it == input.readInt() }) {
+            "CustomizE checkpoint dimensions differ from this run."
+        }
+        manager.newSubManager().use { scope ->
+            NDList.decode(scope, input).use { saved ->
+                check(saved.size == 1 + selector.size + weights.size) { "Invalid CustomizE checkpoint." }
+                require(saved[0].toLongArray().contentEquals(buckets)) { "CustomizE checkpoint entity buckets differ." }
+                (selector + weights).forEachIndexed { index, target ->
+                    val source = saved[index + 1]
+                    require(source.shape == target.shape && source.dataType == target.dataType) {
+                        "CustomizE checkpoint parameter shape or type differs."
+                    }
+                    source.copyTo(target)
+                }
+            }
+        }
     }
 
     internal fun parameterDataTypes() = (selector + weights).map { it.dataType }

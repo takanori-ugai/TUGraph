@@ -54,6 +54,7 @@ data class EmbeddingRunOptions(
     val hitter: HittERRunOptions? = null,
     val rescal: RescalRunOptions? = null,
     val modelOutput: Path? = null,
+    val modelInput: Path? = null,
 )
 
 internal data class RotatERunSettings(
@@ -130,6 +131,10 @@ internal fun runEmbedding(
     evaluateTeacher: ((NDManager, EmbeddingDataset, TriplePredictor, Boolean, Block) -> Unit)? = null,
     afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
 ): List<LinkPredictionResult> {
+    require(options.modelInput == null || teacherInput == null) { "Specify only one model input path." }
+    require(options.modelInput == null || options.transdInitTransE == null) {
+        "--model-input cannot be combined with --transd-init-transe."
+    }
     require(options.epochs > 0) { "Epochs must be positive." }
     val modelName = options.model.lowercase()
     require(modelName in embeddingModels) { "Unknown model ${options.model}. Available models: ${embeddingModels.joinToString()}." }
@@ -180,9 +185,11 @@ internal fun runEmbedding(
             }
         Model.newInstance(modelName, manager.device).use { model ->
             model.block = block
-            if (teacherInput != null) {
-                loadTeacherCheckpoint(manager, teacherInput, modelName, data, block)
-                println("Loaded XKE teacher from $teacherInput")
+            val modelInput = teacherInput ?: options.modelInput
+            if (modelInput != null) {
+                loadTeacherCheckpoint(manager, modelInput, modelName, data, block)
+                val description = if (teacherInput == null) "model" else "XKE teacher"
+                println("Loaded $description from $modelInput")
             } else if (block is ConvE) {
                 val training =
                     TriplesInfo(

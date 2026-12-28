@@ -1,8 +1,14 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.Device
+import jp.live.ugai.tugraph.demo.AutoSFRunOptions
+import jp.live.ugai.tugraph.demo.CompGCNRunOptions
+import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
+import jp.live.ugai.tugraph.demo.RescalRunOptions
+import jp.live.ugai.tugraph.demo.TuckERRunOptions
 import jp.live.ugai.tugraph.demo.runEmbedding
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -84,11 +90,44 @@ class SharedEmbeddingCliTest {
                 "--seed",
                 "42",
             )
-        capture { RunEmbedding.main(args + arrayOf("--model-output", checkpoint.toString())) }
+        val trained = capture { RunEmbedding.main(args + arrayOf("--model-output", checkpoint.toString())) }
+        val restored = capture { RunEmbedding.main(args + arrayOf("--model-input", checkpoint.toString())) }
+        assertTrue(restored.contains("Loaded model from "), restored)
+        assertEquals(
+            trained.lineSequence().filter { "filtered" in it }.toList(),
+            restored.lineSequence().filter { "filtered" in it }.toList(),
+        )
         assertTrue(Files.size(checkpoint) > 0)
         val loaded = capture { RunXkeTrue.main(args + arrayOf("--teacher-input", checkpoint.toString())) }
         assertTrue(loaded.contains("Loaded XKE teacher from "), loaded)
         assertTrue(loaded.contains("XKE-TRUE test XkeMetrics"), loaded)
+    }
+
+    @Test
+    fun modelInputRestoresRankingsForSpecializedRunners(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val common = EmbeddingRunOptions("transe", train, valid, test, epochs = 1, device = Device.cpu(), seed = 42)
+        val cases =
+            listOf(
+                common,
+                common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),
+                common.copy(model = "rescal", rescal = RescalRunOptions(rank = 4, batchSize = 2)),
+                common.copy(model = "compgcn", compgcn = CompGCNRunOptions(dimension = 8, gridHeight = 2, batchSize = 2)),
+                common.copy(model = "tucker", tucker = TuckERRunOptions(batchSize = 2)),
+                common.copy(model = "customize", customize = CustomizERunOptions(listOf(2, 4), batchSize = 2)),
+                common.copy(
+                    model = "hitter",
+                    hitter = HittERRunOptions.wn18rr().copy(dimension = 8, heads = 2, entityLayers = 1, contextLayers = 1, batchSize = 2),
+                ),
+            )
+        for (options in cases) {
+            val path = directory.resolve("${options.model}.params")
+            val trained = runEmbedding(options.copy(modelOutput = path))
+            val restored = runEmbedding(options.copy(modelInput = path))
+            assertEquals(trained, restored, options.model)
+        }
     }
 
     @Test
@@ -241,49 +280,51 @@ class SharedEmbeddingCliTest {
         val bundle = Path.of(requireNotNull(javaClass.getResource("/kgap-tiny/encoder/config.json")).toURI()).parent.parent
         val output = Files.writeString(directory.resolve("graph.params"), "previous export")
 
-        val raw =
-            capture {
-                RunEmbedding.main(
-                    arrayOf(
-                        "--model",
-                        "kgap",
-                        "--train",
-                        splits[0],
-                        "--valid",
-                        splits[1],
-                        "--test",
-                        splits[2],
-                        "--entities",
-                        entities.toString(),
-                        "--relations",
-                        relations.toString(),
-                        "--bundle",
-                        bundle.toString(),
-                        "--model-output",
-                        output.toString(),
-                        "--graph-epochs",
-                        "1",
-                        "--epochs",
-                        "1",
-                        "--batch-size",
-                        "2",
-                        "--graph-batch-size",
-                        "3",
-                        "--width",
-                        "4",
-                        "--prefix-length",
-                        "1",
-                        "--graph-scorer",
-                        "transe",
-                        "--device",
-                        "cpu",
-                        "--rank",
-                        "raw",
-                        "--seed",
-                        "42",
-                    ),
-                )
-            }
+        val args =
+            arrayOf(
+                "--model",
+                "kgap",
+                "--train",
+                splits[0],
+                "--valid",
+                splits[1],
+                "--test",
+                splits[2],
+                "--entities",
+                entities.toString(),
+                "--relations",
+                relations.toString(),
+                "--bundle",
+                bundle.toString(),
+                "--graph-epochs",
+                "1",
+                "--epochs",
+                "1",
+                "--batch-size",
+                "2",
+                "--graph-batch-size",
+                "3",
+                "--width",
+                "4",
+                "--prefix-length",
+                "1",
+                "--graph-scorer",
+                "transe",
+                "--device",
+                "cpu",
+                "--rank",
+                "raw",
+                "--seed",
+                "42",
+            )
+        val raw = capture { RunEmbedding.main(args + arrayOf("--model-output", output.toString())) }
+        val restored = capture { RunEmbedding.main(args + arrayOf("--model-input", output.toString())) }
+        assertTrue(restored.contains("Loaded model from "), restored)
+        assertTrue(!restored.contains("DKGL epoch") && !restored.contains("Prompt epoch"), restored)
+        assertEquals(
+            raw.lineSequence().filter { " raw " in it }.toList(),
+            restored.lineSequence().filter { " raw " in it }.toList(),
+        )
         assertTrue(raw.contains("valid raw head {MRR="), raw)
         assertTrue(raw.contains("test raw tail {MRR="), raw)
         assertTrue(Files.size(output) > "previous export".length)

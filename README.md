@@ -168,6 +168,26 @@ via `--teacher-input` to either XKE CLI. Loading skips embedding training and st
 KGaP writes its graph and prompt state in its [model-specific format](#kgap).
 KGaP also accepts its legacy `--output` option.
 
+### Loading a trained model
+
+Pass `--model-input <path>` to the common CLI to skip training and run link prediction
+evaluation with the saved weights.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --model-input build/models/complex.params"
+```
+
+Use the same model, training triples, entity and relation ID mapping, and model settings
+such as the AutoSF profile and dimension. Keep the same entity and relation vocabulary
+when changing the evaluation split. The training split also supplies known facts for
+filtered ranking and the graph for graph-based models. In Kotlin, use
+`EmbeddingRunOptions.modelInput`.
+
+KGaP also requires the matching entity and relation descriptions, decoder bundle, and
+prefix length. It restores the projector and graph embeddings from the checkpoint
+and skips both graph and prompt training.
+
 ## Data
 
 The embedding models consume triples in `(head, relation, tail)` order, using non-negative integer IDs for entities and relations.

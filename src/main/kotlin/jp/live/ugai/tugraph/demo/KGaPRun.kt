@@ -10,6 +10,7 @@ import jp.live.ugai.tugraph.kgap.KGaPBert
 import jp.live.ugai.tugraph.kgap.KGaPGraph
 import jp.live.ugai.tugraph.kgap.KGaPPrompt
 import jp.live.ugai.tugraph.train.TripleKey
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.random.Random
 
@@ -104,50 +105,74 @@ internal fun runKGaP(
     val random = Random(options.seed ?: 42)
 
     fun inverse(row: TripleKey) = TripleKey(row.tail, row.rel + originalRelations.size, row.head)
-    val rawTrain = data.train.keys()
-    val train = rawTrain + rawTrain.map(::inverse)
-    val text = encodeKGaPText(manager, settings.bundle, entities + relations, settings.batchSize)
-    val graph =
-        KGaPGraph(
-            manager,
-            text,
-            entities.size,
-            relations.size,
-            train,
-            settings.width,
-            settings.clusters,
-            2,
-            useConvE = settings.graphScorer == "conve",
-        )
-    repeat(settings.graphEpochs) { epoch ->
-        val loss =
-            train
-                .shuffled(random)
-                .chunked(graphBatchSize)
-                .map(graph::step)
-                .average()
-        println("DKGL epoch ${epoch + 1}: loss=$loss")
-    }
-    return graph.embeddings().use { embeddings ->
-        KGaPPrompt(manager, settings.bundle, embeddings, entities, relations, settings.prefixLength).use { prompt ->
-            repeat(options.epochs) { epoch ->
-                val loss =
-                    train
-                        .shuffled(random)
-                        .chunked(settings.batchSize)
-                        .map(prompt::step)
-                        .average()
-                println("Prompt epoch ${epoch + 1}: loss=$loss")
-            }
-            val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
-            val results =
-                splits.map { (split, queries) ->
-                    rankScoredTriples(split, queries.keys(), known, entities.size, settings.batchSize) { head, rows ->
-                        prompt.scores(if (head) rows.map(::inverse) else rows)
-                    }.also(onResult)
+    val modelInput = options.modelInput
+    val train = if (modelInput == null) data.train.keys().let { it + it.map(::inverse) } else emptyList()
+    val saved =
+        modelInput?.let { path ->
+            Files.newInputStream(path).buffered().use { NDList.decode(manager, it) }
+        }
+    return saved.use { checkpoint ->
+        val embeddings =
+            if (checkpoint != null) {
+                require(checkpoint.size == 6) { "Invalid KGaP checkpoint." }
+                val entityGraph = checkpoint[4]
+                val relationGraph = checkpoint[5]
+                require(
+                    entityGraph.shape.dimension() == 3 && entityGraph.shape[0] == entities.size.toLong() &&
+                        relationGraph.shape == Shape(relations.size.toLong(), entityGraph.shape[2]),
+                ) { "KGaP checkpoint graph shapes differ from this run." }
+                NDList(entityGraph.duplicate(), relationGraph.duplicate())
+            } else {
+                val text = encodeKGaPText(manager, settings.bundle, entities + relations, settings.batchSize)
+                val graph =
+                    KGaPGraph(
+                        manager,
+                        text,
+                        entities.size,
+                        relations.size,
+                        train,
+                        settings.width,
+                        settings.clusters,
+                        2,
+                        useConvE = settings.graphScorer == "conve",
+                    )
+                repeat(settings.graphEpochs) { epoch ->
+                    val loss =
+                        train
+                            .shuffled(random)
+                            .chunked(graphBatchSize)
+                            .map(graph::step)
+                            .average()
+                    println("DKGL epoch ${epoch + 1}: loss=$loss")
                 }
-            (options.modelOutput ?: settings.output)?.let(prompt::save)
-            results
+                graph.embeddings()
+            }
+        embeddings.use {
+            KGaPPrompt(manager, settings.bundle, embeddings, entities, relations, settings.prefixLength).use { prompt ->
+                if (checkpoint != null) {
+                    prompt.loadParameters(checkpoint)
+                    println("Loaded model from $modelInput")
+                } else {
+                    repeat(options.epochs) { epoch ->
+                        val loss =
+                            train
+                                .shuffled(random)
+                                .chunked(settings.batchSize)
+                                .map(prompt::step)
+                                .average()
+                        println("Prompt epoch ${epoch + 1}: loss=$loss")
+                    }
+                }
+                val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
+                val results =
+                    splits.map { (split, queries) ->
+                        rankScoredTriples(split, queries.keys(), known, entities.size, settings.batchSize) { head, rows ->
+                            prompt.scores(if (head) rows.map(::inverse) else rows)
+                        }.also(onResult)
+                    }
+                (options.modelOutput ?: settings.output)?.let(prompt::save)
+                results
+            }
         }
     }
 }

@@ -19,7 +19,7 @@ object RunEmbedding {
             println(
                 "Usage: RunEmbedding --model <name> [--train <path>] [--valid <path>] [--test <path>] " +
                     "[--format csv|tsv] [--epochs <n>] [--device cpu|gpu:0] [--rank raw|filtered] " +
-                    "[--parallel-eval true|false] [--seed <int>] [--model-output <path>]",
+                    "[--parallel-eval true|false] [--seed <int>] [--model-input <path>] [--model-output <path>]",
             )
             println("TransD: [--transd-init-transe <path>]")
             println("CustomizE: [--dimensions 64,128,256,512,768] [--batch-size 512]")
@@ -57,6 +57,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--rank",
             "--seed",
             "--parallel-eval",
+            "--model-input",
             "--model-output",
         )
     val kgapOnly =
@@ -187,6 +188,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         customize = customize,
         autosf = autosf,
         modelOutput = modelOutput?.let(Path::of),
+        modelInput = values["--model-input"]?.let(Path::of),
         transdInitTransE = values["--transd-init-transe"]?.let(Path::of),
         hitter = hitter,
     )
