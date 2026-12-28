@@ -76,6 +76,7 @@ internal fun rankAllCandidates(
     known: TripleLinks?,
     entities: Int,
     batchSize: Int,
+    countTies: Boolean = false,
     score: (Boolean, List<TripleKey>) -> FloatArray,
 ): LinkPredictionResult {
     fun metrics(head: Boolean): Map<String, Float> {
@@ -92,7 +93,8 @@ internal fun rankAllCandidates(
                     for (candidate in 0 until entities) {
                         val value = scores[start + candidate]
                         check(value.isFinite()) { "Non-finite candidate score for $triple." }
-                        if (value > reference && candidate.toLong() !in excluded) rank++
+                        val outranks = value > reference || (countTies && value == reference)
+                        if (candidate != target && outranks && candidate.toLong() !in excluded) rank++
                     }
                     rank
                 }
