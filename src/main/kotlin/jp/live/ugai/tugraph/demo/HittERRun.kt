@@ -283,6 +283,8 @@ internal fun runHittER(
                             }
                         }
                         trainer.step()
+                        // DJL leaves the accumulated gradients on the weights after each step.
+                        parameters.forEach { parameter -> parameter.gradient.use { it.muli(0f) } }
                     }
                     println("HittER epoch $epoch: loss per direction=${lossSum / (2 * train.size)}")
                     if (epoch % 5 == 0 && data.valid != null && bestParameters != null) {
