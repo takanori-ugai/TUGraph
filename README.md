@@ -26,6 +26,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` | `hypercomplex` |
 | QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` | `quate-matryoshka` |
 | RotatE with Matryoshka training | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` | `rotate-matryoshka` |
+| CompGCN | Compositional graph convolution with a link prediction decoder | `RunEmbedding` | `compgcn` |
 | HittER | Hierarchical Transformers over entity–relation pairs and their graph neighborhoods | `RunEmbedding` | `hitter` |
 | KGaP | Graph-conditioned language model log likelihood | `TestKGaP` | `kgap` |
 | CustomizE | ComplEx similarity with adaptive embedding dimensions | `TestCustomizE` | `customize` |
@@ -363,6 +364,34 @@ weights fixed. Evaluation ranks complete dictionary answers by log likelihood
 with known positives filtered across all splits. Head ranking scores the inverse relation.
 With `--output`, the runner saves the projector and graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
 evaluation require substantial compute on benchmark-scale graphs.
+
+## CompGCN
+
+[CompGCN](https://arxiv.org/abs/1911.03082) learns entity and relation embeddings
+jointly by passing composed messages over the training graph. Original edges,
+inverse edges, and self-loops use separate weights. The default combines
+circular correlation and a ConvE decoder. From Kotlin, use
+`EmbeddingRunOptions.compgcn` to select subtraction or multiplication,
+a TransE or DistMult decoder, additional graph layers, or relation bases.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model compgcn --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0"
+```
+
+The runner trains on all-entity targets using binary cross-entropy with label
+smoothing. It uses reciprocal queries for head prediction, and reuses the
+trained graph encoding across evaluation batches.
+
+Each training batch runs message passing over the entire training graph before
+scoring that batch's queries. The runner caps the effective query batch size at
+the configured `CompGCNRunOptions.batchSize` and at the candidate budget divided
+by the entity count, rounded down to at least one query. The candidate budget
+is 1,000,000 for ConvE and DistMult, and `max(1, 4_000_000 / dimension)` for
+TransE because it creates a candidate-by-dimension distance tensor. With the
+default ConvE setup, FB15k's 14,951 entities yield 66 queries per batch and about
+4,148 full-graph encodings per epoch. Smaller batches reduce temporary
+candidate memory and increase the number of graph encodings.
 
 ## HittER
 
