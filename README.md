@@ -28,6 +28,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | HittER | Hierarchical Transformers over entity–relation pairs and their graph neighborhoods | `RunEmbedding` | `hitter` |
 | KGaP | Graph-conditioned language model log likelihood | `TestKGaP` | `kgap` |
 | CustomizE | ComplEx similarity with adaptive embedding dimensions | `TestCustomizE` | `customize` |
+| AutoSF | Dataset-specific searched bilinear score | `RunEmbedding` | `autosf` |
 | TuckER | Tucker decomposition with reciprocal relations and 1-N scoring | `RunEmbedding` | `tucker` |
 
 The example main classes are in the `jp.live.ugai.tugraph` package and can be launched with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`.
@@ -485,6 +486,22 @@ The candidate embedding tables remain dense during optimization. The example use
 ## License
 
 [Apache License 2.0](LICENSE).
+
+## AutoSF
+
+[AutoSF](https://arxiv.org/pdf/1904.11682) learns entity and relation embeddings with a four-block bilinear
+score. Select one of the score structures published in the [authors' implementation](https://github.com/LARS-research/AutoSF/blob/4d635dd4e7e97c7c50cf1230da59ed765707c79a/evaluate.py)
+with `--autosf-profile`. Available profiles are `fb15k` (default), `fb15k-237`, `wn18`, `wn18rr`, and `yago3-10`.
+Training uses full-entity softmax for both head and tail prediction, AdaGrad, and entity norm clipping.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model autosf --autosf-profile fb15k --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
+```
+
+Use `--autosf-dimension` to set the total embedding width to a positive multiple of four and `--batch-size`
+to override the profile's batch size. Kotlin callers can set `EmbeddingRunOptions.autosf` with
+`AutoSFRunOptions`, which also exposes the learning rate, decay, and relation regularization.
 
 ## TuckER
 
