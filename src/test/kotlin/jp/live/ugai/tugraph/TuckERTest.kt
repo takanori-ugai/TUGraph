@@ -58,8 +58,8 @@ class TuckERTest {
         val score = { head: Boolean, _: List<TripleKey> ->
             if (head) floatArrayOf(1f, 0f, 2f) else floatArrayOf(0f, 1f, 2f)
         }
-        val raw = rankAllCandidates(EvaluationSplit.TEST, listOf(target), null, 3, 1, score)
-        val filtered = rankAllCandidates(EvaluationSplit.TEST, listOf(target), known, 3, 1, score)
+        val raw = rankAllCandidates(EvaluationSplit.TEST, listOf(target), null, 3, 1, score = score)
+        val filtered = rankAllCandidates(EvaluationSplit.TEST, listOf(target), known, 3, 1, score = score)
         for (metrics in listOf(raw.head, raw.tail)) assertEquals(0.5f, metrics["MRR"])
         for (metrics in listOf(filtered.head, filtered.tail)) assertEquals(1f, metrics["MRR"])
     }
