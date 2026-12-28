@@ -7,6 +7,7 @@ import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
+import jp.live.ugai.tugraph.demo.LineaRERunOptions
 import jp.live.ugai.tugraph.demo.PTransERunOptions
 import jp.live.ugai.tugraph.demo.RelationProjectionRunOptions
 import jp.live.ugai.tugraph.demo.TripleFormat
@@ -41,6 +42,7 @@ object RunEmbedding {
             println(
                 "PTransE: [--ptranse-composition add|mul|rnn] [--embedding-dim 100] [--batch-size 512] [--learning-rate 0.001] [--ptranse-rerank 500]",
             )
+            println("LineaRE: [--embedding-dim 200] [--negatives 128] [--batch-size 128]")
             println("Models: ${embeddingModels.joinToString()}")
             return
         }
@@ -73,13 +75,14 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         )
     val customizEOnly = setOf("--dimensions")
     val ptranseOnly = setOf("--ptranse-composition", "--embedding-dim", "--batch-size", "--learning-rate", "--ptranse-rerank")
+    val lineareOnly = setOf("--embedding-dim", "--negatives", "--batch-size")
     val cpN3Only = setOf("--embedding-rank", "--batch-size", "--learning-rate", "--n3-weight")
     val mrlOnly = setOf("--mrl-reuse-scores", "--mrl-eval-prefix")
     val pairREOnly = setOf("--pairre-dimension", "--batch-size")
     val tripleREOnly = setOf("--triplere-variant", "--triplere-dimension", "--batch-size")
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
     val specialized =
-        kgapOnly + customizEOnly + ptranseOnly + cpN3Only + mrlOnly + pairREOnly + tripleREOnly + autosfOnly +
+        kgapOnly + customizEOnly + ptranseOnly + lineareOnly + cpN3Only + mrlOnly + pairREOnly + tripleREOnly + autosfOnly +
             setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
@@ -106,6 +109,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "transd" -> setOf("--transd-init-transe")
             "hitter" -> setOf("--hitter-profile")
             "ptranse" -> ptranseOnly
+            "lineare" -> lineareOnly
             else -> emptySet()
         }
     require(values.keys.all { it in shared || it in modelOptions }) { "Invalid options for model $model." }
@@ -254,6 +258,17 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                     batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
                     learningRate = values["--learning-rate"]?.toFloat() ?: defaults.learningRate,
                     rerank = values["--ptranse-rerank"]?.toInt() ?: defaults.rerank,
+                )
+            } else {
+                null
+            },
+        lineare =
+            if (modelName == "lineare") {
+                val defaults = LineaRERunOptions()
+                LineaRERunOptions(
+                    dimension = values["--embedding-dim"]?.toLong() ?: defaults.dimension,
+                    numNegatives = values["--negatives"]?.toInt() ?: defaults.numNegatives,
+                    batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
                 )
             } else {
                 null

@@ -18,6 +18,7 @@ import jp.live.ugai.tugraph.ConvE
 import jp.live.ugai.tugraph.CsvToNdarray
 import jp.live.ugai.tugraph.DIMENSION
 import jp.live.ugai.tugraph.DistMult
+import jp.live.ugai.tugraph.LineaRE
 import jp.live.ugai.tugraph.NEPOCH
 import jp.live.ugai.tugraph.PairRE
 import jp.live.ugai.tugraph.RotatE
@@ -64,8 +65,20 @@ data class EmbeddingRunOptions(
     val hitter: HittERRunOptions? = null,
     val rescal: RescalRunOptions? = null,
     val ptranse: PTransERunOptions? = null,
+    val lineare: LineaRERunOptions? = null,
     val cpN3: CpN3RunOptions? = null,
 )
+
+/** Settings that control LineaRE model size and negative batches. */
+data class LineaRERunOptions(
+    val dimension: Long = 200,
+    val numNegatives: Int = 128,
+    val batchSize: Int = 128,
+) {
+    init {
+        require(dimension > 0 && numNegatives > 0 && batchSize > 0) { "LineaRE dimensions and batch sizes must be positive." }
+    }
+}
 
 internal data class RotatERunSettings(
     val dimensions: Long,
@@ -155,6 +168,7 @@ internal fun runEmbedding(
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
     require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
+    require(options.lineare == null || modelName == "lineare") { "LineaRE options require model lineare." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
@@ -227,7 +241,12 @@ internal fun runEmbedding(
             if (modelName == "rotate-matryoshka") {
                 RotatE(data.numEntities, data.numRelations, DIMENSION, matryoshka = options.rotateMatryoshka ?: RotatEMatryoshkaOptions())
             } else if (rotateSettings == null) {
-                createEmbeddingBlock(modelName, data.numEntities, data.numRelations)
+                val lineare = options.lineare
+                if (lineare != null) {
+                    LineaRE(data.numEntities, data.numRelations, lineare.dimension, lineare.numNegatives, lineare.batchSize)
+                } else {
+                    createEmbeddingBlock(modelName, data.numEntities, data.numRelations)
+                }
             } else {
                 require(modelName == "rotate" && rotateSettings.learningRate.isFinite() && rotateSettings.learningRate > 0f)
                 RotatE(
@@ -266,7 +285,7 @@ internal fun runEmbedding(
                     repeat(options.epochs) { loop.trainEpoch(manager) }
                 }
             } else {
-                val batchSize = (block as? RotatE)?.batchSize ?: (block as? BoxE)?.batchSize ?: BATCH_SIZE
+                val batchSize = (block as? RotatE)?.batchSize ?: (block as? BoxE)?.batchSize ?: (block as? LineaRE)?.batchSize ?: BATCH_SIZE
                 val shape = Shape(batchSize.toLong(), TRIPLE)
                 val optimizer =
                     rotateSettings?.let { Optimizer.adam().optLearningRateTracker(Tracker.fixed(it.learningRate)).build() }
@@ -285,6 +304,7 @@ internal fun runEmbedding(
                         trainer,
                         options.epochs,
                         enableMatryoshka = modelName.endsWith("-matryoshka"),
+                        lineareSeed = options.seed.takeIf { block is LineaRE },
                         rotateSeed = options.seed.takeIf { block is RotatE && block.matryoshka != null },
                     ).use { trainerLoop ->
                         when {
