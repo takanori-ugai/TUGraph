@@ -17,6 +17,7 @@ internal fun evaluateEmbeddingSplits(
     data: EmbeddingDataset,
     splits: List<Pair<EvaluationSplit, TriplesInfo>>,
     options: EmbeddingRunOptions,
+    distMultDimension: Long? = null,
 ): List<LinkPredictionResult> {
     val block = model.block
     val parallel = options.parallelEvaluation && (block is TransE || block is DistMult)
@@ -32,6 +33,7 @@ internal fun evaluateEmbeddingSplits(
         block,
         options.filtered,
         data.knownTriples,
+        distMultDimension,
     )
 
     fun sequential(
@@ -39,7 +41,7 @@ internal fun evaluateEmbeddingSplits(
         queries: TriplesInfo,
     ): LinkPredictionResult =
         evaluator(queries, predictor).use {
-            LinkPredictionResult(split, options.filtered, it.getHeadResult(), it.getTailResult())
+            LinkPredictionResult(split, options.filtered, it.getHeadResult(), it.getTailResult(), distMultDimension)
         }
 
     val minParallelQueries = 2 * RESULT_EVAL_BATCH_SIZE
@@ -72,7 +74,7 @@ internal fun evaluateEmbeddingSplits(
                         } catch (failure: CompletionException) {
                             throw failure.cause ?: failure
                         }
-                    LinkPredictionResult(split, options.filtered, headMetrics, tail)
+                    LinkPredictionResult(split, options.filtered, headMetrics, tail, distMultDimension)
                 }
             }
         }
