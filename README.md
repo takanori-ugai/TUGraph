@@ -118,15 +118,6 @@ Validation rankings are also reported after training. For TransE and DistMult, h
 The shared runner uses FP32 for model weights and scoring. Direct HyperComplEx
 callers can explicitly opt in to mixed-precision scoring.
 
-To initialize TransD from trained TransE embeddings, run TransE with
-`--transe-output transe.params`, then run TransD with
-`--transd-init-transe transe.params`. Use the same entity and relation ID
-mapping, training triples, and embedding dimensions for both runs. The checkpoint
-verifies the numeric training triples independently of their order in the file.
-From Kotlin, set
-`EmbeddingRunOptions.transeOutput` or `EmbeddingRunOptions.transdInitTransE`
-to the corresponding path.
-
 For the same run from Kotlin, pass an `EmbeddingRunOptions` instance to `runEmbedding`.
 
 ```kotlin
@@ -155,6 +146,33 @@ for (result in rankings) {
 Each result contains its evaluation split, the ranking mode, and separate head and tail metric maps. These maps include `MRR` and Hits metrics such as `HIT@1` and `HIT@10`. Additional metric keys depend on the model.
 
 Kotlin applications compiled against an earlier TUGraph JAR should be rebuilt with the updated JAR when upgrading the runner API.
+
+### Saving trained embeddings
+
+For TransE, add `--transe-output` to the common training CLI:
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model transe --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --transe-output build/models/transe.params"
+```
+
+The checkpoint contains the entity and relation embedding tables and a fingerprint of the training
+triples. TransD accepts it as pretraining via `--transd-init-transe build/models/transe.params`.
+XKE accepts it as a frozen teacher via `--model transe --teacher-input build/models/transe.params`.
+Use the same numeric training triples, entity and relation ID mapping, and embedding dimensions.
+The checkpoint fingerprint is insensitive to training row order. From Kotlin, use
+`EmbeddingRunOptions.transeOutput` to export or `EmbeddingRunOptions.transdInitTransE` to initialize TransD.
+
+For another scalar triple scorer such as ComplEx, the XKE training CLI can export its teacher:
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunXkeTrue \
+  --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --teacher-output build/models/complex.params"
+```
+
+Reuse this checkpoint with the same `--model` and `--teacher-input build/models/complex.params` in either
+XKE CLI. Loading skips embedding training and still fits the explainer. For KGaP, see its
+model-specific [`--output` example](#kgap).
 
 ## Data
 
