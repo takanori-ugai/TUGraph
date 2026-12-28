@@ -27,6 +27,7 @@ internal class PTransEPaths(
         val probability: Double,
     )
 
+    private val degrees: Map<Long, Map<Long, Int>>
     private val outgoing: Map<Long, Map<Long, List<Edge>>>
     private val confidence: Map<RelationPath, Map<Long, Long>>
     private val pathCounts: Map<RelationPath, Long>
@@ -34,7 +35,7 @@ internal class PTransEPaths(
 
     init {
         val graph = (train.asSequence() + train.asSequence().map(::inverse)).distinct().groupBy { it.head }
-        val degrees = graph.mapValues { (_, edges) -> edges.groupingBy { it.rel }.eachCount() }
+        degrees = graph.mapValues { (_, edges) -> edges.groupingBy { it.rel }.eachCount() }
         outgoing =
             graph.mapValues { (head, edges) ->
                 edges.groupBy({ it.tail }) { Edge(it.rel, 1.0 / degrees.getValue(head).getValue(it.rel)) }
@@ -106,22 +107,11 @@ internal class PTransEPaths(
                     val path = RelationPath(first.relation, second)
                     val previous = evidence[path]
                     // PCRA divides by outgoing degree at the middle node for the second relation.
-                    val probability = first.probability * forwardProbability(middle, tail, second)
+                    val probability = first.probability / degrees.getValue(middle).getValue(second)
                     evidence[path] = PathEvidence(path, (previous?.reliability ?: 0.0) + probability, (previous?.walks ?: 0) + 1)
                 }
             }
         }
         return evidence.values.toList()
     }
-
-    private fun forwardProbability(
-        head: Long,
-        tail: Long,
-        relation: Long,
-    ): Double =
-        outgoing
-            .getValue(head)
-            .getValue(tail)
-            .first { it.relation == relation }
-            .probability
 }

@@ -207,7 +207,7 @@ internal fun runEmbedding(
             }
 
             "ptranse" -> {
-                return@use runPTransE(manager, data, options, reportTraining)
+                return@use runPTransE(manager, data, options, reportTraining, afterTraining)
             }
         }
         val block =

@@ -2,6 +2,7 @@ package jp.live.ugai.tugraph
 
 import jp.live.ugai.tugraph.demo.PTransEPaths
 import jp.live.ugai.tugraph.demo.RelationPath
+import jp.live.ugai.tugraph.demo.pTransEShortlist
 import jp.live.ugai.tugraph.demo.runEmbedding
 import jp.live.ugai.tugraph.train.TripleKey
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -12,6 +13,13 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class PTransETest {
+    @Test
+    fun knownAlternativeDoesNotDisplaceTargetInFilteredShortlist() {
+        val distances = floatArrayOf(0f, 1f, 2f)
+        assertEquals(listOf(0), pTransEShortlist(distances, 0, 3, 1, 1, emptySet()).toList())
+        assertEquals(listOf(1), pTransEShortlist(distances, 0, 3, 1, 1, setOf(0L, 1L)).toList())
+    }
+
     @Test
     fun pcraNormalizesResourceAndCountsEachWalkForConfidence() {
         val graph =
@@ -68,7 +76,14 @@ class PTransETest {
                     ),
                 )
             assertEquals(composition, options.ptranse?.composition)
-            val result = runEmbedding(options).single()
+            var callbackCalled = false
+            val result =
+                runEmbedding(options, afterTraining = { block, data ->
+                    assertTrue(block is PTransE)
+                    assertEquals(4, data.numTriples)
+                    callbackCalled = true
+                }).single()
+            assertTrue(callbackCalled)
             assertTrue(result.filtered)
             for (metrics in listOf(result.head, result.tail)) {
                 assertTrue(metrics.getValue("MRR") in 0.25f..1f)

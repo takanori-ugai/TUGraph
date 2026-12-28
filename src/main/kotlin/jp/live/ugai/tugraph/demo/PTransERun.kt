@@ -5,6 +5,7 @@ import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
+import ai.djl.nn.Block
 import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.ParameterStore
 import ai.djl.training.loss.Loss
@@ -43,14 +44,17 @@ internal fun runPTransE(
     data: EmbeddingDataset,
     options: EmbeddingRunOptions,
     reportTraining: Boolean,
+    afterTraining: (Block, TriplesInfo) -> Unit,
 ): List<LinkPredictionResult> {
     val settings = options.ptranse ?: PTransERunOptions()
     val train = data.train.keys()
     val paths = PTransEPaths(train, data.numRelations)
     val rows = train + train.map(paths::inverse)
     val links = TripleLinks(rows)
-    val relations = rows.groupBy { EntityPair(it.head, it.tail) }.mapValues { (_, facts) -> facts.map { it.rel }.toSet() }
-    val relationCount = Math.multiplyExact(data.numRelations, 2L)
+    val relationIds = rows.map { it.rel }.distinct().sorted()
+    val relationIndex = relationIds.withIndex().associate { it.value to it.index.toLong() }
+    val knownRelationIndices =
+        rows.groupBy { EntityPair(it.head, it.tail) }.mapValues { (_, facts) -> facts.map { relationIndex.getValue(it.rel) }.toSet() }
     val random = options.seed?.let(::Random) ?: Random.Default
     val block = PTransE(data.numEntities, data.numRelations, settings.dimension, settings.composition)
     val optimizer = Optimizer.sgd().setLearningRateTracker(Tracker.fixed(settings.learningRate)).build()
@@ -69,7 +73,9 @@ internal fun runPTransE(
                         val updates = ArrayList<PathUpdate>()
                         for (row in batch) {
                             val pair = EntityPair(row.head, row.tail)
-                            val negativeRelation = samplePTransEId(relationCount, relations.getValue(pair), random)
+                            val negativeRelation =
+                                samplePTransEId(relationIds.size.toLong(), knownRelationIndices.getValue(pair), random)
+                                    ?.let { relationIds[it.toInt()] }
                             val preferRelation = random.nextBoolean()
                             val negative =
                                 if (preferRelation && negativeRelation != null) {
@@ -102,7 +108,8 @@ internal fun runPTransE(
                                 ) {
                                     null
                                 } else {
-                                    samplePTransEId(relationCount, relations.getValue(pair), random)
+                                    samplePTransEId(relationIds.size.toLong(), knownRelationIndices.getValue(pair), random)
+                                        ?.let { relationIds[it.toInt()] }
                                 }
                             if (pathNegative != null) {
                                 for (evidence in paths.trainingPaths.getValue(pair)) {
@@ -165,6 +172,7 @@ internal fun runPTransE(
         }
 
         val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
+        afterTraining(block, data.train)
         val evaluator = PTransERanking(manager, block, paths, Math.toIntExact(data.numEntities), data.numRelations, settings)
         val splits = if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
         return splits.map { (split, triples) -> evaluator.evaluate(split, triples.keys(), known) }
@@ -196,6 +204,29 @@ private fun tripleTensor(
         ids[index * 3 + 2] = row.tail
     }
     return scope.create(ids, Shape(triples.size.toLong(), TRIPLE))
+}
+
+internal fun pTransEShortlist(
+    distances: FloatArray,
+    offset: Int,
+    entities: Int,
+    limit: Int,
+    target: Int,
+    known: Set<Long>,
+): Collection<Int> {
+    val order = compareBy<Int> { distances[offset + it] }.thenBy { it }
+    val top = PriorityQueue(limit, order.reversed())
+    for (id in 0 until entities) {
+        if (id != target && id.toLong() in known) continue
+        check(distances[offset + id].isFinite()) { "Non-finite PTransE candidate score." }
+        if (top.size < limit) {
+            top.add(id)
+        } else if (order.compare(id, top.element()) < 0) {
+            top.remove()
+            top.add(id)
+        }
+    }
+    return top
 }
 
 private class PTransERanking(
@@ -247,17 +278,7 @@ private class PTransERanking(
     ): Int {
         val target = Math.toIntExact(if (head) query.head else query.tail)
         val limit = minOf(settings.rerank, entities)
-        val order = compareBy<Int> { distances[offset + it] }.thenBy { it }
-        val top = PriorityQueue(limit, order.reversed())
-        for (id in 0 until entities) {
-            check(distances[offset + id].isFinite()) { "Non-finite PTransE candidate score." }
-            if (top.size < limit) {
-                top.add(id)
-            } else if (order.compare(id, top.element()) < 0) {
-                top.remove()
-                top.add(id)
-            }
-        }
+        val top = pTransEShortlist(distances, offset, entities, limit, target, known)
         val adjusted = HashMap<Int, Double>(limit)
         for (id in top) {
             val candidate = if (head) query.copy(head = id.toLong()) else query.copy(tail = id.toLong())
