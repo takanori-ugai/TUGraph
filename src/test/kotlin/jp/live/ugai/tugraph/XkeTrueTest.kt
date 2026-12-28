@@ -54,4 +54,28 @@ class XkeTrueTest {
                 .any { it.path == listOf(XkeStep(2)) },
         )
     }
+
+    @Test
+    fun parallelSearchPreservesReportsAndExplanations() {
+        val facts = (0L until 40).map { XkeTriple(3 * it, 2, 3 * it + 2) }
+        val paths =
+            (0L until 40).flatMap {
+                listOf(XkeTriple(3 * it, 0, 3 * it + 1), XkeTriple(3 * it + 1, 1, 3 * it + 2))
+            }
+        val known = (facts + paths).toSet()
+
+        fun run(workers: Int) =
+            runXkeTrue(
+                paths + facts.take(24),
+                facts.subList(24, 26),
+                facts.drop(26),
+                120,
+                XkeTrueOptions(pathWorkers = workers),
+            ) { rows -> FloatArray(rows.size) { if (rows[it] in known) 1f else -1f } }
+
+        val sequential = run(1)
+        val parallel = run(4)
+        assertEquals(sequential.test, parallel.test)
+        for (query in facts) assertEquals(sequential.model.explain(query), parallel.model.explain(query))
+    }
 }

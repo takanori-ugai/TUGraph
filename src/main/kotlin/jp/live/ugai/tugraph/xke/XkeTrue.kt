@@ -2,6 +2,12 @@ package jp.live.ugai.tugraph.xke
 
 import jp.live.ugai.tugraph.demo.TripleLinks
 import jp.live.ugai.tugraph.train.TripleKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -27,10 +33,11 @@ data class XkeTrueOptions(
     val l1: Double = 0.0001,
     val l2: Double = 0.001,
     val seed: Int = 42,
+    val pathWorkers: Int = 1,
 ) {
     init {
         require(maxPathLength in 1..4 && maxPartialPaths > 0 && maxFeatures > 0)
-        require(negativesPerPositive > 0 && minimumSupport > 0 && epochs > 0)
+        require(negativesPerPositive > 0 && minimumSupport > 0 && epochs > 0 && pathWorkers > 0)
         require(learningRate.isFinite() && learningRate > 0 && l1.isFinite() && l1 >= 0 && l2.isFinite() && l2 >= 0)
     }
 }
@@ -62,9 +69,17 @@ data class XkeMetrics(
     val meanRuleLength: Double?,
 )
 
+data class XkeTrueTiming(
+    val trainingPathSeconds: Double,
+    val testPathSeconds: Double,
+    val trainingSeconds: Double,
+    val testSeconds: Double,
+)
+
 data class XkeTrueResult(
     val model: XkeTrueModel,
     val test: XkeMetrics,
+    val timing: XkeTrueTiming,
 )
 
 internal data class RelationExplanation(
@@ -78,8 +93,6 @@ class XkeTrueModel internal constructor(
     private val prior: RelationExplanation,
 ) {
     fun explain(triple: XkeTriple): XkeExplanation = explain(triple.relation, paths.features(triple))
-
-    internal fun features(triple: XkeTriple): Set<List<XkeStep>> = paths.features(triple)
 
     internal fun explain(
         relation: Long,
@@ -135,14 +148,71 @@ fun runXkeTrue(
 
     fun teacher(example: Example): Boolean = example.score >= (thresholds[example.triple.relation] ?: fallback)
 
-    val prior = RelationExplanation(logOdds(training.count(::teacher), training.size), emptyMap())
-    val relations =
-        training.groupBy { it.triple.relation }.mapValues { (_, examples) ->
-            fit(examples.map { paths.features(it.triple) }, BooleanArray(examples.size) { teacher(examples[it]) }, options)
-        }
-    val model = XkeTrueModel(paths, relations, prior)
-    val metrics = evaluate(testing, model, ::teacher)
-    return XkeTrueResult(model, metrics)
+    return fitAndEvaluateXke(training, testing, paths, options, ::teacher)
+}
+
+private fun fitAndEvaluateXke(
+    training: List<Example>,
+    testing: List<Example>,
+    paths: XkePaths,
+    options: XkeTrueOptions,
+    teacher: (Example) -> Boolean,
+): XkeTrueResult =
+    runBlocking {
+        val prior = RelationExplanation(logOdds(training.count(teacher), training.size), emptyMap())
+        val extraction = XkePathExtraction(paths, options.pathWorkers)
+        val trainingStarted = System.nanoTime()
+        val relations =
+            training.groupBy { it.triple.relation }.mapValues { (_, examples) ->
+                fit(extraction.extract(examples), BooleanArray(examples.size) { teacher(examples[it]) }, options)
+            }
+        val trainingSeconds = secondsSince(trainingStarted)
+        val trainingPathSeconds = extraction.seconds
+        val model = XkeTrueModel(paths, relations, prior)
+        val testStarted = System.nanoTime()
+        val metrics = evaluate(testing, model, teacher, extraction)
+        val timing =
+            XkeTrueTiming(trainingPathSeconds, extraction.seconds - trainingPathSeconds, trainingSeconds, secondsSince(testStarted))
+        XkeTrueResult(model, metrics, timing)
+    }
+
+private fun secondsSince(start: Long): Double = (System.nanoTime() - start) / 1e9
+
+private class XkePathExtraction(
+    private val paths: XkePaths,
+    private val workers: Int,
+) {
+    private val dispatcher = Dispatchers.Default.limitedParallelism(workers)
+    var seconds = 0.0
+        private set
+
+    suspend fun extract(examples: List<Example>): List<Set<List<XkeStep>>> {
+        val start = System.nanoTime()
+        val features =
+            if (workers == 1 || examples.size <= 32) {
+                examples.map { paths.features(it.triple) }
+            } else {
+                val result = arrayOfNulls<Set<List<XkeStep>>>(examples.size)
+                val next = AtomicInteger(0)
+                coroutineScope {
+                    repeat(minOf(workers, (examples.size - 1) / 32 + 1)) {
+                        launch(dispatcher) {
+                            while (true) {
+                                ensureActive()
+                                val from = next.getAndAdd(32)
+                                if (from >= examples.size) break
+                                for (index in from until minOf(from + 32, examples.size)) {
+                                    result[index] = paths.features(examples[index].triple)
+                                }
+                            }
+                        }
+                    }
+                }
+                result.requireNoNulls().asList()
+            }
+        seconds += secondsSince(start)
+        return features
+    }
 }
 
 private fun examples(
@@ -244,10 +314,11 @@ private fun logOdds(
 
 private fun logistic(value: Double): Double = 1.0 / (1.0 + exp(-value))
 
-private fun evaluate(
+private suspend fun evaluate(
     examples: List<Example>,
     model: XkeTrueModel,
     teacher: (Example) -> Boolean,
+    extraction: XkePathExtraction,
 ): XkeMetrics {
     var matching = 0
     var correct = 0
@@ -263,29 +334,32 @@ private fun evaluate(
     var groundTruthPositives = 0
     var matchedPositives = 0
     var correctPositives = 0
-    for (example in examples) {
-        val features = model.features(example.triple)
-        val answer = teacher(example)
-        val explanation = model.explain(example.triple.relation, features)
-        if (explanation.positive == answer) matching++
-        if (explanation.positive == example.truth) correct++
-        if (answer == example.truth) teacherCorrect++
-        if (features.isNotEmpty()) {
-            covered++
-            if (explanation.positive == answer) matchingCovered++
-            if (explanation.positive == example.truth) correctCovered++
-        }
-        if (explanation.rules.isNotEmpty()) {
-            explanations++
-            rules += explanation.rules.size
-            steps += explanation.rules.sumOf { it.path.size }
-        }
-        if (answer) teacherPositives++
-        if (example.truth) groundTruthPositives++
-        if (explanation.positive) {
-            predictedPositives++
-            if (answer) matchedPositives++
-            if (example.truth) correctPositives++
+    for (batch in examples.chunked(1024)) {
+        val extracted = extraction.extract(batch)
+        for ((index, example) in batch.withIndex()) {
+            val features = extracted[index]
+            val answer = teacher(example)
+            val explanation = model.explain(example.triple.relation, features)
+            if (explanation.positive == answer) matching++
+            if (explanation.positive == example.truth) correct++
+            if (answer == example.truth) teacherCorrect++
+            if (features.isNotEmpty()) {
+                covered++
+                if (explanation.positive == answer) matchingCovered++
+                if (explanation.positive == example.truth) correctCovered++
+            }
+            if (explanation.rules.isNotEmpty()) {
+                explanations++
+                rules += explanation.rules.size
+                steps += explanation.rules.sumOf { it.path.size }
+            }
+            if (answer) teacherPositives++
+            if (example.truth) groundTruthPositives++
+            if (explanation.positive) {
+                predictedPositives++
+                if (answer) matchedPositives++
+                if (example.truth) correctPositives++
+            }
         }
     }
     val count = examples.size
