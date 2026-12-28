@@ -5,6 +5,7 @@ import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
+import jp.live.ugai.tugraph.demo.PTransERunOptions
 import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.embeddingModels
 import jp.live.ugai.tugraph.demo.runEmbedding
@@ -28,6 +29,9 @@ object RunEmbedding {
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
             println("HittER: [--hitter-profile fb15k-237|wn18rr]")
+            println(
+                "PTransE: [--ptranse-composition add|mul|rnn] [--embedding-dim 100] [--batch-size 512] [--learning-rate 0.001] [--ptranse-rerank 500]",
+            )
             println("Models: ${embeddingModels.joinToString()}")
             return
         }
@@ -58,7 +62,9 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--graph-scorer",
         )
     val customizEOnly = setOf("--dimensions")
-    val specialized = kgapOnly + customizEOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
+    val ptranseOnly = setOf("--ptranse-composition", "--embedding-dim", "--batch-size", "--learning-rate", "--ptranse-rerank")
+    val specialized =
+        kgapOnly + customizEOnly + ptranseOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
     for (index in args.indices step 2) {
@@ -78,6 +84,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "transe" -> setOf("--transe-output")
             "transd" -> setOf("--transd-init-transe")
             "hitter" -> setOf("--hitter-profile")
+            "ptranse" -> ptranseOnly
             else -> emptySet()
         }
     require(values.keys.all { it in shared || it in modelOptions }) { "Invalid options for model $model." }
@@ -156,6 +163,19 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         transeOutput = values["--transe-output"]?.let(Path::of),
         transdInitTransE = values["--transd-init-transe"]?.let(Path::of),
         hitter = hitter,
+        ptranse =
+            if (modelName == "ptranse") {
+                val defaults = PTransERunOptions()
+                PTransERunOptions(
+                    composition = values["--ptranse-composition"]?.uppercase()?.let(PTransEComposition::valueOf) ?: defaults.composition,
+                    dimension = values["--embedding-dim"]?.toLong() ?: defaults.dimension,
+                    batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
+                    learningRate = values["--learning-rate"]?.toFloat() ?: defaults.learningRate,
+                    rerank = values["--ptranse-rerank"]?.toInt() ?: defaults.rerank,
+                )
+            } else {
+                null
+            },
     )
 }
 
