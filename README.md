@@ -166,7 +166,7 @@ The training fingerprint is insensitive to row order.
 For models supported as XKE teachers, pass the same `--model` and the saved checkpoint
 via `--teacher-input` to either XKE CLI. Loading skips embedding training and still fits the explainer.
 KGaP writes its graph and prompt state in its [model-specific format](#kgap).
-The legacy `--transe-output` and KGaP `--output` options remain accepted.
+KGaP also accepts its legacy `--output` option.
 
 ## Data
 

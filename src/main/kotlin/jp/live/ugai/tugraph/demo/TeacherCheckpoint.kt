@@ -22,7 +22,7 @@ internal fun saveModelOutput(
     data: EmbeddingDataset,
     block: Block,
 ) {
-    val path = options.modelOutput ?: options.transeOutput ?: return
+    val path = options.modelOutput ?: return
     if (block is TransE) {
         saveTransECheckpoint(block, path, data.train.inputList)
     } else {

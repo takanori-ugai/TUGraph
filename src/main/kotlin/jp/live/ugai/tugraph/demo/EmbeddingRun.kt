@@ -47,7 +47,6 @@ data class EmbeddingRunOptions(
     val kgap: KGaPRunOptions? = null,
     val customize: CustomizERunOptions? = null,
     val parallelEvaluation: Boolean = true,
-    val transeOutput: Path? = null,
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
     val autosf: AutoSFRunOptions? = null,
@@ -136,8 +135,7 @@ internal fun runEmbedding(
     require(modelName in embeddingModels) { "Unknown model ${options.model}. Available models: ${embeddingModels.joinToString()}." }
     require(options.kgap == null || modelName == "kgap") { "KGaP options require model kgap." }
     require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
-    require(options.transeOutput == null || modelName == "transe") { "TransE checkpoint output requires model transe." }
-    require(listOfNotNull(options.modelOutput, options.transeOutput, options.kgap?.output, teacherOutput).size <= 1) {
+    require(listOfNotNull(options.modelOutput, options.kgap?.output, teacherOutput).size <= 1) {
         "Specify only one model output path."
     }
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }

@@ -75,7 +75,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val customizEOnly = setOf("--dimensions")
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
     val specialized =
-        kgapOnly + customizEOnly + autosfOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
+        kgapOnly + customizEOnly + autosfOnly + setOf("--batch-size", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
     for (index in args.indices step 2) {
@@ -93,15 +93,14 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
             "autosf" -> autosfOnly
-            "transe" -> setOf("--transe-output")
             "transd" -> setOf("--transd-init-transe")
             "hitter" -> setOf("--hitter-profile")
             else -> emptySet()
         }
     require(values.keys.all { it in shared || it in modelOptions }) { "Invalid options for model $model." }
 
-    val outputPaths = listOfNotNull(values["--model-output"], values["--transe-output"], values["--output"])
-    require(outputPaths.size <= 1) { "Specify only one model output path." }
+    val modelOutput = values["--model-output"]
+    require(modelOutput == null || values["--output"] == null) { "Specify only one model output path." }
 
     fun requiredPath(key: String): Path = Path.of(requireNotNull(values[key]) { "$key is required for KGaP." })
 
@@ -187,7 +186,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         kgap = kgap,
         customize = customize,
         autosf = autosf,
-        modelOutput = (values["--model-output"] ?: values["--transe-output"])?.let(Path::of),
+        modelOutput = modelOutput?.let(Path::of),
         transdInitTransE = values["--transd-init-transe"]?.let(Path::of),
         hitter = hitter,
     )

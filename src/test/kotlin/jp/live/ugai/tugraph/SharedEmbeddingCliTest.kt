@@ -92,7 +92,7 @@ class SharedEmbeddingCliTest {
     }
 
     @Test
-    fun xkeLoadsExistingTransEExport(
+    fun xkeLoadsTransEFromSharedModelOutput(
         @TempDir directory: Path,
     ) {
         val (train, valid, test) = splits(directory)
@@ -114,7 +114,7 @@ class SharedEmbeddingCliTest {
                 "--seed",
                 "42",
             )
-        capture { RunEmbedding.main(args + arrayOf("--transe-output", checkpoint)) }
+        capture { RunEmbedding.main(args + arrayOf("--model-output", checkpoint)) }
         val loaded = capture { RunXkeTrue.main(args + arrayOf("--teacher-input", checkpoint)) }
         assertTrue(loaded.contains("Loaded XKE teacher from "), loaded)
         assertTrue(loaded.contains("XKE-TRUE test XkeMetrics"), loaded)
