@@ -211,6 +211,22 @@ validation MRR. Test ranks filter alternative true triples from all three
 splits and report MR, MRR, and Hits@1/3/10. The no-argument demo uses the
 bundled sample and labels its results as training-data metrics.
 
+## CP-N3 link prediction
+
+CP-N3 uses separate subject and object factors and learns a separate relation factor for each inverse relation.
+Each training query uses a full softmax over entities and a batch-mean N3 penalty on the selected factors.
+Head prediction uses the inverse relation. Evaluation uses the final training epoch.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model cp-n3 --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --seed 42"
+```
+
+The common Kotlin runner accepts `EmbeddingRunOptions(model = "cp-n3", cpN3 = CpN3RunOptions(rank = 200))`.
+The default rank of 200 provides a smaller run. Set `--embedding-rank 4000` for the rank used in the paper's FB15k experiments.
+Use `--batch-size`, `--learning-rate` and `--n3-weight` to adjust training.
+See [Lacroix et al. (2018)](https://proceedings.mlr.press/v80/lacroix18a.html) for the objective and experimental settings.
+
 ## FB15k benchmark
 
 These GPU runs used the FB15k train, validation, and test splits with a 20-epoch training budget and seed 42.
