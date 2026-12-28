@@ -60,8 +60,12 @@ class Rescal(
     override fun getOutputShapes(inputs: Array<Shape>): Array<Shape> {
         val shape = inputs.single()
         require(shape.dimension() == 2 && shape[1] == TRIPLE) { "Expected a batch of triples, got $shape." }
-        if (trainingTargets.isEmpty()) return arrayOf(Shape(shape[0], 1))
-        val outputs = trainingTargets.map { Shape(shape[0], if (it == RescalTarget.RELATION) numRelations else numEntities) }
+        val outputs =
+            if (trainingTargets.isEmpty()) {
+                listOf(Shape(shape[0], 1))
+            } else {
+                trainingTargets.map { Shape(shape[0], if (it == RescalTarget.RELATION) numRelations else numEntities) }
+            }
         return (if (regularization > 0f) outputs + Shape() else outputs).toTypedArray()
     }
 

@@ -5,6 +5,7 @@ import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
+import ai.djl.nn.Block
 import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.ParameterStore
 import ai.djl.training.loss.Loss
@@ -40,6 +41,7 @@ internal fun runRescal(
     data: EmbeddingDataset,
     options: EmbeddingRunOptions,
     reportTraining: Boolean,
+    afterTraining: (Block, TriplesInfo) -> Unit,
 ): List<LinkPredictionResult> {
     val settings = options.rescal ?: RescalRunOptions()
     val targets = settings.targets.toSet()
@@ -110,6 +112,7 @@ internal fun runRescal(
                 println("RESCAL epoch ${epoch + 1}: loss=${lossSum / data.train.numTriples}")
             }
         }
+        afterTraining(block, data.train)
         val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
         val splits = if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
         return splits.map { (split, triples) ->

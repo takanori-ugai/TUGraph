@@ -146,7 +146,7 @@ internal fun runEmbedding(
             "kgap" -> return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
             "customize" -> return@use runCustomizE(manager, data, options, onCustomizEDimensions)
             "tucker" -> return@use runTuckER(manager, data, options, reportTraining)
-            "rescal" -> return@use runRescal(manager, data, options, reportTraining)
+            "rescal" -> return@use runRescal(manager, data, options, reportTraining, afterTraining)
         }
         val block =
             if (rotateSettings == null) {

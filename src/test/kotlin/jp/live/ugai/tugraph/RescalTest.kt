@@ -49,6 +49,22 @@ class RescalTest {
     }
 
     @Test
+    fun includesPenaltyShapeForBothForwardModes() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val shape = Shape(1, TRIPLE)
+            val triples = manager.create(longArrayOf(0, 0, 1), shape)
+            for (targets in listOf(emptySet(), setOf(RescalTarget.HEAD))) {
+                val block = Rescal(2, 1, 2, trainingTargets = targets, regularization = 0.01f)
+                block.initialize(manager, DataType.FLOAT32, shape)
+                block.forward(ParameterStore(manager, false), NDList(triples), false).use { outputs ->
+                    assertEquals(listOf(Shape(1, if (targets.isEmpty()) 1 else 2), Shape()), outputs.map { it.shape })
+                    assertArrayEquals(outputs.map { it.shape }.toTypedArray(), block.getOutputShapes(arrayOf(shape)))
+                }
+            }
+        }
+    }
+
+    @Test
     fun ranksTiesAndFiltersOtherKnownFacts() {
         val scores = floatArrayOf(3f, 2f, 2f, 1f)
         assertEquals(3, rescalRank(scores, 0, 4, 1, emptySet()))
@@ -57,16 +73,28 @@ class RescalTest {
 
     @Test
     fun trainsAllConditionalsAndEvaluatesWithTheCommonRunner() {
-        val result =
-            runEmbedding(
-                EmbeddingRunOptions(
-                    "rescal",
-                    epochs = 2,
-                    seed = 42,
-                    device = Device.cpu(),
-                    rescal = RescalRunOptions(rank = 4, batchSize = 2, targets = RescalTarget.entries.toSet(), regularization = 0.01f),
-                ),
-            ).single()
+        val options =
+            EmbeddingRunOptions(
+                "rescal",
+                seed = 42,
+                device = Device.cpu(),
+                rescal = RescalRunOptions(rank = 4, batchSize = 2, targets = RescalTarget.entries.toSet(), regularization = 0.01f),
+            )
+        val snapshots = mutableListOf<FloatArray>()
+
+        fun evaluate(epochs: Int) =
+            runEmbedding(options.copy(epochs = epochs), afterTraining = { block, _ ->
+                snapshots.add(
+                    block.parameters
+                        .values()
+                        .first { it.name == "entities" }
+                        .array
+                        .toFloatArray(),
+                )
+            }).single()
+        evaluate(1)
+        val result = evaluate(2)
+        assertTrue(!snapshots[0].contentEquals(snapshots[1]), "A second epoch must update the entity embeddings")
         assertEquals(EvaluationSplit.TRAIN, result.split)
         assertTrue(result.filtered)
         for (metrics in listOf(result.head, result.tail)) assertTrue(metrics.getValue("MRR") in 0f..1f)
