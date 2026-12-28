@@ -42,9 +42,11 @@ class SharedEmbeddingCliTest {
         val defaultOutput = capture { RunXkeTrue.main(args) }
         assertTrue(defaultOutput.contains("XKE-TRUE teacher complex"), defaultOutput)
         assertTrue(defaultOutput.contains("XKE-TRUE test XkeMetrics"), defaultOutput)
-        val transeOutput = capture { RunXkeTrue.main(args + arrayOf("--model", "transe")) }
+        assertTrue(defaultOutput.contains("XKE-TRUE timing workers=8"), defaultOutput)
+        val transeOutput = capture { RunXkeTrue.main(args + arrayOf("--model", "transe", "--path-workers", "1")) }
         assertTrue(transeOutput.contains("XKE-TRUE teacher transe"), transeOutput)
         assertTrue(transeOutput.contains("XKE-TRUE test XkeMetrics"), transeOutput)
+        assertTrue(transeOutput.contains("XKE-TRUE timing workers=1"), transeOutput)
         assertThrows(IllegalArgumentException::class.java) {
             RunXkeTrue.main(args + arrayOf("--model", "hitter"))
         }

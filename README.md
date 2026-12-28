@@ -221,7 +221,7 @@ XKE-TRUE learns a sparse logistic explainer for each relation using grounded tra
 paths and binary predictions from a frozen teacher. A path records its relation IDs and edge directions.
 The queried edge and its reverse are excluded from feature extraction. Search uses simple paths of at
 most four hops and bounds partial paths and features per example. Use `--path-workers` to run independent path searches
-concurrently on CPU and report their training and test timings. The default of 1 runs searches sequentially. The Kotlin API `runXkeTrue`
+concurrently on CPU and report their training and test timings. The default is eight workers. Use `--path-workers 1` for sequential search. The Kotlin API `runXkeTrue`
 accepts a batched scoring function and `XkeTrueOptions` to configure those search limits.
 
 ```bash
