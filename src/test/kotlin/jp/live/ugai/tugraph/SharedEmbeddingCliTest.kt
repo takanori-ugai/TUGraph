@@ -20,6 +20,37 @@ import java.nio.file.Path
 @ResourceLock(Resources.SYSTEM_OUT)
 class SharedEmbeddingCliTest {
     @Test
+    fun xkeCliRunsWithDefaultAndDistanceBasedTeachers(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val args =
+            arrayOf(
+                "--train",
+                train,
+                "--valid",
+                valid,
+                "--test",
+                test,
+                "--epochs",
+                "1",
+                "--device",
+                "cpu",
+                "--seed",
+                "42",
+            )
+        val defaultOutput = capture { RunXkeTrue.main(args) }
+        assertTrue(defaultOutput.contains("XKE-TRUE teacher complex"), defaultOutput)
+        assertTrue(defaultOutput.contains("XKE-TRUE test XkeMetrics"), defaultOutput)
+        val transeOutput = capture { RunXkeTrue.main(args + arrayOf("--model", "transe")) }
+        assertTrue(transeOutput.contains("XKE-TRUE teacher transe"), transeOutput)
+        assertTrue(transeOutput.contains("XKE-TRUE test XkeMetrics"), transeOutput)
+        assertThrows(IllegalArgumentException::class.java) {
+            RunXkeTrue.main(args + arrayOf("--model", "hitter"))
+        }
+    }
+
+    @Test
     fun kotlinApiRejectsNonPositiveGraphBatchSize(
         @TempDir directory: Path,
     ) {

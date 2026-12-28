@@ -99,7 +99,7 @@ internal class EmbeddingDataset(
         ).ifEmpty { listOf(EvaluationSplit.TRAIN to train) }
 }
 
-internal fun loadSplit(
+private fun loadSplit(
     manager: NDManager,
     path: String,
     format: TripleFormat?,
@@ -124,6 +124,7 @@ internal fun runEmbedding(
     kgapTestOnly: Boolean = false,
     onKGaPResult: (LinkPredictionResult) -> Unit = {},
     onCustomizEDimensions: (Map<Int, Int>) -> Unit = {},
+    evaluateTeacher: ((NDManager, EmbeddingDataset, TriplePredictor, Boolean) -> Unit)? = null,
     afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
 ): List<LinkPredictionResult> {
     require(options.epochs > 0) { "Epochs must be positive." }
@@ -137,6 +138,7 @@ internal fun runEmbedding(
     require(options.compgcn == null || modelName == "compgcn") { "CompGCN options require model compgcn." }
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
+    require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
         (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
@@ -214,7 +216,16 @@ internal fun runEmbedding(
             }
             if (block is TransE) options.transeOutput?.let { saveTransECheckpoint(block, it, data.train.inputList) }
             afterTraining(block, data.train)
-            TriplePredictor(model).use { predictor ->
+            TriplePredictor(model).use predict@{ predictor ->
+                if (evaluateTeacher != null) {
+                    val higherIsBetter =
+                        embeddingEvaluator(emptyList(), manager.newSubManager(), predictor, data.numEntities, block, false, emptyList())
+                            .use {
+                                it.higherIsBetter
+                            }
+                    evaluateTeacher(manager, data, predictor, higherIsBetter)
+                    return@predict emptyList<LinkPredictionResult>()
+                }
                 onExampleScore?.let { report ->
                     manager.create(data.train.inputList.first()).use { example ->
                         predictor.predict(NDList(example)).use { report(it.singletonOrThrow().toFloatArray()[0]) }
@@ -265,7 +276,7 @@ private fun trainRotatE(
     }
 }
 
-internal fun trainComplEx(
+private fun trainComplEx(
     model: Model,
     block: ComplEx,
     data: TriplesInfo,

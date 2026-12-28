@@ -225,10 +225,12 @@ accepts a batched scoring function and `XkeTrueOptions` to configure those searc
 
 ```bash
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunXkeTrue \
-  --args="--train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --seed 42 --explain 0,0,1"
+  --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --seed 42 --explain 0,0,1"
 ```
 
-The CLI trains a ComplEx teacher with the common trainer. Validation examples calibrate
+The CLI defaults to ComplEx. Use `--model` to select another scalar triple scorer such as `transe`,
+`distmult`, or `rotate`. Run `--help` for the complete list. The common runner determines whether
+higher or lower scores indicate stronger predictions. Validation examples calibrate
 per-relation score thresholds, with a pooled fallback for relations without both classes.
 The explainer fits class-balanced logistic regression with L1/L2 regularization on training examples.
 The test report includes fidelity to the teacher, accuracy and F1 against sampled labels, path and

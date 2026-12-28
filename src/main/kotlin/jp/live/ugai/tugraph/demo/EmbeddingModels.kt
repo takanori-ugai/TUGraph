@@ -59,10 +59,14 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
         },
     )
 
+/** Models trained as blocks that predict one scalar per input triple. */
+internal val tripleTeacherModels: Set<String>
+    get() = blockFactories.keys + setOf("rotate-matryoshka", "quate-matryoshka")
+
 /** Model names accepted by the common runner. */
 val embeddingModels: Set<String> get() =
-    blockFactories.keys +
-        setOf("rotate-matryoshka", "quate-matryoshka", "kgap", "customize", "tucker", "compgcn", "rescal", "hitter")
+    tripleTeacherModels +
+        setOf("kgap", "customize", "tucker", "compgcn", "rescal", "hitter")
 
 internal fun createEmbeddingBlock(
     model: String,
