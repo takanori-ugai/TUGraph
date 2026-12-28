@@ -33,7 +33,7 @@ data class XkeTrueOptions(
     val l1: Double = 0.0001,
     val l2: Double = 0.001,
     val seed: Int = 42,
-    val pathWorkers: Int = 1,
+    val pathWorkers: Int = 8,
 ) {
     init {
         require(maxPathLength in 1..4 && maxPartialPaths > 0 && maxFeatures > 0)

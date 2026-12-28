@@ -25,7 +25,7 @@ object RunXkeTrue {
         if (args.isEmpty() || args.contentEquals(arrayOf("--help"))) {
             val entryPoint = if (predicted) "RunXkePred" else "RunXkeTrue"
             println(
-                "Usage: $entryPoint [--model complex] --train <path> --valid <path> --test <path> [--epochs <n>] [--device cpu|gpu:0] [--seed <int>] [--path-workers 1] [--explain h,r,t]",
+                "Usage: $entryPoint [--model complex] --train <path> --valid <path> --test <path> [--epochs <n>] [--device cpu|gpu:0] [--seed <int>] [--path-workers 8] [--explain h,r,t]",
             )
             if (predicted) println("--neighbors <n> sets the number of nearest entities, including the original entity.")
             println("Teacher models: ${teachers.joinToString()}")
@@ -45,7 +45,7 @@ object RunXkeTrue {
                 require(ids.size == 3 && ids.all { it >= 0 }) { "--explain requires head,relation,tail IDs." }
                 XkeTriple(ids[0], ids[1], ids[2])
             }
-        val pathWorkers = pairs.firstOrNull { it[0] == "--path-workers" }?.get(1)?.toInt() ?: 1
+        val pathWorkers = pairs.firstOrNull { it[0] == "--path-workers" }?.get(1)?.toInt() ?: XkeTrueOptions().pathWorkers
         require(pathWorkers > 0) { "--path-workers must be positive." }
         val neighbors = pairs.firstOrNull { it[0] == "--neighbors" }?.get(1)?.toInt() ?: 5
         require(neighbors > 0) { "--neighbors must be positive." }
