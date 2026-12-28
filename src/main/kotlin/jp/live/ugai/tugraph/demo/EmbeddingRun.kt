@@ -124,6 +124,8 @@ internal fun runEmbedding(
     kgapTestOnly: Boolean = false,
     onKGaPResult: (LinkPredictionResult) -> Unit = {},
     onCustomizEDimensions: (Map<Int, Int>) -> Unit = {},
+    teacherInput: Path? = null,
+    teacherOutput: Path? = null,
     evaluateTeacher: ((NDManager, EmbeddingDataset, TriplePredictor, Boolean, Block) -> Unit)? = null,
     afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
 ): List<LinkPredictionResult> {
@@ -173,7 +175,10 @@ internal fun runEmbedding(
             }
         Model.newInstance(modelName, manager.device).use { model ->
             model.block = block
-            if (block is ConvE) {
+            if (teacherInput != null) {
+                loadTeacherCheckpoint(manager, teacherInput, modelName, data, block)
+                println("Loaded XKE teacher from $teacherInput")
+            } else if (block is ConvE) {
                 val training =
                     TriplesInfo(
                         data.train.input,
@@ -215,6 +220,10 @@ internal fun runEmbedding(
                 }
             }
             if (block is TransE) options.transeOutput?.let { saveTransECheckpoint(block, it, data.train.inputList) }
+            if (teacherOutput != null) {
+                saveTeacherCheckpoint(teacherOutput, modelName, data, block)
+                println("Saved XKE teacher to $teacherOutput")
+            }
             afterTraining(block, data.train)
             TriplePredictor(model).use predict@{ predictor ->
                 if (evaluateTeacher != null) {

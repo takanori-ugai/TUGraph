@@ -240,6 +240,14 @@ per positive by default, excluding known positives and duplicate negative exampl
 `--explain` is optional and prints the predicted probability, intercept, and signed path coefficients for one triple.
 See the [XKE paper](https://arxiv.org/abs/1806.09504) and [authors' implementation](https://github.com/arthurcgusmao/XKE/tree/xke-master).
 
+### Reusing a trained teacher
+
+Use `--teacher-output teacher.params` to export the trained teacher and
+`--teacher-input teacher.params` to load it in either XKE CLI without retraining the embedding model.
+Use the same `--model`, training triples, and entity and relation ID mapping for both runs.
+The explainers still calibrate the teacher on validation and fit a new explanation model.
+For TransE, `--teacher-input` also accepts the checkpoints produced by `RunEmbedding --transe-output`.
+
 ## XKE-PRED explanations
 
 XKE-PRED uses a graph of teacher predictions as the source of relation-path features. For each

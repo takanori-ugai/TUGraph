@@ -10,6 +10,7 @@ import jp.live.ugai.tugraph.xke.XkeTrueOptions
 import jp.live.ugai.tugraph.xke.runXkePred
 import jp.live.ugai.tugraph.xke.runXkeTrue
 import jp.live.ugai.tugraph.xke.xkeNeighbors
+import java.nio.file.Path
 
 /** Evaluate an XKE-TRUE explainer with a TUGraph embedding teacher. */
 object RunXkeTrue {
@@ -27,6 +28,7 @@ object RunXkeTrue {
             println(
                 "Usage: $entryPoint [--model complex] --train <path> --valid <path> --test <path> [--epochs <n>] [--device cpu|gpu:0] [--seed <int>] [--path-workers 8] [--explain h,r,t]",
             )
+            println("Teacher checkpoints: [--teacher-input <path>] [--teacher-output <path>]")
             if (predicted) println("--neighbors <n> sets the number of nearest entities, including the original entity.")
             println("Teacher models: ${teachers.joinToString()}")
             return
@@ -34,7 +36,20 @@ object RunXkeTrue {
         require(args.size % 2 == 0) { "Each option requires a value." }
         val pairs = args.toList().chunked(2)
         val allowed =
-            setOf("--model", "--train", "--valid", "--test", "--format", "--epochs", "--device", "--seed", "--path-workers", "--explain")
+            setOf(
+                "--model",
+                "--train",
+                "--valid",
+                "--test",
+                "--format",
+                "--epochs",
+                "--device",
+                "--seed",
+                "--path-workers",
+                "--explain",
+                "--teacher-input",
+                "--teacher-output",
+            )
         require(pairs.all { it[0] in allowed || (predicted && it[0] == "--neighbors") }) { "Unknown XKE option. See --help." }
         require(pairs.map { it[0] }.toSet().size == pairs.size) { "Duplicate XKE option." }
         require(setOf("--train", "--valid", "--test").all { flag -> pairs.any { it[0] == flag } }) {
@@ -49,14 +64,23 @@ object RunXkeTrue {
         require(pathWorkers > 0) { "--path-workers must be positive." }
         val neighbors = pairs.firstOrNull { it[0] == "--neighbors" }?.get(1)?.toInt() ?: 5
         require(neighbors > 0) { "--neighbors must be positive." }
-        val modelArgs = pairs.filterNot { it[0] in setOf("--explain", "--path-workers", "--neighbors") }.flatten()
+        val teacherInput = pairs.firstOrNull { it[0] == "--teacher-input" }?.get(1)?.let(Path::of)
+        val teacherOutput = pairs.firstOrNull { it[0] == "--teacher-output" }?.get(1)?.let(Path::of)
+        val xkeOnly = setOf("--explain", "--path-workers", "--neighbors", "--teacher-input", "--teacher-output")
+        val modelArgs = pairs.filterNot { it[0] in xkeOnly }.flatten()
         val defaults = if (pairs.none { it[0] == "--model" }) listOf("--model", "complex") else emptyList()
         val parsed = parseEmbeddingOptions((defaults + modelArgs).toTypedArray())
         require(parsed.model.lowercase() in teachers) {
             "Unsupported XKE teacher ${parsed.model}. Supported models: ${teachers.joinToString()}."
         }
         val seed = parsed.seed ?: 42
-        runEmbedding(parsed.copy(seed = seed), evaluateTeacher = { manager, data, predictor, higherIsBetter, block ->
+        runEmbedding(parsed.copy(seed = seed), teacherInput = teacherInput, teacherOutput = teacherOutput, evaluateTeacher = {
+            manager,
+            data,
+            predictor,
+            higherIsBetter,
+            block,
+            ->
             if (explain != null) {
                 require(explain.head < data.numEntities && explain.tail < data.numEntities && explain.relation < data.numRelations) {
                     "Explanation query is outside the entity or relation vocabulary."

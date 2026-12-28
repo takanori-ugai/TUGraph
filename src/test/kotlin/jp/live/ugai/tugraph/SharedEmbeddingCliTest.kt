@@ -20,6 +20,77 @@ import java.nio.file.Path
 @ResourceLock(Resources.SYSTEM_OUT)
 class SharedEmbeddingCliTest {
     @Test
+    fun xkeTeacherCheckpointRoundTripsAndChecksModel(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val checkpoint = directory.resolve("teacher.params").toString()
+        val args =
+            arrayOf(
+                "--train",
+                train,
+                "--valid",
+                valid,
+                "--test",
+                test,
+                "--epochs",
+                "1",
+                "--device",
+                "cpu",
+                "--seed",
+                "42",
+                "--explain",
+                "0,0,1",
+            )
+        val trained = capture { RunXkeTrue.main(args + arrayOf("--teacher-output", checkpoint)) }
+        val loaded = capture { RunXkeTrue.main(args + arrayOf("--teacher-input", checkpoint)) }
+        assertTrue(loaded.contains("Loaded XKE teacher from "), loaded)
+        val outputs = listOf("XKE-TRUE test ", "XKE-TRUE explanation ")
+        for (prefix in outputs) {
+            assertEquals(
+                trained.lineSequence().single { it.startsWith(prefix) },
+                loaded.lineSequence().single { it.startsWith(prefix) },
+            )
+        }
+        val error =
+            assertThrows(IllegalArgumentException::class.java) {
+                RunXkeTrue.main(args + arrayOf("--model", "distmult", "--teacher-input", checkpoint))
+            }
+        assertTrue(error.message.orEmpty().contains("does not match --model"))
+        val predicted = capture { RunXkePred.main(args + arrayOf("--teacher-input", checkpoint, "--neighbors", "2")) }
+        assertTrue(predicted.contains("XKE-PRED graph candidates="), predicted)
+    }
+
+    @Test
+    fun xkeLoadsExistingTransEExport(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val checkpoint = directory.resolve("transe.params").toString()
+        val args =
+            arrayOf(
+                "--model",
+                "transe",
+                "--train",
+                train,
+                "--valid",
+                valid,
+                "--test",
+                test,
+                "--epochs",
+                "1",
+                "--device",
+                "cpu",
+                "--seed",
+                "42",
+            )
+        capture { RunEmbedding.main(args + arrayOf("--transe-output", checkpoint)) }
+        val loaded = capture { RunXkeTrue.main(args + arrayOf("--teacher-input", checkpoint)) }
+        assertTrue(loaded.contains("Loaded XKE teacher from "), loaded)
+        assertTrue(loaded.contains("XKE-TRUE test XkeMetrics"), loaded)
+    }
+
+    @Test
     fun xkePredCliBuildsGraphAndReportsTestMetrics(
         @TempDir directory: Path,
     ) {

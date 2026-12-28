@@ -1,0 +1,84 @@
+package jp.live.ugai.tugraph.demo
+
+import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.types.DataType
+import ai.djl.ndarray.types.Shape
+import ai.djl.nn.Block
+import jp.live.ugai.tugraph.TRIPLE
+import jp.live.ugai.tugraph.TransE
+import java.io.BufferedInputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+
+private const val TEACHER_MAGIC = 0x584b4554
+private const val TEACHER_VERSION = 1
+
+internal fun saveTeacherCheckpoint(
+    path: Path,
+    model: String,
+    data: EmbeddingDataset,
+    block: Block,
+) {
+    val destination = path.toAbsolutePath()
+    Files.createDirectories(destination.parent)
+    val temporary = Files.createTempFile(destination.parent, ".xke-teacher-", ".params")
+    try {
+        DataOutputStream(Files.newOutputStream(temporary).buffered()).use { output ->
+            output.writeInt(TEACHER_MAGIC)
+            output.writeInt(TEACHER_VERSION)
+            output.writeUTF(model)
+            output.writeLong(data.numEntities)
+            output.writeLong(data.numRelations)
+            trainingFingerprint(data.train.inputList).forEach(output::writeByte)
+            block.saveParameters(output)
+        }
+        try {
+            Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING)
+        }
+    } finally {
+        Files.deleteIfExists(temporary)
+    }
+}
+
+internal fun loadTeacherCheckpoint(
+    manager: NDManager,
+    path: Path,
+    model: String,
+    data: EmbeddingDataset,
+    block: Block,
+) {
+    DataInputStream(BufferedInputStream(Files.newInputStream(path))).use { input ->
+        val magic = input.readInt()
+        if (magic != TEACHER_MAGIC) {
+            require(model == "transe" && block is TransE) { "Expected a TUGraph XKE teacher checkpoint." }
+            block.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
+            withTransECheckpoint(manager, path, data.train.inputList) { entities, relations ->
+                require(entities.shape == block.getEntities().shape && relations.shape == block.getEdges().shape) {
+                    "The TransE checkpoint vocabulary or embedding shape differs from this run."
+                }
+                entities.copyTo(block.getEntities())
+                relations.copyTo(block.getEdges())
+            }
+            return
+        }
+        require(input.readInt() == TEACHER_VERSION) { "Unsupported XKE teacher checkpoint version." }
+        require(input.readUTF() == model) { "The XKE teacher checkpoint does not match --model $model." }
+        val entities = input.readLong()
+        val relations = input.readLong()
+        require(entities == data.numEntities && relations == data.numRelations) {
+            "The XKE teacher checkpoint vocabulary differs from this run."
+        }
+        val expected = trainingFingerprint(data.train.inputList)
+        val fingerprint = IntArray(expected.size) { input.readByte().toInt() }
+        require(fingerprint.contentEquals(expected)) {
+            "The XKE teacher checkpoint was exported from a different training split or ID mapping."
+        }
+        block.loadParameters(manager, input)
+    }
+}
