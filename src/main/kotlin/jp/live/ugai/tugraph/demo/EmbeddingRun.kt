@@ -52,6 +52,7 @@ data class EmbeddingRunOptions(
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
     val pairre: RelationProjectionRunOptions? = null,
+    val autosf: AutoSFRunOptions? = null,
     val compgcn: CompGCNRunOptions? = null,
     val hitter: HittERRunOptions? = null,
     val rescal: RescalRunOptions? = null,
@@ -137,6 +138,7 @@ internal fun runEmbedding(
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
     require(options.pairre == null || modelName == "pairre") { "PairRE options require model pairre." }
+    require(options.autosf == null || modelName == "autosf") { "AutoSF options require model autosf." }
     require(options.compgcn == null || modelName == "compgcn") { "CompGCN options require model compgcn." }
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
@@ -178,6 +180,10 @@ internal fun runEmbedding(
 
             "compgcn" -> {
                 return@use runCompGCN(manager, data, options, reportTraining)
+            }
+
+            "autosf" -> {
+                return@use runAutoSF(manager, data, options, reportTraining, afterTraining)
             }
         }
         val block =
