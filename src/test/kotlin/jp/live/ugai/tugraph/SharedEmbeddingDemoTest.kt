@@ -31,8 +31,8 @@ class SharedEmbeddingDemoTest {
 
     @Test
     fun modelsWithoutExtraAssetsCanTrainAndRank() {
-        assertEquals(21, embeddingModels.size)
-        for (model in embeddingModels - setOf("kgap", "customize", "rescal", "hitter")) {
+        assertEquals(22, embeddingModels.size)
+        for (model in embeddingModels - setOf("kgap", "customize", "autosf", "rescal", "hitter")) {
             val options = EmbeddingRunOptions(model, epochs = 1, device = Device.cpu())
             val result =
                 runEmbedding(options, afterTraining = { block, _ ->
