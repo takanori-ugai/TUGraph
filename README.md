@@ -234,6 +234,22 @@ Training shares complex residuals between widths by default and keeps the prefix
 at 0.3 and 0.7. Set `--mrl-reuse-scores false` to compare against separate scoring passes.
 Kotlin callers set these options through `EmbeddingRunOptions.rotateMatryoshka`.
 
+## CP-N3 link prediction
+
+CP-N3 uses separate subject and object factors and learns a separate relation factor for each inverse relation.
+Each training query uses a full softmax over entities and a batch-mean N3 penalty on the selected factors.
+Head prediction uses the inverse relation. Evaluation uses the final training epoch.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model cp-n3 --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --seed 42"
+```
+
+The common Kotlin runner accepts `EmbeddingRunOptions(model = "cp-n3", cpN3 = CpN3RunOptions(rank = 200))`.
+The default rank of 200 provides a smaller run. Set `--embedding-rank 4000` for the rank used in the paper's FB15k experiments.
+Use `--batch-size`, `--learning-rate` and `--n3-weight` to adjust training.
+See [Lacroix et al. (2018)](https://proceedings.mlr.press/v80/lacroix18a.html) for the objective and experimental settings.
+
 ## PTransE link prediction
 
 PTransE extracts one- and two-step relation paths from training facts and their inverse edges.
@@ -264,6 +280,7 @@ Model-specific training settings apply, including the TransE initialization used
 | RESCAL | 0.57032 | 46.95% | 62.59% | 76.15% | 92.51% |
 | PairRE | 0.56092 | 43.56% | — | 77.20% | 91.35% |
 | TripleRE v1 | 0.54938 | 43.49% | — | 75.10% | 90.63% |
+| CP-N3 (rank 200) | 0.53576 | 43.07% | 59.85% | 72.07% | 89.39% |
 | TripleRE v3 | 0.53022 | 39.98% | — | 75.44% | 90.81% |
 | TuckER | 0.51261 | 40.58% | 57.45% | 70.44% | 88.88% |
 | TripleRE v2 | 0.51214 | 38.06% | — | 74.05% | 90.36% |

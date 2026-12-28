@@ -76,6 +76,7 @@ val embeddingModels: Set<String> get() =
             "compgcn",
             "autosf",
             "ptranse",
+            "cp-n3",
             "pairre",
         )
 

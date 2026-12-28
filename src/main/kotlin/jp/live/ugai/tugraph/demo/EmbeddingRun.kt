@@ -64,6 +64,7 @@ data class EmbeddingRunOptions(
     val hitter: HittERRunOptions? = null,
     val rescal: RescalRunOptions? = null,
     val ptranse: PTransERunOptions? = null,
+    val cpN3: CpN3RunOptions? = null,
 )
 
 internal data class RotatERunSettings(
@@ -154,6 +155,7 @@ internal fun runEmbedding(
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
     require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
+    require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
         (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
@@ -215,6 +217,10 @@ internal fun runEmbedding(
 
             "ptranse" -> {
                 return@use runPTransE(manager, data, options, reportTraining, afterTraining)
+            }
+
+            "cp-n3" -> {
+                return@use runCpN3(manager, data, options, reportTraining, afterTraining)
             }
         }
         val block =
