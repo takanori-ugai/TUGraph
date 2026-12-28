@@ -27,6 +27,7 @@ data class HittERRunOptions(
     val contextDropout: Float = 0.3f,
     val sourceDropout: Float = 0.5f,
     val maskProbability: Float = 1f,
+    // Conditional on a selected source not being masked, matching the reference profile.
     val replacementProbability: Float = 0f,
     val labelSmoothing: Float = 0f,
     val defaultEpochs: Int = 300,
@@ -207,7 +208,7 @@ internal fun runHittER(
             fun metrics(head: Boolean): Map<String, Float> {
                 val ranks = IntArray(queries.size)
                 var index = 0
-                for (batch in queries.chunked(1024)) {
+                for (batch in queries.chunked(minOf(1024, batchSize))) {
                     manager.newSubManager().use { scope ->
                         val rows = if (head) batch.map(graph::inverse) else batch
                         val input =
