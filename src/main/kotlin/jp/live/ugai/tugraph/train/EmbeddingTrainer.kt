@@ -349,7 +349,7 @@ class EmbeddingTrainer(
                 SELF_ADVERSARIAL_TEMP > 0.0f
         val useMatryoshkaSupported =
             when (block) {
-                is RotatE, is QuatE -> true
+                is RotatE, is QuatE, is DistMult -> true
                 else -> false
             }
         val useMatryoshka =
@@ -621,7 +621,7 @@ class EmbeddingTrainer(
                         lossResult.negScores.close()
                     }
                 } else {
-                    withValidatedBatch(sample, negativeSample) { trainer.forward(NDList(sample, negativeSample)) }.use { f0 ->
+                    scoreBatch(plan, sample, negativeSample, training = true).use { f0 ->
                         f0.forEach { it.attach(batchManager) }
                         val pos = f0[0]
                         val neg =
@@ -630,7 +630,7 @@ class EmbeddingTrainer(
                             }
                         val batchLoss =
                             if (distMult != null) {
-                                losses.computeDistMultLoss(pos, neg)
+                                losses.computeDistMultLoss(pos, neg, f0)
                             } else if (plan.useMatryoshka) {
                                 val block = plan.adapter.block
                                 if (block is RotatE && f0.size == 4) {
@@ -796,7 +796,7 @@ class EmbeddingTrainer(
                         }
                     }
                 } else {
-                    withValidatedBatch(sample, negativeSample) { trainer.evaluate(NDList(sample, negativeSample)) }.use { f0 ->
+                    scoreBatch(plan, sample, negativeSample, training = false).use { f0 ->
                         f0.forEach { it.attach(batchManager) }
                         val pos = f0[0]
                         val neg =
@@ -805,7 +805,7 @@ class EmbeddingTrainer(
                             }
                         val batchLoss =
                             if (distMult != null) {
-                                losses.computeDistMultLoss(pos, neg)
+                                losses.computeDistMultLoss(pos, neg, f0)
                             } else if (plan.useMatryoshka) {
                                 val block = plan.adapter.block
                                 if (block is RotatE && f0.size == 4) {
@@ -866,6 +866,22 @@ class EmbeddingTrainer(
                     keepBernoulliSide = plan.adapter.block is TransR,
                 )
             }
+        }
+
+    private fun scoreBatch(
+        plan: TrainingPlan,
+        sample: NDArray,
+        negativeSample: NDArray,
+        training: Boolean,
+    ): NDList =
+        withValidatedBatch(sample, negativeSample) {
+            val inputs =
+                if (distMult != null && plan.useMatryoshka) {
+                    distMult.nestedTrainingInputs(sample, negativeSample)
+                } else {
+                    NDList(sample, negativeSample)
+                }
+            if (training) trainer.forward(inputs) else trainer.evaluate(inputs)
         }
 
     private fun computeBatchLoss(
