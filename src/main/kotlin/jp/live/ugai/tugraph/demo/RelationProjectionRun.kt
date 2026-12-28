@@ -24,7 +24,7 @@ internal fun runRelationProjection(
     manager: NDManager,
     data: EmbeddingDataset,
     options: EmbeddingRunOptions,
-    block: PairRE,
+    block: Block,
     settings: RelationProjectionRunOptions,
     reportTraining: Boolean,
     afterTraining: (Block, TriplesInfo) -> Unit,
@@ -62,18 +62,36 @@ internal fun runRelationProjection(
                         val rows = batch.map(train::get)
                         val positive = scope.relationProjectionBatch(rows)
                         // The OGB reference samples uniformly with replacement from all entities.
+                        val input =
+                            if (block is PairRE) {
+                                NDList(positive)
+                            } else {
+                                val negative =
+                                    scope.relationProjectionBatch(rows, settings.negatives) { row ->
+                                        val candidate = random.nextLong(data.numEntities)
+                                        if (corruptHead) row.copy(head = candidate) else row.copy(tail = candidate)
+                                    }
+                                NDList(positive, negative)
+                            }
                         val candidateIds =
-                            scope.create(
-                                LongArray(Math.multiplyExact(batch.size, settings.negatives)) { random.nextLong(data.numEntities) },
-                                Shape(batch.size.toLong(), settings.negatives.toLong()),
-                            )
+                            if (block is PairRE) {
+                                scope.create(
+                                    LongArray(Math.multiplyExact(batch.size, settings.negatives)) { random.nextLong(data.numEntities) },
+                                    Shape(batch.size.toLong(), settings.negatives.toLong()),
+                                )
+                            } else {
+                                null
+                            }
                         val importance = scope.create(FloatArray(batch.size) { weights[batch[it]] })
                         trainer.newGradientCollector().use { collector ->
-                            trainer.forward(NDList(positive)).use { scores ->
+                            trainer.forward(input).use { scores ->
                                 val negativeScores =
-                                    block.scoreCorruptions(ParameterStore(scope, false), positive, candidateIds, corruptHead)
-                                val rowLoss =
-                                    distanceNegativeSamplingLoss(0f, settings.temperature, scores.head().neg(), negativeScores.neg())
+                                    if (block is PairRE && candidateIds != null) {
+                                        block.scoreCorruptions(ParameterStore(scope, false), positive, candidateIds, corruptHead)
+                                    } else {
+                                        scores[1].reshape(batch.size.toLong(), settings.negatives.toLong())
+                                    }
+                                val rowLoss = distanceNegativeSamplingLoss(0f, settings.temperature, scores[0].neg(), negativeScores.neg())
                                 val loss =
                                     rowLoss
                                         .mul(importance)
@@ -103,13 +121,21 @@ internal fun runRelationProjection(
     }
 }
 
-private fun NDManager.relationProjectionBatch(rows: List<TripleKey>): NDArray {
-    val ids = LongArray(Math.multiplyExact(rows.size, TRIPLE.toInt()))
+private fun NDManager.relationProjectionBatch(
+    rows: List<TripleKey>,
+    copies: Int = 1,
+    mutate: (TripleKey) -> TripleKey = { it },
+): NDArray {
+    val count = Math.multiplyExact(rows.size, copies)
+    val ids = LongArray(Math.multiplyExact(count, TRIPLE.toInt()))
     var offset = 0
-    for ((head, relation, tail) in rows) {
-        ids[offset++] = head
-        ids[offset++] = relation
-        ids[offset++] = tail
+    for (row in rows) {
+        repeat(copies) {
+            val (head, relation, tail) = mutate(row)
+            ids[offset++] = head
+            ids[offset++] = relation
+            ids[offset++] = tail
+        }
     }
-    return create(ids, Shape(rows.size.toLong(), TRIPLE))
+    return create(ids, Shape(count.toLong(), TRIPLE))
 }

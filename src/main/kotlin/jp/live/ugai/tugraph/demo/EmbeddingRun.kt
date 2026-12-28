@@ -22,6 +22,7 @@ import jp.live.ugai.tugraph.RotatE
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransD
 import jp.live.ugai.tugraph.TransE
+import jp.live.ugai.tugraph.TripleRE
 import jp.live.ugai.tugraph.TsvToNdarray
 import jp.live.ugai.tugraph.eval.NonFiniteRankingScore
 import jp.live.ugai.tugraph.eval.TriplePredictor
@@ -52,6 +53,7 @@ data class EmbeddingRunOptions(
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
     val pairre: RelationProjectionRunOptions? = null,
+    val triplere: TripleRERunOptions? = null,
     val autosf: AutoSFRunOptions? = null,
     val compgcn: CompGCNRunOptions? = null,
     val hitter: HittERRunOptions? = null,
@@ -138,6 +140,7 @@ internal fun runEmbedding(
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
     require(options.pairre == null || modelName == "pairre") { "PairRE options require model pairre." }
+    require(options.triplere == null || modelName == "triplere") { "TripleRE options require model triplere." }
     require(options.autosf == null || modelName == "autosf") { "AutoSF options require model autosf." }
     require(options.compgcn == null || modelName == "compgcn") { "CompGCN options require model compgcn." }
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
@@ -167,6 +170,21 @@ internal fun runEmbedding(
             "pairre" -> {
                 val settings = options.pairre ?: RelationProjectionRunOptions()
                 val block = PairRE(data.numEntities, data.numRelations, settings.dimension, settings.margin)
+                return@use runRelationProjection(manager, data, options, block, settings, reportTraining, afterTraining)
+            }
+
+            "triplere" -> {
+                val model = options.triplere ?: TripleRERunOptions()
+                val settings = model.training
+                val block =
+                    TripleRE(
+                        data.numEntities,
+                        data.numRelations,
+                        settings.dimension,
+                        model.variant,
+                        settings.margin,
+                        model.projectionOffset,
+                    )
                 return@use runRelationProjection(manager, data, options, block, settings, reportTraining, afterTraining)
             }
 
