@@ -237,6 +237,7 @@ Model-specific training settings apply, including the TransE initialization used
 
 | Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| LineaRE (200 dimensions) | 0.60174 | 49.58% | — | 78.33% | 90.99% |
 | RESCAL | 0.57032 | 46.95% | 62.59% | 76.15% | 92.51% |
 | PairRE | 0.56092 | 43.56% | — | 77.20% | 91.35% |
 | TripleRE v1 | 0.54938 | 43.49% | — | 75.10% | 90.63% |
