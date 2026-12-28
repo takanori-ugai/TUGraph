@@ -129,7 +129,7 @@ To list the available models and options, run:
 | `--device` | `cpu` or a zero-based GPU such as `gpu:0` | DJL's default device when omitted. |
 | `--rank` | `filtered` or `raw` | `filtered` excludes other known positives from the candidate rankings. `raw` includes them. |
 | `--parallel-eval` | `true` or `false` | `true`. For TransE and DistMult, head and tail scoring run concurrently on CPU and GPU for splits with at least 16 queries. |
-| `--seed` | Integer | Sets DJL's seed and the run-specific random generator for models such as ConvE, KGaP, and CustomizE. RotatE Matryoshka also uses it for training shuffles and directional negative sampling. |
+| `--seed` | Integer | Sets DJL's seed and the run-specific random generator for models such as ConvE, KGaP, and CustomizE. RotatE Matryoshka and LineaRE also use it for training shuffles and directional negative sampling. |
 | `--model-output` | Checkpoint file path | Optional. Saves trained parameters. |
 | `--model-input` | Checkpoint file path | Optional. Loads parameters and skips training. |
 
@@ -150,6 +150,7 @@ callers can explicitly opt in to mixed-precision scoring.
 | [`autosf`](#autosf) | `--autosf-dimension` | Total embedding width, a positive multiple of four. Defaults to the profile's width. |
 | [`autosf`](#autosf) | `--batch-size` | Positive integer. Defaults to the profile's batch size. |
 | [`rotate-matryoshka`](#rotate-with-matryoshka-training) | `--mrl-reuse-scores`, `--mrl-eval-prefix` | Booleans. Score reuse defaults to `true`, and evaluation at both widths defaults to `false`. |
+| [`lineare`](#lineare-link-prediction) | `--embedding-dim`, `--negatives`, `--batch-size` | Positive dimensions, negatives per positive, and batch size. Defaults to 200, 128, and 128. |
 | [`cp-n3`](#cp-n3-link-prediction) | `--embedding-rank`, `--batch-size` | Positive rank and batch size. Defaults to 200 and 100. |
 | [`cp-n3`](#cp-n3-link-prediction) | `--learning-rate`, `--n3-weight` | Positive learning rate and N3 penalty weight. Defaults to 0.1 and 0.05. |
 | [`pairre`](#pairre) | `--pairre-dimension`, `--batch-size` | Positive embedding width and batch size. `--epochs` sets the optimizer update budget in units of batches per epoch. |
@@ -328,6 +329,21 @@ The default rank of 200 provides a smaller run. Set `--embedding-rank 4000` for 
 Use `--batch-size`, `--learning-rate` and `--n3-weight` to adjust training.
 See [Lacroix et al. (2018)](https://proceedings.mlr.press/v80/lacroix18a.html) for the objective and experimental settings.
 
+## LineaRE link prediction
+
+LineaRE uses separate relation slopes for head and tail embeddings and a relation bias. The common trainer
+uses Adam, entity L2 regularization, and self-adversarial weighting of head or tail corruptions. The
+default margin, sampling temperature, and softplus beta are 15, 1, and 1.25. See the
+[LineaRE paper](https://arxiv.org/abs/2004.10037).
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model lineare --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20"
+```
+
+The defaults are 200 dimensions, 128 negatives per positive, and 128 triples per batch. Configure them
+with `--embedding-dim`, `--negatives`, and `--batch-size`, or pass `LineaRERunOptions` to the Kotlin runner.
+
 ## XKE-TRUE explanations
 
 XKE-TRUE learns a sparse logistic explainer for each relation using grounded training-graph
@@ -408,6 +424,7 @@ Model-specific training settings apply, including the TransE initialization used
 
 | Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| LineaRE (200 dimensions) | 0.60174 | 49.58% | — | 78.33% | 90.99% |
 | RESCAL | 0.57032 | 46.95% | 62.59% | 76.15% | 92.51% |
 | PairRE | 0.56092 | 43.56% | — | 77.20% | 91.35% |
 | TripleRE v1 | 0.54938 | 43.49% | — | 75.10% | 90.63% |

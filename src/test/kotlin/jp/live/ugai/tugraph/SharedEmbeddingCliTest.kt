@@ -8,6 +8,7 @@ import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
+import jp.live.ugai.tugraph.demo.LineaRERunOptions
 import jp.live.ugai.tugraph.demo.RelationProjectionRunOptions
 import jp.live.ugai.tugraph.demo.RescalRunOptions
 import jp.live.ugai.tugraph.demo.TripleRERunOptions
@@ -28,6 +29,53 @@ import java.nio.file.Path
 
 @ResourceLock(Resources.SYSTEM_OUT)
 class SharedEmbeddingCliTest {
+    @Test
+    fun lineareCliTrainsAndRanksWithExplicitSettings(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val args =
+            arrayOf(
+                "--model",
+                "lineare",
+                "--train",
+                train,
+                "--valid",
+                valid,
+                "--test",
+                test,
+                "--epochs",
+                "2",
+                "--device",
+                "cpu",
+                "--seed",
+                "42",
+                "--embedding-dim",
+                "8",
+                "--negatives",
+                "4",
+                "--batch-size",
+                "2",
+            )
+        val settings = checkNotNull(parseEmbeddingOptions(args).lineare)
+        assertEquals(8L, settings.dimension)
+        assertEquals(4, settings.numNegatives)
+        assertEquals(2, settings.batchSize)
+        val output = capture { RunEmbedding.main(args) }
+        for (split in listOf("valid", "test")) {
+            for (side in listOf("head", "tail")) {
+                assertTrue(output.lineSequence().any { it.startsWith("$split filtered $side ") && "MRR=" in it }, output)
+            }
+        }
+        assertTrue(capture { RunEmbedding.main(arrayOf("--help")) }.contains("LineaRE:"))
+        assertThrows(IllegalArgumentException::class.java) {
+            parseEmbeddingOptions(arrayOf("--model", "lineare", "--embedding-dim", "0"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runEmbedding(EmbeddingRunOptions("distmult", lineare = settings))
+        }
+    }
+
     @Test
     fun xkeTeacherCheckpointRoundTripsAndChecksModel(
         @TempDir directory: Path,
@@ -119,6 +167,7 @@ class SharedEmbeddingCliTest {
                 common.copy(model = "rotate-matryoshka", rotateMatryoshka = RotatEMatryoshkaOptions(evaluatePrefix = true)),
                 common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),
                 common.copy(model = "cp-n3", cpN3 = CpN3RunOptions(rank = 8, batchSize = 2)),
+                common.copy(model = "lineare", lineare = LineaRERunOptions(dimension = 8, numNegatives = 2, batchSize = 2)),
                 common.copy(model = "pairre", pairre = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),
                 common.copy(
                     model = "triplere",
