@@ -52,6 +52,7 @@ data class EmbeddingRunOptions(
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
     val triplere: TripleRERunOptions? = null,
+    val hitter: HittERRunOptions? = null,
     val rescal: RescalRunOptions? = null,
 )
 
@@ -135,6 +136,7 @@ internal fun runEmbedding(
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
     require(options.triplere == null || modelName == "triplere") { "TripleRE options require model triplere." }
+    require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
@@ -175,6 +177,10 @@ internal fun runEmbedding(
 
             "rescal" -> {
                 return@use runRescal(manager, data, options, reportTraining, afterTraining)
+            }
+
+            "hitter" -> {
+                return@use runHittER(manager, data, options)
             }
         }
         val block =
