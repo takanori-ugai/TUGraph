@@ -17,6 +17,7 @@ import jp.live.ugai.tugraph.ComplEx
 import jp.live.ugai.tugraph.ConvE
 import jp.live.ugai.tugraph.CsvToNdarray
 import jp.live.ugai.tugraph.NEPOCH
+import jp.live.ugai.tugraph.PairRE
 import jp.live.ugai.tugraph.RotatE
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransD
@@ -51,6 +52,7 @@ data class EmbeddingRunOptions(
     val transeOutput: Path? = null,
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
+    val pairre: RelationProjectionRunOptions? = null,
     val triplere: TripleRERunOptions? = null,
     val autosf: AutoSFRunOptions? = null,
     val compgcn: CompGCNRunOptions? = null,
@@ -140,6 +142,7 @@ internal fun runEmbedding(
     require(options.transeOutput == null || modelName == "transe") { "TransE checkpoint output requires model transe." }
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
+    require(options.pairre == null || modelName == "pairre") { "PairRE options require model pairre." }
     require(options.triplere == null || modelName == "triplere") { "TripleRE options require model triplere." }
     require(options.autosf == null || modelName == "autosf") { "AutoSF options require model autosf." }
     require(options.compgcn == null || modelName == "compgcn") { "CompGCN options require model compgcn." }
@@ -166,6 +169,12 @@ internal fun runEmbedding(
 
             "tucker" -> {
                 return@use runTuckER(manager, data, options, reportTraining)
+            }
+
+            "pairre" -> {
+                val settings = options.pairre ?: RelationProjectionRunOptions()
+                val block = PairRE(data.numEntities, data.numRelations, settings.dimension, settings.margin)
+                return@use runRelationProjection(manager, data, options, block, settings, reportTraining, afterTraining)
             }
 
             "triplere" -> {
