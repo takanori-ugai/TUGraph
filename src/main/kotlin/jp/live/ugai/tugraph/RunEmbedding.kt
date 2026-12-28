@@ -2,6 +2,7 @@ package jp.live.ugai.tugraph
 
 import ai.djl.Device
 import jp.live.ugai.tugraph.demo.AutoSFRunOptions
+import jp.live.ugai.tugraph.demo.CpN3RunOptions
 import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
@@ -30,6 +31,7 @@ object RunEmbedding {
                     "[--graph-epochs 15] [--graph-batch-size <n>] [--clusters 2] [--batch-size 8] [--width 200] " +
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
+            println("CP-N3: [--embedding-rank 200] [--batch-size 100] [--learning-rate 0.1] [--n3-weight 0.05]")
             println("RotatE Matryoshka: [--mrl-reuse-scores true|false] [--mrl-eval-prefix true|false]")
             println("PairRE: [--pairre-dimension <n>] [--batch-size <n>]. --epochs sets an optimizer update budget.")
             println("TripleRE: [--triplere-variant v1|v2|v3] [--triplere-dimension <n>] [--batch-size <n>]")
@@ -66,12 +68,13 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--graph-scorer",
         )
     val customizEOnly = setOf("--dimensions")
+    val cpN3Only = setOf("--embedding-rank", "--batch-size", "--learning-rate", "--n3-weight")
     val mrlOnly = setOf("--mrl-reuse-scores", "--mrl-eval-prefix")
     val pairREOnly = setOf("--pairre-dimension", "--batch-size")
     val tripleREOnly = setOf("--triplere-variant", "--triplere-dimension", "--batch-size")
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
     val specialized =
-        kgapOnly + customizEOnly + mrlOnly + pairREOnly + tripleREOnly + autosfOnly +
+        kgapOnly + customizEOnly + cpN3Only + mrlOnly + pairREOnly + tripleREOnly + autosfOnly +
             setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
@@ -94,6 +97,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "triplere" -> tripleREOnly
             "autosf" -> autosfOnly
             "transe" -> setOf("--transe-output")
+            "cp-n3" -> cpN3Only
             "transd" -> setOf("--transd-init-transe")
             "hitter" -> setOf("--hitter-profile")
             else -> emptySet()
@@ -126,6 +130,18 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             CustomizERunOptions(
                 dimensions = values["--dimensions"]?.split(",")?.map(String::toInt) ?: defaults.dimensions,
                 batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
+            )
+        } else {
+            null
+        }
+    val cpN3 =
+        if (modelName == "cp-n3") {
+            val defaults = CpN3RunOptions()
+            CpN3RunOptions(
+                rank = values["--embedding-rank"]?.toLong() ?: defaults.rank,
+                batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
+                learningRate = values["--learning-rate"]?.toFloat() ?: defaults.learningRate,
+                regularization = values["--n3-weight"]?.toFloat() ?: defaults.regularization,
             )
         } else {
             null
@@ -207,6 +223,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         parallelEvaluation = values["--parallel-eval"]?.toBooleanStrict() ?: true,
         kgap = kgap,
         customize = customize,
+        cpN3 = cpN3,
         rotateMatryoshka =
             if (modelName == "rotate-matryoshka") {
                 RotatEMatryoshkaOptions(
