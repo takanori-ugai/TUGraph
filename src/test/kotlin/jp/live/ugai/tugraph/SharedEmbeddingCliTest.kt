@@ -114,6 +114,7 @@ class SharedEmbeddingCliTest {
         val cases =
             listOf(
                 common,
+                common.copy(model = "rotate-matryoshka", rotateMatryoshka = RotatEMatryoshkaOptions(evaluatePrefix = true)),
                 common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),
                 common.copy(model = "pairre", pairre = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),
                 common.copy(
@@ -423,6 +424,46 @@ class SharedEmbeddingCliTest {
         val rotate = capture { runRotatEDemo(splits + arrayOf("2", "4", "12", "1", "4", "2", "0.001")) }
         assertTrue(rotate.contains("Validation epoch 2 filtered MRR"), rotate)
         assertTrue(rotate.contains("Test filtered overall {MR="), rotate)
+    }
+
+    @Test
+    fun matryoshkaCliReportsIdenticalRanksWithSharedOrSeparateScoring(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val args =
+            arrayOf(
+                "--model",
+                "rotate-matryoshka",
+                "--device",
+                "cpu",
+                "--epochs",
+                "2",
+                "--seed",
+                "42",
+                "--train",
+                train,
+                "--valid",
+                valid,
+                "--test",
+                test,
+                "--mrl-eval-prefix",
+                "true",
+            )
+        val reused = capture { RunEmbedding.main(args + arrayOf("--mrl-reuse-scores", "true")) }
+        val separate = capture { RunEmbedding.main(args + arrayOf("--mrl-reuse-scores", "false")) }
+        val metrics = reused.lines().filter { it.startsWith("test filtered ") || it.startsWith("valid filtered ") }
+        assertEquals(8, metrics.size)
+        for (width in listOf(200, 400)) {
+            assertTrue(metrics.any { it.startsWith("test filtered head totalDim=$width ") }, reused)
+            assertTrue(metrics.any { it.startsWith("test filtered tail totalDim=$width ") }, reused)
+        }
+        assertEquals(metrics, separate.lines().filter { it.startsWith("test filtered ") || it.startsWith("valid filtered ") })
+        val fullOnly = capture { RunEmbedding.main(args.dropLast(2).toTypedArray()) }
+        assertTrue(fullOnly.lines().any { it.startsWith("test filtered head {") }, fullOnly)
+        assertThrows(IllegalArgumentException::class.java) {
+            parseEmbeddingOptions(arrayOf("--model", "rotate", "--mrl-eval-prefix", "true"))
+        }
     }
 
     @Test

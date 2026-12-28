@@ -127,7 +127,7 @@ To list the available models and options, run:
 | `--device` | `cpu` or a zero-based GPU such as `gpu:0` | DJL's default device when omitted. |
 | `--rank` | `filtered` or `raw` | `filtered` excludes other known positives from the candidate rankings. `raw` includes them. |
 | `--parallel-eval` | `true` or `false` | `true`. For TransE and DistMult, head and tail scoring run concurrently on CPU and GPU for splits with at least 16 queries. |
-| `--seed` | Integer | Sets DJL's seed and the run-specific random generator for models such as ConvE, KGaP, and CustomizE. The shared trainer's negative sampler uses its own random draws. |
+| `--seed` | Integer | Sets DJL's seed and the run-specific random generator for models such as ConvE, KGaP, and CustomizE. RotatE Matryoshka also uses it for training shuffles and directional negative sampling. |
 | `--model-output` | Checkpoint file path | Optional. Saves trained parameters. |
 | `--model-input` | Checkpoint file path | Optional. Loads parameters and skips training. |
 
@@ -147,6 +147,7 @@ callers can explicitly opt in to mixed-precision scoring.
 | [`autosf`](#autosf) | `--autosf-profile` | `fb15k` (default), `fb15k-237`, `wn18`, `wn18rr`, or `yago3-10`. |
 | [`autosf`](#autosf) | `--autosf-dimension` | Total embedding width, a positive multiple of four. Defaults to the profile's width. |
 | [`autosf`](#autosf) | `--batch-size` | Positive integer. Defaults to the profile's batch size. |
+| [`rotate-matryoshka`](#rotate-with-matryoshka-training) | `--mrl-reuse-scores`, `--mrl-eval-prefix` | Booleans. Score reuse defaults to `true`, and evaluation at both widths defaults to `false`. |
 | [`pairre`](#pairre) | `--pairre-dimension`, `--batch-size` | Positive embedding width and batch size. `--epochs` sets the optimizer update budget in units of batches per epoch. |
 | [`triplere`](#triplere) | `--triplere-variant` | `v1` (default), `v2`, or `v3`. |
 | [`triplere`](#triplere) | `--triplere-dimension`, `--batch-size` | Positive embedding width and batch size. |
@@ -292,6 +293,20 @@ learning rate. The runner chooses the epoch with the highest filtered
 validation MRR. Test ranks filter alternative true triples from all three
 splits and report MR, MRR, and Hits@1/3/10. The no-argument demo uses the
 bundled sample and labels its results as training-data metrics.
+
+### RotatE with Matryoshka training
+
+Use the common runner to evaluate both the 100- and 200-complex-coordinate embeddings from the same checkpoint.
+The CLI prints corresponding total dimensions of 200 and 400. Validation checkpoint selection uses the full width.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model rotate-matryoshka --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42 --mrl-eval-prefix true"
+```
+
+Training shares complex residuals between widths by default and keeps the prefix and full-width loss weights
+at 0.3 and 0.7. Set `--mrl-reuse-scores false` to compare against separate scoring passes.
+Kotlin callers set these options through `EmbeddingRunOptions.rotateMatryoshka`.
 
 ## XKE-TRUE explanations
 

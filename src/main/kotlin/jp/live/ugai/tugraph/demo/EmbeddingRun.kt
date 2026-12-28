@@ -16,15 +16,18 @@ import jp.live.ugai.tugraph.BoxE
 import jp.live.ugai.tugraph.ComplEx
 import jp.live.ugai.tugraph.ConvE
 import jp.live.ugai.tugraph.CsvToNdarray
+import jp.live.ugai.tugraph.DIMENSION
 import jp.live.ugai.tugraph.NEPOCH
 import jp.live.ugai.tugraph.PairRE
 import jp.live.ugai.tugraph.RotatE
+import jp.live.ugai.tugraph.RotatEMatryoshkaOptions
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransD
 import jp.live.ugai.tugraph.TransE
 import jp.live.ugai.tugraph.TripleRE
 import jp.live.ugai.tugraph.TsvToNdarray
 import jp.live.ugai.tugraph.eval.NonFiniteRankingScore
+import jp.live.ugai.tugraph.eval.ResultEvalRotatE
 import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.ComplExTrainer
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
@@ -51,6 +54,7 @@ data class EmbeddingRunOptions(
     val parallelEvaluation: Boolean = true,
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
+    val rotateMatryoshka: RotatEMatryoshkaOptions? = null,
     val pairre: RelationProjectionRunOptions? = null,
     val triplere: TripleRERunOptions? = null,
     val autosf: AutoSFRunOptions? = null,
@@ -77,6 +81,7 @@ data class LinkPredictionResult(
     val filtered: Boolean,
     val head: Map<String, Float>,
     val tail: Map<String, Float>,
+    val totalEmbeddingDimension: Long? = null,
 )
 
 internal class EmbeddingDataset(
@@ -149,6 +154,7 @@ internal fun runEmbedding(
     }
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
+    require(options.rotateMatryoshka == null || modelName == "rotate-matryoshka") { "Matryoshka options require rotate-matryoshka." }
     require(options.pairre == null || modelName == "pairre") { "PairRE options require model pairre." }
     require(options.triplere == null || modelName == "triplere") { "TripleRE options require model triplere." }
     require(options.autosf == null || modelName == "autosf") { "AutoSF options require model autosf." }
@@ -216,7 +222,9 @@ internal fun runEmbedding(
             }
         }
         val block =
-            if (rotateSettings == null) {
+            if (modelName == "rotate-matryoshka") {
+                RotatE(data.numEntities, data.numRelations, DIMENSION, matryoshka = options.rotateMatryoshka ?: RotatEMatryoshkaOptions())
+            } else if (rotateSettings == null) {
                 createEmbeddingBlock(modelName, data.numEntities, data.numRelations)
             } else {
                 require(modelName == "rotate" && rotateSettings.learningRate.isFinite() && rotateSettings.learningRate > 0f)
@@ -232,6 +240,7 @@ internal fun runEmbedding(
             }
         Model.newInstance(modelName, manager.device).use { model ->
             model.block = block
+            val trainingStarted = System.nanoTime()
             val modelInput = teacherInput ?: options.modelInput
             if (modelInput != null) {
                 loadTeacherCheckpoint(manager, modelInput, modelName, data, block)
@@ -269,6 +278,7 @@ internal fun runEmbedding(
                         trainer,
                         options.epochs,
                         enableMatryoshka = modelName.endsWith("-matryoshka"),
+                        rotateSeed = options.seed.takeIf { block is RotatE && block.matryoshka != null },
                     ).use { trainerLoop ->
                         when {
                             block is TransE && data.valid != null -> trainerLoop.training(data.valid.inputList)
@@ -277,6 +287,9 @@ internal fun runEmbedding(
                         }
                     }
                 }
+            }
+            if (modelInput == null && block is RotatE && block.matryoshka?.evaluatePrefix == true) {
+                println("Matryoshka training seconds=${(System.nanoTime() - trainingStarted) / 1e9}")
             }
             saveModelOutput(options, data, block)
             if (teacherOutput != null) {
@@ -301,7 +314,28 @@ internal fun runEmbedding(
                 }
                 val splits =
                     if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
-                evaluateEmbeddingSplits(model, manager, predictor, data, splits, options)
+                if (block is RotatE && block.matryoshka?.evaluatePrefix == true) {
+                    listOf(block.prefixTotalDimension, block.dim * 2).flatMap { dimension ->
+                        val evaluationStarted = System.nanoTime()
+                        val results =
+                            splits.map { (split, rows) ->
+                                ResultEvalRotatE(
+                                    rows.inputList,
+                                    manager.newSubManager(),
+                                    predictor,
+                                    data.numEntities,
+                                    block,
+                                    filtered = options.filtered,
+                                    knownTriples = data.knownTriples,
+                                    totalDimension = dimension,
+                                ).use { LinkPredictionResult(split, options.filtered, it.getHeadResult(), it.getTailResult(), dimension) }
+                            }
+                        println("Matryoshka evaluation totalDim=$dimension seconds=${(System.nanoTime() - evaluationStarted) / 1e9}")
+                        results
+                    }
+                } else {
+                    evaluateEmbeddingSplits(model, manager, predictor, data, splits, options)
+                }
             }
         }
     }
