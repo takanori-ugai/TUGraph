@@ -10,8 +10,12 @@ import jp.live.ugai.tugraph.kgap.KGaPBert
 import jp.live.ugai.tugraph.kgap.KGaPGraph
 import jp.live.ugai.tugraph.kgap.KGaPPrompt
 import jp.live.ugai.tugraph.train.TripleKey
+import java.io.DataOutputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import kotlin.random.Random
 
 data class KGaPRunOptions(
@@ -107,9 +111,30 @@ internal fun runKGaP(
     fun inverse(row: TripleKey) = TripleKey(row.tail, row.rel + originalRelations.size, row.head)
     val modelInput = options.modelInput
     val train = if (modelInput == null) data.train.keys().let { it + it.map(::inverse) } else emptyList()
+    val output = options.modelOutput
+    val hasMetadata = modelInput?.let(::isEmbeddingCheckpoint) == true
+    val fingerprint =
+        if (hasMetadata || output != null) {
+            kgapAssetsFingerprint(settings, entities, originalRelations)
+        } else {
+            null
+        }
     val saved =
         modelInput?.let { path ->
-            Files.newInputStream(path).buffered().use { NDList.decode(manager, it) }
+            if (hasMetadata) {
+                var weights: NDList? = null
+                readEmbeddingCheckpoint(path, "kgap", data) { input ->
+                    val expected = checkNotNull(fingerprint)
+                    require(input.readNBytes(expected.size).contentEquals(expected)) {
+                        "KGaP checkpoint descriptions, decoder files or prefix length differ from this run."
+                    }
+                    weights = NDList.decode(manager, input)
+                }
+                checkNotNull(weights)
+            } else {
+                println("KGaP checkpoint has no asset metadata. Using the supplied descriptions and decoder.")
+                Files.newInputStream(path).buffered().use { NDList.decode(manager, it) }
+            }
         }
     return saved.use { checkpoint ->
         val embeddings =
@@ -170,9 +195,53 @@ internal fun runKGaP(
                             prompt.scores(if (head) rows.map(::inverse) else rows)
                         }.also(onResult)
                     }
-                (options.modelOutput ?: settings.output)?.let(prompt::save)
+                if (output != null) {
+                    writeEmbeddingCheckpoint(output, "kgap", data) { stream ->
+                        stream.write(checkNotNull(fingerprint))
+                        prompt.saveParameters(stream)
+                    }
+                } else {
+                    settings.output?.let(prompt::save)
+                }
                 results
             }
         }
     }
+}
+
+private fun kgapAssetsFingerprint(
+    settings: KGaPRunOptions,
+    entities: List<String>,
+    relations: List<String>,
+): ByteArray {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val decoder = settings.bundle.resolve("decoder")
+    DataOutputStream(DigestOutputStream(OutputStream.nullOutputStream(), digest)).use { output ->
+        output.writeLong(settings.prefixLength)
+        for (table in listOf(entities, relations)) {
+            output.writeInt(table.size)
+            for (value in table) {
+                val bytes = value.toByteArray(Charsets.UTF_8)
+                output.writeInt(bytes.size)
+                output.write(bytes)
+            }
+        }
+        val files =
+            Files.list(decoder).use { paths ->
+                paths
+                    .filter { path ->
+                        val name = path.fileName.toString()
+                        name in setOf("config.json", "tokenizer.json", "tokenizer_config.json", "model.safetensors.index.json") ||
+                            name.endsWith(".safetensors")
+                    }.sorted()
+                    .toList()
+            }
+        output.writeInt(files.size)
+        for (path in files) {
+            output.writeUTF(path.fileName.toString())
+            output.writeLong(Files.size(path))
+            Files.newInputStream(path).use { it.copyTo(output) }
+        }
+    }
+    return digest.digest()
 }

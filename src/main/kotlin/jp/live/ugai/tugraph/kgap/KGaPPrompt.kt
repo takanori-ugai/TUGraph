@@ -8,6 +8,7 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.train.TripleKey
+import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -172,12 +173,16 @@ internal class KGaPPrompt(
         }
     }
 
+    fun saveParameters(output: OutputStream) {
+        NDList(weights + embeddings).encode(output)
+    }
+
     fun save(path: Path) {
         val destination = path.toAbsolutePath()
         Files.createDirectories(destination.parent)
         val temporary = Files.createTempFile(destination.parent, ".kgap-", ".params")
         try {
-            Files.newOutputStream(temporary).use { NDList(weights + embeddings).encode(it) }
+            Files.newOutputStream(temporary).use(::saveParameters)
             try {
                 Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } catch (_: AtomicMoveNotSupportedException) {

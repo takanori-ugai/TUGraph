@@ -104,6 +104,9 @@ internal fun loadTeacherCheckpoint(
     }
 }
 
+internal fun isEmbeddingCheckpoint(path: Path): Boolean =
+    DataInputStream(Files.newInputStream(path).buffered()).use { it.readInt() == TEACHER_MAGIC }
+
 internal fun readEmbeddingCheckpoint(
     path: Path,
     model: String,

@@ -332,6 +332,30 @@ class SharedEmbeddingCliTest {
             raw.lineSequence().filter { " raw " in it }.toList(),
             restored.lineSequence().filter { " raw " in it }.toList(),
         )
+        val originalDescriptions = Files.readString(entities)
+        Files.writeString(entities, originalDescriptions.replace("alpha", "epsilon"))
+        try {
+            val incompatible =
+                assertThrows(IllegalArgumentException::class.java) {
+                    RunEmbedding.main(args + arrayOf("--model-input", output.toString()))
+                }
+            assertTrue(incompatible.message.orEmpty().contains("descriptions, decoder files or prefix length differ"))
+        } finally {
+            Files.writeString(entities, originalDescriptions)
+        }
+        val changedBundle = directory.resolve("changed-backbones")
+        val changedDecoder = Files.createDirectories(changedBundle.resolve("decoder"))
+        Files.list(bundle.resolve("decoder")).use { paths ->
+            paths.forEach { path -> Files.copy(path, changedDecoder.resolve(path.fileName)) }
+        }
+        val decoderConfig = changedDecoder.resolve("config.json")
+        Files.writeString(decoderConfig, Files.readString(decoderConfig) + "\n")
+        val changedDecoderArgs = args.copyOf().also { it[it.indexOf("--bundle") + 1] = changedBundle.toString() }
+        val incompatibleDecoder =
+            assertThrows(IllegalArgumentException::class.java) {
+                RunEmbedding.main(changedDecoderArgs + arrayOf("--model-input", output.toString()))
+            }
+        assertTrue(incompatibleDecoder.message.orEmpty().contains("descriptions, decoder files or prefix length differ"))
         assertTrue(raw.contains("valid raw head {MRR="), raw)
         assertTrue(raw.contains("test raw tail {MRR="), raw)
         assertTrue(Files.size(output) > "previous export".length)

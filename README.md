@@ -510,7 +510,9 @@ observed links and detached top-1% confidence targets equally. Stage two
 updates the prompt projector while holding the graph embeddings and Llama
 weights fixed. Evaluation ranks complete dictionary answers by log likelihood
 with known positives filtered across all splits. Head ranking scores the inverse relation.
-With `--model-output`, the runner saves the projector and graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
+With `--model-output`, the runner saves the projector and graph embeddings with a fingerprint
+of the descriptions, decoder files, and prefix length. Legacy DJL NDList exports are also
+readable. Their asset compatibility depends on supplying the original inputs. The default ConvE scorer and full dictionary
 evaluation require substantial compute on benchmark-scale graphs.
 
 ## CompGCN
