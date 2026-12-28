@@ -17,15 +17,35 @@ import java.nio.file.StandardCopyOption
 private const val TEACHER_MAGIC = 0x584b4554
 private const val TEACHER_VERSION = 1
 
+internal fun saveModelOutput(
+    options: EmbeddingRunOptions,
+    data: EmbeddingDataset,
+    block: Block,
+) {
+    val path = options.modelOutput ?: options.transeOutput ?: return
+    if (block is TransE) {
+        saveTransECheckpoint(block, path, data.train.inputList)
+    } else {
+        writeEmbeddingCheckpoint(path, options.model.lowercase(), data, block::saveParameters)
+    }
+}
+
 internal fun saveTeacherCheckpoint(
     path: Path,
     model: String,
     data: EmbeddingDataset,
     block: Block,
+) = writeEmbeddingCheckpoint(path, model, data, block::saveParameters)
+
+internal fun writeEmbeddingCheckpoint(
+    path: Path,
+    model: String,
+    data: EmbeddingDataset,
+    saveParameters: (DataOutputStream) -> Unit,
 ) {
     val destination = path.toAbsolutePath()
     Files.createDirectories(destination.parent)
-    val temporary = Files.createTempFile(destination.parent, ".xke-teacher-", ".params")
+    val temporary = Files.createTempFile(destination.parent, ".embedding-", ".params")
     try {
         DataOutputStream(Files.newOutputStream(temporary).buffered()).use { output ->
             output.writeInt(TEACHER_MAGIC)
@@ -34,7 +54,7 @@ internal fun saveTeacherCheckpoint(
             output.writeLong(data.numEntities)
             output.writeLong(data.numRelations)
             trainingFingerprint(data.train.inputList).forEach(output::writeByte)
-            block.saveParameters(output)
+            saveParameters(output)
         }
         try {
             Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)

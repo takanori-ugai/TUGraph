@@ -64,6 +64,7 @@ internal fun runCustomizE(
             }
         println("Epoch ${epoch + 1} inner=${losses.map { it.first }.average()} outer=${losses.map { it.second }.average()}")
     }
+    options.modelOutput?.let { writeEmbeddingCheckpoint(it, "customize", data, model::saveParameters) }
     val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
     val results =
         data.evaluationSplits().map { (split, queries) ->

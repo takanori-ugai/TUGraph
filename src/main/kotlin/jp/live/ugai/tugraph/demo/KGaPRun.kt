@@ -146,7 +146,7 @@ internal fun runKGaP(
                         prompt.scores(if (head) rows.map(::inverse) else rows)
                     }.also(onResult)
                 }
-            settings.output?.let(prompt::save)
+            (options.modelOutput ?: settings.output)?.let(prompt::save)
             results
         }
     }

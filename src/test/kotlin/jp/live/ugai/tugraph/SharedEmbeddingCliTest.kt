@@ -62,6 +62,36 @@ class SharedEmbeddingCliTest {
     }
 
     @Test
+    fun xkeLoadsComplExFromSharedModelOutput(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val checkpoint = directory.resolve("models/complex.params")
+        val args =
+            arrayOf(
+                "--model",
+                "complex",
+                "--train",
+                train,
+                "--valid",
+                valid,
+                "--test",
+                test,
+                "--epochs",
+                "1",
+                "--device",
+                "cpu",
+                "--seed",
+                "42",
+            )
+        capture { RunEmbedding.main(args + arrayOf("--model-output", checkpoint.toString())) }
+        assertTrue(Files.size(checkpoint) > 0)
+        val loaded = capture { RunXkeTrue.main(args + arrayOf("--teacher-input", checkpoint.toString())) }
+        assertTrue(loaded.contains("Loaded XKE teacher from "), loaded)
+        assertTrue(loaded.contains("XKE-TRUE test XkeMetrics"), loaded)
+    }
+
+    @Test
     fun xkeLoadsExistingTransEExport(
         @TempDir directory: Path,
     ) {
@@ -191,7 +221,7 @@ class SharedEmbeddingCliTest {
             option: String,
         ) = arrayOf("--model", model, "--train", path.toString(), "--epochs", "1", "--device", "cpu", option, checkpoint.toString())
 
-        capture { RunEmbedding.main(arguments("transe", train, "--transe-output")) }
+        capture { RunEmbedding.main(arguments("transe", train, "--model-output")) }
         val result = capture { RunEmbedding.main(arguments("transd", train, "--transd-init-transe")) }
         assertTrue(result.contains("train filtered head") && result.contains("train filtered tail"), result)
         val failure =
@@ -229,7 +259,7 @@ class SharedEmbeddingCliTest {
                         relations.toString(),
                         "--bundle",
                         bundle.toString(),
-                        "--output",
+                        "--model-output",
                         output.toString(),
                         "--graph-epochs",
                         "1",

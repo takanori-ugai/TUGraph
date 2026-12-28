@@ -54,6 +54,7 @@ data class EmbeddingRunOptions(
     val compgcn: CompGCNRunOptions? = null,
     val hitter: HittERRunOptions? = null,
     val rescal: RescalRunOptions? = null,
+    val modelOutput: Path? = null,
 )
 
 internal data class RotatERunSettings(
@@ -136,6 +137,9 @@ internal fun runEmbedding(
     require(options.kgap == null || modelName == "kgap") { "KGaP options require model kgap." }
     require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
     require(options.transeOutput == null || modelName == "transe") { "TransE checkpoint output requires model transe." }
+    require(listOfNotNull(options.modelOutput, options.transeOutput, options.kgap?.output, teacherOutput).size <= 1) {
+        "Specify only one model output path."
+    }
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
     require(options.autosf == null || modelName == "autosf") { "AutoSF options require model autosf." }
@@ -222,7 +226,7 @@ internal fun runEmbedding(
                     }
                 }
             }
-            if (block is TransE) options.transeOutput?.let { saveTransECheckpoint(block, it, data.train.inputList) }
+            saveModelOutput(options, data, block)
             if (teacherOutput != null) {
                 saveTeacherCheckpoint(teacherOutput, modelName, data, block)
                 println("Saved XKE teacher to $teacherOutput")

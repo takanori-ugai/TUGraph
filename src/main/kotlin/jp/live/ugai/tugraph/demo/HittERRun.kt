@@ -305,6 +305,7 @@ internal fun runHittER(
             }
             if (bestMrr.isFinite()) bestParameters?.zip(parameters)?.forEach { (best, value) -> best.copyTo(value) }
         }
+        saveModelOutput(options, data, block)
         return data.evaluationSplits().map { (split, triplets) -> evaluate(split, triplets) }
     }
 }

@@ -149,30 +149,24 @@ Kotlin applications compiled against an earlier TUGraph JAR should be rebuilt wi
 
 ### Saving trained embeddings
 
-For TransE, add `--transe-output` to the common training CLI:
+Use `--model-output <path>` with the common training CLI to save the trained model.
+For example, the following command trains ComplEx and writes its checkpoint.
 
 ```sh
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
-  --args="--model transe --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --transe-output build/models/transe.params"
+  --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --model-output build/models/complex.params"
 ```
 
-The checkpoint contains the entity and relation embedding tables and a fingerprint of the training
-triples. TransD accepts it as pretraining via `--transd-init-transe build/models/transe.params`.
-XKE accepts it as a frozen teacher via `--model transe --teacher-input build/models/transe.params`.
-Use the same numeric training triples, entity and relation ID mapping, and embedding dimensions.
-The checkpoint fingerprint is insensitive to training row order. From Kotlin, use
-`EmbeddingRunOptions.transeOutput` to export or `EmbeddingRunOptions.transdInitTransE` to initialize TransD.
+For TransE, use `--model transe --model-output build/models/transe.params`.
+TransD can use that checkpoint via `--transd-init-transe build/models/transe.params`.
+In Kotlin, set `EmbeddingRunOptions.modelOutput` to save or `EmbeddingRunOptions.transdInitTransE`
+to initialize TransD. Use the same numeric training triples and entity and relation ID mapping.
+The training fingerprint is insensitive to row order.
 
-For another scalar triple scorer such as ComplEx, the XKE training CLI can export its teacher:
-
-```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunXkeTrue \
-  --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --teacher-output build/models/complex.params"
-```
-
-Reuse this checkpoint with the same `--model` and `--teacher-input build/models/complex.params` in either
-XKE CLI. Loading skips embedding training and still fits the explainer. For KGaP, see its
-model-specific [`--output` example](#kgap).
+For models supported as XKE teachers, pass the same `--model` and the saved checkpoint
+via `--teacher-input` to either XKE CLI. Loading skips embedding training and still fits the explainer.
+KGaP writes its graph and prompt state in its [model-specific format](#kgap).
+The legacy `--transe-output` and KGaP `--output` options remain accepted.
 
 ## Data
 
@@ -265,7 +259,7 @@ Use `--teacher-output teacher.params` to export the trained teacher and
 `--teacher-input teacher.params` to load it in either XKE CLI without retraining the embedding model.
 Use the same `--model`, training triples, and entity and relation ID mapping for both runs.
 The explainers still calibrate the teacher on validation and fit a new explanation model.
-For TransE, `--teacher-input` also accepts the checkpoints produced by `RunEmbedding --transe-output`.
+`--teacher-input` also accepts checkpoints produced by `RunEmbedding --model-output` for supported teachers.
 
 ## XKE-PRED explanations
 
@@ -402,7 +396,7 @@ its special tokens there. The runner loads these files directly.
 
 ```sh
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
-  --args="--model kgap --train train.tsv --valid valid.tsv --test test.tsv --entities entities.tsv --relations relations.tsv --bundle backbones --output build/kgap/model.params"
+  --args="--model kgap --train train.tsv --valid valid.tsv --test test.tsv --entities entities.tsv --relations relations.tsv --bundle backbones --model-output build/kgap/model.params"
 ```
 
 The Kotlin API takes the description paths and the backbone directory in `KGaPRunOptions`.
@@ -451,7 +445,7 @@ observed links and detached top-1% confidence targets equally. Stage two
 updates the prompt projector while holding the graph embeddings and Llama
 weights fixed. Evaluation ranks complete dictionary answers by log likelihood
 with known positives filtered across all splits. Head ranking scores the inverse relation.
-With `--output`, the runner saves the projector and graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
+With `--model-output`, the runner saves the projector and graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
 evaluation require substantial compute on benchmark-scale graphs.
 
 ## CompGCN

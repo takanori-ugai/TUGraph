@@ -71,6 +71,7 @@ internal fun runAutoSF(
                 rate *= settings.decay
             }
         }
+        saveModelOutput(options, data, block)
         afterTraining(block, data.train)
         val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
         val splits = if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()

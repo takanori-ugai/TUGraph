@@ -1,11 +1,13 @@
 package jp.live.ugai.tugraph.customize
 
 import ai.djl.ndarray.NDArray
+import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
 import ai.djl.nn.Activation
 import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.train.DenseAdagrad
+import java.io.DataOutputStream
 import kotlin.math.exp
 import kotlin.math.sqrt
 
@@ -43,6 +45,12 @@ internal class CustomizE(
                 parameter(Shape(width), zeros = true),
             )
         } + parameter(Shape(numRelations.toLong(), width))
+
+    internal fun saveParameters(output: DataOutputStream) {
+        output.writeInt(dimensions.size)
+        dimensions.forEach(output::writeInt)
+        NDList(listOf(bucketIds) + selector + weights).encode(output)
+    }
 
     internal fun parameterDataTypes() = (selector + weights).map { it.dataType }
 
