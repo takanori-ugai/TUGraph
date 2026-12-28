@@ -12,6 +12,20 @@ import org.junit.jupiter.api.Test
 
 class XkeTrueTest {
     @Test
+    fun reportsActualClassCountsWhenNoCorruptionIsAvailable() {
+        val result =
+            runXkeTrue(
+                train = listOf(XkeTriple(0, 0, 1), XkeTriple(1, 0, 0)),
+                validation = listOf(XkeTriple(1, 0, 1)),
+                test = listOf(XkeTriple(0, 0, 0)),
+                numEntities = 2,
+            ) { rows -> FloatArray(rows.size) }
+        assertEquals(1, result.test.examples)
+        assertEquals(1, result.test.positiveExamples)
+        assertEquals(0, result.test.negativeExamples)
+    }
+
+    @Test
     fun featuresExcludeQueryEdgesAndPreserveReverseSteps() {
         val query = XkeTriple(0, 9, 4)
         val edges = listOf(query, XkeTriple(0, 1, 1), XkeTriple(2, 2, 1), XkeTriple(2, 3, 3), XkeTriple(3, 4, 4))

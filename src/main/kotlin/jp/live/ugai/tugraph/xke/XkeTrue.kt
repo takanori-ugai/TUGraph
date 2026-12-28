@@ -67,6 +67,8 @@ data class XkeMetrics(
     val teacherAccuracy: Double,
     val meanRulesWithExplanation: Double?,
     val meanRuleLength: Double?,
+    val positiveExamples: Int,
+    val negativeExamples: Int,
 )
 
 data class XkeTrueTiming(
@@ -410,5 +412,7 @@ private suspend fun evaluate(
         ratio(teacherCorrect),
         if (explanations == 0) null else rules.toDouble() / explanations,
         if (rules == 0L) null else steps.toDouble() / rules,
+        groundTruthPositives,
+        count - groundTruthPositives,
     )
 }
