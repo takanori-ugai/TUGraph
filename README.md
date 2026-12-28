@@ -225,6 +225,7 @@ Model-specific training settings apply, including the TransE initialization used
 | TuckER | 0.51261 | 40.58% | 57.45% | 70.44% | 88.88% |
 | TripleRE v2 | 0.51214 | 38.06% | — | 74.05% | 90.36% |
 | BoxE | 0.47028 | 35.66% | — | 68.33% | 90.73% |
+| HittER (gradient reset, 700-epoch LR schedule) | 0.41908 | 31.18% | 46.94% | 62.60% | 85.30% |
 | ConvKB | 0.41231 | 29.02% | — | 64.89% | 85.82% |
 | CompGCN | 0.40615 | 30.02% | 45.95% | 60.13% | 82.68% |
 | HyperComplEx (FP32) | 0.38755 | 25.86% | — | 64.05% | 90.39% |
@@ -242,7 +243,6 @@ Model-specific training settings apply, including the TransE initialization used
 | TransE (FP16 run) | 0.19845 | 10.39% | — | 37.54% | 67.77% |
 | TransR | 0.16252 | 2.59% | — | 39.54% | 67.22% |
 | CustomizE | 0.12275 | 7.40% | 12.66% | 21.45% | 49.13% |
-| HittER (before gradient reset) | 0.00180 | 0.07% | 0.08% | 0.13% | 2.68% |
 
 TripleRE v3 uses standalone 600-dimensional entity embeddings. The v1 and v2 runs use 200 dimensions.
 
@@ -250,8 +250,6 @@ TripleRE v3 uses standalone 600-dimensional entity embeddings. The v1 and v2 run
 
 Snapshot from 2026-12-28 (JST).
 
-- **HittER with gradient reset** completed 8/20 epochs using a 700-epoch learning-rate schedule.
-  Validation MRR at epoch 5 was 0.20243.
 - **KGaP** completed 20/20 graph training epochs and 16/20 prompt training epochs.
 
 ## Configuration
