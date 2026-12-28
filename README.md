@@ -241,6 +241,7 @@ Model-specific training settings apply, including the TransE initialization used
 | RESCAL | 0.57032 | 46.95% | 62.59% | 76.15% | 92.51% |
 | PairRE | 0.56092 | 43.56% | — | 77.20% | 91.35% |
 | TripleRE v1 | 0.54938 | 43.49% | — | 75.10% | 90.63% |
+| CP-N3 (rank 200) | 0.53576 | 43.07% | 59.85% | 72.07% | 89.39% |
 | TripleRE v3 | 0.53022 | 39.98% | — | 75.44% | 90.81% |
 | TuckER | 0.51261 | 40.58% | 57.45% | 70.44% | 88.88% |
 | TripleRE v2 | 0.51214 | 38.06% | — | 74.05% | 90.36% |
