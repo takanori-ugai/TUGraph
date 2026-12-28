@@ -114,6 +114,7 @@ class SharedEmbeddingCliTest {
         val cases =
             listOf(
                 common,
+                common.copy(model = "distmult-matryoshka"),
                 common.copy(model = "rotate-matryoshka", rotateMatryoshka = RotatEMatryoshkaOptions(evaluatePrefix = true)),
                 common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),
                 common.copy(model = "pairre", pairre = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),
@@ -230,6 +231,40 @@ class SharedEmbeddingCliTest {
         assertTrue(transeOutput.contains("XKE-TRUE timing workers=1"), transeOutput)
         assertThrows(IllegalArgumentException::class.java) {
             RunXkeTrue.main(args + arrayOf("--model", "hitter"))
+        }
+    }
+
+    @Test
+    fun distMultMatryoshkaReportsFourWidthsThroughCli(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val output =
+            capture {
+                RunEmbedding.main(
+                    arrayOf(
+                        "--model",
+                        "distmult-matryoshka",
+                        "--train",
+                        train,
+                        "--valid",
+                        valid,
+                        "--test",
+                        test,
+                        "--epochs",
+                        "2",
+                        "--device",
+                        "cpu",
+                    ),
+                )
+            }
+        for (split in listOf("valid", "test")) {
+            for (side in listOf("head", "tail")) {
+                for (dimension in listOf(16, 32, 64, 128)) {
+                    val result = output.lineSequence().single { it.startsWith("$split filtered $side totalDim=$dimension ") }
+                    assertTrue(result.contains("MRR=") && result.contains("HIT@10="), result)
+                }
+            }
         }
     }
 
