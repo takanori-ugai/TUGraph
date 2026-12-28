@@ -210,6 +210,20 @@ validation MRR. Test ranks filter alternative true triples from all three
 splits and report MR, MRR, and Hits@1/3/10. The no-argument demo uses the
 bundled sample and labels its results as training-data metrics.
 
+### RotatE with Matryoshka training
+
+Use the common runner to evaluate both the 100- and 200-complex-coordinate embeddings from the same checkpoint.
+The CLI prints corresponding total dimensions of 200 and 400. Validation checkpoint selection uses the full width.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model rotate-matryoshka --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42 --mrl-eval-prefix true"
+```
+
+Training shares complex residuals between widths by default and keeps the prefix and full-width loss weights
+at 0.3 and 0.7. Set `--mrl-reuse-scores false` to compare against separate scoring passes.
+Kotlin callers set these options through `EmbeddingRunOptions.rotateMatryoshka`.
+
 ## FB15k benchmark
 
 These GPU runs used the FB15k train, validation, and test splits with a 20-epoch training budget and seed 42.

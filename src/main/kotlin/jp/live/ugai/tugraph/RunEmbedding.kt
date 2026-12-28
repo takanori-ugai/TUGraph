@@ -26,6 +26,7 @@ object RunEmbedding {
                     "[--graph-epochs 15] [--graph-batch-size <n>] [--clusters 2] [--batch-size 8] [--width 200] " +
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
+            println("RotatE Matryoshka: [--mrl-reuse-scores true|false] [--mrl-eval-prefix true|false]")
             println("Models: ${embeddingModels.joinToString()}")
             return
         }
@@ -33,8 +34,9 @@ object RunEmbedding {
         for (result in runEmbedding(options)) {
             val rank = if (result.filtered) "filtered" else "raw"
             val split = result.split.name.lowercase()
-            println("$split $rank head ${result.head}")
-            println("$split $rank tail ${result.tail}")
+            val dimension = result.totalEmbeddingDimension?.let { " totalDim=$it" }.orEmpty()
+            println("$split $rank head$dimension ${result.head}")
+            println("$split $rank tail$dimension ${result.tail}")
         }
     }
 }
@@ -56,7 +58,8 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--graph-scorer",
         )
     val customizEOnly = setOf("--dimensions")
-    val specialized = kgapOnly + customizEOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe")
+    val mrlOnly = setOf("--mrl-reuse-scores", "--mrl-eval-prefix")
+    val specialized = kgapOnly + customizEOnly + mrlOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
     for (index in args.indices step 2) {
@@ -73,6 +76,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         when (modelName) {
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
+            "rotate-matryoshka" -> mrlOnly
             "transe" -> setOf("--transe-output")
             "transd" -> setOf("--transd-init-transe")
             else -> emptySet()
@@ -139,6 +143,15 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         parallelEvaluation = values["--parallel-eval"]?.toBooleanStrict() ?: true,
         kgap = kgap,
         customize = customize,
+        rotateMatryoshka =
+            if (modelName == "rotate-matryoshka") {
+                RotatEMatryoshkaOptions(
+                    reuseScores = values["--mrl-reuse-scores"]?.toBooleanStrict() ?: true,
+                    evaluatePrefix = values["--mrl-eval-prefix"]?.toBooleanStrict() ?: false,
+                )
+            } else {
+                null
+            },
         transeOutput = values["--transe-output"]?.let(Path::of),
         transdInitTransE = values["--transd-init-transe"]?.let(Path::of),
     )

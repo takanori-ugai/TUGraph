@@ -31,6 +31,7 @@ class RotatE(
     val adversarialTemperature: Float = 1f,
     val numNegatives: Int = 256,
     val batchSize: Int = 512,
+    internal val matryoshka: RotatEMatryoshkaOptions? = null,
 ) : AbstractBlock() {
     private val entities: Parameter
     private val edges: Parameter
@@ -38,6 +39,10 @@ class RotatE(
     private val relationIndex = NDIndex(":, 1")
     private val tailIndex = NDIndex(":, 2")
     private val sumAxis = intArrayOf(1)
+    internal val prefixTotalDimension: Long get() = MATRYOSHKA_ROTATE_DIMS.first()
+
+    private fun reusePrefixScores(inputCount: Int): Boolean =
+        inputCount == 2 && matryoshka?.reuseScores == true && prefixTotalDimension < 2 * dim
 
     init {
         require(dim > 0L && gamma.isFinite() && gamma > 0f)
@@ -89,6 +94,11 @@ class RotatE(
         val device = positive.device
         val entitiesArr = parameterStore.getValue(entities, device, training)
         val edgesArr = parameterStore.getValue(edges, device, training)
+        if (reusePrefixScores(inputs.size)) {
+            val positiveScores = nestedScores(positive, entitiesArr, edgesArr)
+            val negativeScores = nestedScores(inputs[1], entitiesArr, edgesArr)
+            return NDList(positiveScores[0], negativeScores[0], positiveScores[1], negativeScores[1])
+        }
         val ret = NDList(model(positive, entitiesArr, edgesArr))
         if (inputs.size > 1) {
             ret.add(model(inputs[1], entitiesArr, edgesArr))
@@ -138,7 +148,21 @@ class RotatE(
         entities: NDArray,
         edges: NDArray,
         totalDim: Long,
-    ): NDArray {
+    ): NDArray = scoreDistances(input, entities, edges, totalDim, false).singletonOrThrow()
+
+    private fun nestedScores(
+        input: NDArray,
+        entities: NDArray,
+        edges: NDArray,
+    ): NDList = scoreDistances(input, entities, edges, 2 * dim, true)
+
+    private fun scoreDistances(
+        input: NDArray,
+        entities: NDArray,
+        edges: NDArray,
+        totalDim: Long,
+        includePrefix: Boolean,
+    ): NDList {
         require(totalDim in 2..dim * 2 && totalDim % 2L == 0L) {
             "RotatE totalDim must be positive, even and at most ${dim * 2}, was $totalDim."
         }
@@ -169,7 +193,14 @@ class RotatE(
             val rotIm = hRe.mul(rSin).add(hIm.mul(rCos)).also { it.attach(sm) }
             val diffRe = rotRe.sub(tRe).also { it.attach(sm) }
             val diffIm = rotIm.sub(tIm).also { it.attach(sm) }
-            rotateDistance(diffRe, diffIm, sumAxis).also { it.attach(parent) }
+            if (includePrefix) {
+                val magnitudes = NDArrays.stack(NDList(diffRe, diffIm)).norm(intArrayOf(0))
+                val full = magnitudes.sum(sumAxis).also { it.attach(parent) }
+                val prefix = magnitudes.get(NDIndex(":, 0:${prefixTotalDimension / 2}")).sum(sumAxis).also { it.attach(parent) }
+                NDList(full, prefix)
+            } else {
+                NDList(rotateDistance(diffRe, diffIm, sumAxis).also { it.attach(parent) })
+            }
         }
     }
 
@@ -183,7 +214,8 @@ class RotatE(
         val numTriples = inputs[0].size() / TRIPLE
         val outShape = Shape(numTriples)
         return if (inputs.size > 1) {
-            arrayOf(outShape, Shape(inputs[1].size() / TRIPLE))
+            val negative = Shape(inputs[1].size() / TRIPLE)
+            if (reusePrefixScores(inputs.size)) arrayOf(outShape, negative, outShape, negative) else arrayOf(outShape, negative)
         } else {
             arrayOf(outShape)
         }
