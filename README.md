@@ -115,7 +115,7 @@ only training triples. The runner reports filtered rankings for each
 supplied validation or test split using known facts from all splits.
 With no held-out split, the results are labeled as training data.
 TransE uses validation for early stopping, and RotatE restores its best validation checkpoint.
-Validation rankings are also reported after training. For TransE and DistMult, head and tail evaluation after training runs concurrently by default on CPU and GPU when a split has at least 16 queries. Use `--parallel-eval false` or `EmbeddingRunOptions(parallelEvaluation = false)` for sequential scoring. Use `--rank raw` to include other known facts among the candidates. `--seed` sets DJL's seed and the run-specific random generator for ConvE, KGaP, and CustomizE. The shared trainer's negative sampler retains its own random draws.
+Validation rankings are also reported after training. For TransE and DistMult, head and tail evaluation after training runs concurrently by default on CPU and GPU when a split has at least 16 queries. Use `--parallel-eval false` or `EmbeddingRunOptions(parallelEvaluation = false)` for sequential scoring. Use `--rank raw` to include other known facts among the candidates. `--seed` sets DJL's seed and the run-specific random generator for ConvE, KGaP, and CustomizE. RotatE Matryoshka also uses it for training shuffles and directional negative sampling. Other shared trainer paths retain their own negative-sampling random draws.
 
 The shared runner uses FP32 for model weights and scoring. Direct HyperComplEx
 callers can explicitly opt in to mixed-precision scoring.
@@ -217,6 +217,20 @@ learning rate. The runner chooses the epoch with the highest filtered
 validation MRR. Test ranks filter alternative true triples from all three
 splits and report MR, MRR, and Hits@1/3/10. The no-argument demo uses the
 bundled sample and labels its results as training-data metrics.
+
+### RotatE with Matryoshka training
+
+Use the common runner to evaluate both the 100- and 200-complex-coordinate embeddings from the same checkpoint.
+The CLI prints corresponding total dimensions of 200 and 400. Validation checkpoint selection uses the full width.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model rotate-matryoshka --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42 --mrl-eval-prefix true"
+```
+
+Training shares complex residuals between widths by default and keeps the prefix and full-width loss weights
+at 0.3 and 0.7. Set `--mrl-reuse-scores false` to compare against separate scoring passes.
+Kotlin callers set these options through `EmbeddingRunOptions.rotateMatryoshka`.
 
 ## FB15k benchmark
 
