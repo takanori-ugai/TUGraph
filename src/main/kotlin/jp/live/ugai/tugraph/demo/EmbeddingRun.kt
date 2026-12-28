@@ -51,6 +51,7 @@ data class EmbeddingRunOptions(
     val transeOutput: Path? = null,
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
+    val autosf: AutoSFRunOptions? = null,
     val compgcn: CompGCNRunOptions? = null,
     val hitter: HittERRunOptions? = null,
     val rescal: RescalRunOptions? = null,
@@ -147,6 +148,7 @@ internal fun runEmbedding(
     require(options.transeOutput == null || modelName == "transe") { "TransE checkpoint output requires model transe." }
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
+    require(options.autosf == null || modelName == "autosf") { "AutoSF options require model autosf." }
     require(options.compgcn == null || modelName == "compgcn") { "CompGCN options require model compgcn." }
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
@@ -166,6 +168,7 @@ internal fun runEmbedding(
             "hitter" -> return@use runHittER(manager, data, options)
             "customize" -> return@use runCustomizE(manager, data, options, onCustomizEDimensions)
             "tucker" -> return@use runTuckER(manager, data, options, reportTraining)
+            "autosf" -> return@use runAutoSF(manager, data, options, reportTraining, afterTraining)
             "rescal" -> return@use runRescal(manager, data, options, reportTraining, afterTraining)
         }
         val block =
