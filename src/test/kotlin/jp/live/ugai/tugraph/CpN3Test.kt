@@ -25,10 +25,11 @@ class CpN3Test {
         NDManager.newBaseManager(Device.cpu()).use { manager ->
             val block = CpN3(3, 1, 1, 0.001f, 0.5f)
             block.initialize(manager, DataType.FLOAT32, Shape(1, 3))
+            // The query endpoints select subject factors with opposite signs.
             block.parameters
                 .get("subjects")
                 .array
-                .set(floatArrayOf(1f, 2f, 3f))
+                .set(floatArrayOf(-1f, 2f, 3f))
             block.parameters
                 .get("predicates")
                 .array
@@ -36,16 +37,16 @@ class CpN3Test {
             block.parameters
                 .get("objects")
                 .array
-                .set(floatArrayOf(1f, 2f, 3f))
+                .set(floatArrayOf(2f, 1f, 3f))
             val query = TripleKey(1, 0, 0)
             val known = TripleLinks(listOf(query, query.copy(head = 0), query.copy(tail = 2)))
             val split = EvaluationSplit.TEST
             val raw = rankCpN3(manager, block, split, listOf(query), null, 3, 1, 1)
             val filtered = rankCpN3(manager, block, split, listOf(query), known, 3, 1, 1)
-            assertEquals(0.5f, raw.head.getValue("MRR"))
-            assertEquals(1f / 3f, raw.tail.getValue("MRR"))
-            assertEquals(1f, filtered.head.getValue("MRR"))
-            assertEquals(0.5f, filtered.tail.getValue("MRR"))
+            assertEquals(1f / 3f, raw.head.getValue("MRR"))
+            assertEquals(0.5f, raw.tail.getValue("MRR"))
+            assertEquals(0.5f, filtered.head.getValue("MRR"))
+            assertEquals(1f, filtered.tail.getValue("MRR"))
         }
     }
 
