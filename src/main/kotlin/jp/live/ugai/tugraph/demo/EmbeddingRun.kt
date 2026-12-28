@@ -62,6 +62,7 @@ data class EmbeddingRunOptions(
     val compgcn: CompGCNRunOptions? = null,
     val hitter: HittERRunOptions? = null,
     val rescal: RescalRunOptions? = null,
+    val cpN3: CpN3RunOptions? = null,
     val modelOutput: Path? = null,
     val modelInput: Path? = null,
 )
@@ -163,6 +164,7 @@ internal fun runEmbedding(
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
+    require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
         (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
@@ -220,6 +222,10 @@ internal fun runEmbedding(
 
             "autosf" -> {
                 return@use runAutoSF(manager, data, options, reportTraining, afterTraining)
+            }
+
+            "cp-n3" -> {
+                return@use runCpN3(manager, data, options, reportTraining, afterTraining)
             }
         }
         val block =

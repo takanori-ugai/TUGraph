@@ -3,6 +3,7 @@ package jp.live.ugai.tugraph
 import ai.djl.Device
 import jp.live.ugai.tugraph.demo.AutoSFRunOptions
 import jp.live.ugai.tugraph.demo.CompGCNRunOptions
+import jp.live.ugai.tugraph.demo.CpN3RunOptions
 import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
@@ -117,6 +118,7 @@ class SharedEmbeddingCliTest {
                 common.copy(model = "distmult-matryoshka"),
                 common.copy(model = "rotate-matryoshka", rotateMatryoshka = RotatEMatryoshkaOptions(evaluatePrefix = true)),
                 common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),
+                common.copy(model = "cp-n3", cpN3 = CpN3RunOptions(rank = 8, batchSize = 2)),
                 common.copy(model = "pairre", pairre = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),
                 common.copy(
                     model = "triplere",
