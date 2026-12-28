@@ -5,6 +5,7 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.NEGATIVE_RESAMPLE_CAP
 import jp.live.ugai.tugraph.TRIPLE
+import java.util.Random
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 import java.util.concurrent.Executors
@@ -29,7 +30,9 @@ internal class NegativeSampler(
     private val maxResample: Int = NEGATIVE_RESAMPLE_CAP,
     filteredCorruptions: Boolean = true,
     availableProcessors: Int = Runtime.getRuntime().availableProcessors(),
+    directionalSeed: Long? = null,
 ) {
+    private val directionalRandom = directionalSeed?.let(::Random)
     private val counts = if (filteredCorruptions) buildCorruptionCounts(availableProcessors) else null
     private val knownHeads get() = checkNotNull(counts).first
     private val knownTails get() = checkNotNull(counts).second
@@ -219,7 +222,7 @@ internal class NegativeSampler(
 
         fun candidate(id: Long): TripleKey = if (replaceHead) triple.copy(head = id) else triple.copy(tail = id)
         val original = if (replaceHead) triple.head else triple.tail
-        val rng = ThreadLocalRandom.current()
+        val rng = directionalRandom ?: ThreadLocalRandom.current()
         val cache = if (replaceHead) availableHeads else availableTails
         val key = if (replaceHead) headKey else tailKey
         val available =

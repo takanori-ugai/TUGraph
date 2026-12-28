@@ -31,6 +31,7 @@ object RunEmbedding {
                     "[--graph-epochs 15] [--graph-batch-size <n>] [--clusters 2] [--batch-size 8] [--width 200] " +
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
+            println("RotatE Matryoshka: [--mrl-reuse-scores true|false] [--mrl-eval-prefix true|false]")
             println("PairRE: [--pairre-dimension <n>] [--batch-size <n>]. --epochs sets an optimizer update budget.")
             println("TripleRE: [--triplere-variant v1|v2|v3] [--triplere-dimension <n>] [--batch-size <n>]")
             println("AutoSF: [--autosf-profile fb15k|fb15k-237|wn18|wn18rr|yago3-10] [--autosf-dimension <n>] [--batch-size <n>]")
@@ -45,8 +46,9 @@ object RunEmbedding {
         for (result in runEmbedding(options)) {
             val rank = if (result.filtered) "filtered" else "raw"
             val split = result.split.name.lowercase()
-            println("$split $rank head ${result.head}")
-            println("$split $rank tail ${result.tail}")
+            val dimension = result.totalEmbeddingDimension?.let { " totalDim=$it" }.orEmpty()
+            println("$split $rank head$dimension ${result.head}")
+            println("$split $rank tail$dimension ${result.tail}")
         }
     }
 }
@@ -69,11 +71,12 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         )
     val customizEOnly = setOf("--dimensions")
     val ptranseOnly = setOf("--ptranse-composition", "--embedding-dim", "--batch-size", "--learning-rate", "--ptranse-rerank")
+    val mrlOnly = setOf("--mrl-reuse-scores", "--mrl-eval-prefix")
     val pairREOnly = setOf("--pairre-dimension", "--batch-size")
     val tripleREOnly = setOf("--triplere-variant", "--triplere-dimension", "--batch-size")
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
     val specialized =
-        kgapOnly + customizEOnly + ptranseOnly + pairREOnly + tripleREOnly + autosfOnly +
+        kgapOnly + customizEOnly + ptranseOnly + mrlOnly + pairREOnly + tripleREOnly + autosfOnly +
             setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
@@ -91,6 +94,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         when (modelName) {
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
+            "rotate-matryoshka" -> mrlOnly
             "pairre" -> pairREOnly
             "triplere" -> tripleREOnly
             "autosf" -> autosfOnly
@@ -209,6 +213,15 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         parallelEvaluation = values["--parallel-eval"]?.toBooleanStrict() ?: true,
         kgap = kgap,
         customize = customize,
+        rotateMatryoshka =
+            if (modelName == "rotate-matryoshka") {
+                RotatEMatryoshkaOptions(
+                    reuseScores = values["--mrl-reuse-scores"]?.toBooleanStrict() ?: true,
+                    evaluatePrefix = values["--mrl-eval-prefix"]?.toBooleanStrict() ?: false,
+                )
+            } else {
+                null
+            },
         pairre = pairre,
         triplere = triplere,
         autosf = autosf,
