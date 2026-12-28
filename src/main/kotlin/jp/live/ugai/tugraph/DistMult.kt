@@ -26,6 +26,7 @@ class DistMult(
     /** Embedding dimensionality. */
     val dim: Long,
 ) : AbstractBlock() {
+    internal val matryoshkaDimensions: List<Long> = listOf(16L, 32L, 64L).filter { it < dim } + dim
     private val entities: Parameter
     private val edges: Parameter
     private val headIndex = NDIndex(":, 0")
@@ -74,6 +75,12 @@ class DistMult(
         val device = positive.device
         val entitiesArr = parameterStore.getValue(entities, device, training)
         val edgesArr = parameterStore.getValue(edges, device, training)
+        if (inputs.size == 3) {
+            val prefixes = matryoshkaDimensions.dropLast(1)
+            val positiveScores = scores(positive, entitiesArr, edgesArr, prefixes)
+            val negativeScores = scores(inputs[1], entitiesArr, edgesArr, prefixes)
+            return NDList(positiveScores.zip(negativeScores).flatMap { (pos, neg) -> listOf(pos, neg) })
+        }
         val ret = NDList(model(positive, entitiesArr, edgesArr))
         if (inputs.size > 1) {
             ret.add(model(inputs[1], entitiesArr, edgesArr))
@@ -98,7 +105,20 @@ class DistMult(
         input: NDArray,
         entities: NDArray,
         edges: NDArray,
-    ): NDArray {
+    ): NDArray = scores(input, entities, edges).singletonOrThrow()
+
+    // The third input selects nested scores for a batch without changing single-triple prediction.
+    internal fun nestedTrainingInputs(
+        positive: NDArray,
+        negative: NDArray,
+    ): NDList = NDList(positive, negative, positive.manager.create(1))
+
+    private fun scores(
+        input: NDArray,
+        entities: NDArray,
+        edges: NDArray,
+        prefixes: List<Long> = emptyList(),
+    ): NDList {
         validateTripleIds(input, entities.shape[0], edges.shape[0])
         val numTriples = input.size() / TRIPLE
         val parent = input.manager
@@ -115,7 +135,11 @@ class DistMult(
             // DistMult: <h, r, t>
             val prod = heads.mul(relations).also { it.attach(sm) }
             val prod2 = prod.mul(tails).also { it.attach(sm) }
-            val result = prod2.sum(sumAxis).also { it.attach(parent) }
+            val result = NDList(prod2.sum(sumAxis).also { it.attach(parent) })
+            for (prefix in prefixes) {
+                val prefixTerms = prod2.get(NDIndex(":, :$prefix")).also { it.attach(sm) }
+                result.add(prefixTerms.sum(sumAxis).also { it.attach(parent) })
+            }
             result
         }
     }
@@ -135,10 +159,10 @@ class DistMult(
     override fun getOutputShapes(inputs: Array<Shape>): Array<Shape> {
         val numTriples = inputs[0].size() / TRIPLE
         val outShape = Shape(numTriples)
-        return if (inputs.size > 1) {
-            arrayOf(outShape, Shape(inputs[1].size() / TRIPLE))
-        } else {
-            arrayOf(outShape)
+        return when (inputs.size) {
+            3 -> Array(matryoshkaDimensions.size * 2) { if (it % 2 == 0) outShape else Shape(inputs[1].size() / TRIPLE) }
+            2 -> arrayOf(outShape, Shape(inputs[1].size() / TRIPLE))
+            else -> arrayOf(outShape)
         }
     }
 
