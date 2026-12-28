@@ -74,6 +74,7 @@ val embeddingModels: Set<String> get() =
             "compgcn",
             "autosf",
             "cp-n3",
+            "pairre",
         )
 
 internal fun createEmbeddingBlock(
