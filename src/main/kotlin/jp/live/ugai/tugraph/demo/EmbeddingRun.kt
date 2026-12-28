@@ -52,6 +52,7 @@ data class EmbeddingRunOptions(
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
     val triplere: TripleRERunOptions? = null,
+    val rescal: RescalRunOptions? = null,
 )
 
 internal data class RotatERunSettings(
@@ -134,6 +135,7 @@ internal fun runEmbedding(
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
     require(options.triplere == null || modelName == "triplere") { "TripleRE options require model triplere." }
+    require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
         (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
@@ -169,6 +171,10 @@ internal fun runEmbedding(
                         model.projectionOffset,
                     )
                 return@use runRelationProjection(manager, data, options, block, settings, reportTraining, afterTraining)
+            }
+
+            "rescal" -> {
+                return@use runRescal(manager, data, options, reportTraining, afterTraining)
             }
         }
         val block =
