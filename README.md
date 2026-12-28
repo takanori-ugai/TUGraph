@@ -151,6 +151,8 @@ for (result in rankings) {
 
 Each result contains its evaluation split, the ranking mode, and separate head and tail metric maps. These maps include `MRR` and Hits metrics such as `HIT@1` and `HIT@10`. Additional metric keys depend on the model.
 
+Kotlin applications compiled against an earlier TUGraph JAR should be rebuilt with the updated JAR when upgrading the runner API.
+
 ## Data
 
 The embedding models consume triples in `(head, relation, tail)` order, using non-negative integer IDs for entities and relations.

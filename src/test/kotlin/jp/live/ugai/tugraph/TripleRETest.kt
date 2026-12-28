@@ -59,12 +59,18 @@ class TripleRETest {
                 "42",
             )
         val options = parseEmbeddingOptions(args)
-        val result =
-            runEmbedding(options, afterTraining = { block, _ ->
+        val snapshots = mutableListOf<FloatArray>()
+
+        fun evaluate(epochs: Int) =
+            runEmbedding(options.copy(epochs = epochs), afterTraining = { block, _ ->
                 val weights = block.parameters.values()
                 assertEquals(2, weights.size)
                 assertTrue(weights.all { it.array.dataType == DataType.FLOAT32 })
+                snapshots.add(weights.first { it.name == "entities" }.array.toFloatArray())
             }).single()
+        evaluate(1)
+        val result = evaluate(2)
+        assertTrue(!snapshots[0].contentEquals(snapshots[1]), "A second epoch must update the entity embeddings")
         assertEquals(EvaluationSplit.TRAIN, result.split)
         assertTrue(result.filtered)
         for (metrics in listOf(result.head, result.tail)) {
