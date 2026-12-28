@@ -240,6 +240,23 @@ per positive by default, excluding known positives and duplicate negative exampl
 `--explain` is optional and prints the predicted probability, intercept, and signed path coefficients for one triple.
 See the [XKE paper](https://arxiv.org/abs/1806.09504) and [authors' implementation](https://github.com/arthurcgusmao/XKE/tree/xke-master).
 
+## XKE-PRED explanations
+
+XKE-PRED uses a graph of teacher predictions as the source of relation-path features. For each
+positive training or validation triple, it scores the Cartesian product of the head and tail
+neighborhoods, keeping the original relation. Exact Euclidean search over the entity embedding
+table includes the original entity in each neighborhood. Candidates are deduplicated and only
+those accepted by the calibrated teacher become edges. Test triples are never seeds.
+The resulting graph is used by the same sparse explainer as XKE-TRUE.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunXkePred \
+  --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --neighbors 5 --path-workers 8"
+```
+
+The CLI reports the candidate and predicted-edge counts alongside the explanation metrics.
+The Kotlin `runXkePred` API accepts custom nearest-neighbor and teacher-scoring functions.
+
 ## FB15k benchmark
 
 These GPU runs used the FB15k train, validation, and test splits with a 20-epoch training budget and seed 42.

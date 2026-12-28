@@ -123,6 +123,17 @@ fun runXkeTrue(
     options: XkeTrueOptions = XkeTrueOptions(),
     higherIsBetter: Boolean = true,
     score: (List<XkeTriple>) -> FloatArray,
+): XkeTrueResult = runXke(train, validation, test, numEntities, options, higherIsBetter, score)
+
+internal fun runXke(
+    train: List<XkeTriple>,
+    validation: List<XkeTriple>,
+    test: List<XkeTriple>,
+    numEntities: Int,
+    options: XkeTrueOptions,
+    higherIsBetter: Boolean,
+    score: (List<XkeTriple>) -> FloatArray,
+    predictedGraph: ((List<XkeTriple>, (List<XkeTriple>) -> BooleanArray) -> List<XkeTriple>)? = null,
 ): XkeTrueResult {
     require(numEntities > 0 && train.isNotEmpty() && validation.isNotEmpty() && test.isNotEmpty())
     val splits = listOf(train.distinct(), validation.distinct(), test.distinct())
@@ -139,15 +150,25 @@ fun runXkeTrue(
         splits.map { positive ->
             examples(positive, links, numEntities, options.negativesPerPositive, higherIsBetter, score, random, sampled)
         }
-    val paths = XkePaths(splits[0], options.maxPathLength, options.maxPartialPaths, options.maxFeatures)
     val fallback = threshold(valid)
     val thresholds =
         valid.groupBy { it.triple.relation }.mapValues { (_, rows) ->
             if (rows.any { it.truth } && rows.any { !it.truth }) threshold(rows) else fallback
         }
 
-    fun teacher(example: Example): Boolean = example.score >= (thresholds[example.triple.relation] ?: fallback)
+    fun accepts(
+        triple: XkeTriple,
+        value: Double,
+    ): Boolean = value >= (thresholds[triple.relation] ?: fallback)
 
+    fun teacher(example: Example): Boolean = accepts(example.triple, example.score)
+
+    val evidence =
+        predictedGraph?.invoke(splits[0] + splits[1]) { rows ->
+            val values = orientedScores(rows, higherIsBetter, score)
+            BooleanArray(rows.size) { accepts(rows[it], values[it]) }
+        } ?: splits[0]
+    val paths = XkePaths(evidence, options.maxPathLength, options.maxPartialPaths, options.maxFeatures)
     return fitAndEvaluateXke(training, testing, paths, options, ::teacher)
 }
 
@@ -244,13 +265,19 @@ private fun examples(
                     }
             }
         }
-        val scores = score(queries)
-        require(scores.size == queries.size && scores.all { it.isFinite() }) { "XKE requires one finite teacher score per query." }
-        queries.mapIndexed { index, row ->
-            val value = scores[index].toDouble()
-            Example(row, truth[index], if (higherIsBetter) value else -value)
-        }
+        val scores = orientedScores(queries, higherIsBetter, score)
+        queries.mapIndexed { index, row -> Example(row, truth[index], scores[index]) }
     }
+
+private fun orientedScores(
+    queries: List<XkeTriple>,
+    higherIsBetter: Boolean,
+    score: (List<XkeTriple>) -> FloatArray,
+): DoubleArray {
+    val values = score(queries)
+    require(values.size == queries.size && values.all { it.isFinite() }) { "XKE requires one finite teacher score per query." }
+    return DoubleArray(values.size) { if (higherIsBetter) values[it].toDouble() else -values[it].toDouble() }
+}
 
 private fun threshold(examples: List<Example>): Double {
     val sorted = examples.sortedByDescending { it.score }

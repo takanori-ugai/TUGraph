@@ -20,6 +20,38 @@ import java.nio.file.Path
 @ResourceLock(Resources.SYSTEM_OUT)
 class SharedEmbeddingCliTest {
     @Test
+    fun xkePredCliBuildsGraphAndReportsTestMetrics(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val output =
+            capture {
+                RunXkePred.main(
+                    arrayOf(
+                        "--model",
+                        "complex",
+                        "--train",
+                        train,
+                        "--valid",
+                        valid,
+                        "--test",
+                        test,
+                        "--epochs",
+                        "1",
+                        "--device",
+                        "cpu",
+                        "--seed",
+                        "42",
+                        "--neighbors",
+                        "2",
+                    ),
+                )
+            }
+        assertTrue(output.contains("XKE-PRED graph candidates="), output)
+        assertTrue(output.contains("XKE-PRED test XkeMetrics"), output)
+    }
+
+    @Test
     fun xkeCliRunsWithDefaultAndDistanceBasedTeachers(
         @TempDir directory: Path,
     ) {

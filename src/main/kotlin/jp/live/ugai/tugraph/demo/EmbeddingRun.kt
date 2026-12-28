@@ -124,7 +124,7 @@ internal fun runEmbedding(
     kgapTestOnly: Boolean = false,
     onKGaPResult: (LinkPredictionResult) -> Unit = {},
     onCustomizEDimensions: (Map<Int, Int>) -> Unit = {},
-    evaluateTeacher: ((NDManager, EmbeddingDataset, TriplePredictor, Boolean) -> Unit)? = null,
+    evaluateTeacher: ((NDManager, EmbeddingDataset, TriplePredictor, Boolean, Block) -> Unit)? = null,
     afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
 ): List<LinkPredictionResult> {
     require(options.epochs > 0) { "Epochs must be positive." }
@@ -223,7 +223,7 @@ internal fun runEmbedding(
                             .use {
                                 it.higherIsBetter
                             }
-                    evaluateTeacher(manager, data, predictor, higherIsBetter)
+                    evaluateTeacher(manager, data, predictor, higherIsBetter, block)
                     return@predict emptyList<LinkPredictionResult>()
                 }
                 onExampleScore?.let { report ->
