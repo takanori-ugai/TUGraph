@@ -1,6 +1,7 @@
 package jp.live.ugai.tugraph.train
 
 import ai.djl.ndarray.NDArray
+import ai.djl.ndarray.NDArrays
 import ai.djl.ndarray.NDList
 import ai.djl.nn.Activation
 import ai.djl.training.ParameterStore
@@ -36,16 +37,14 @@ internal class EmbeddingLosses(
         neg: NDArray,
         scores: NDList,
     ): NDArray {
-        val fullLoss = distMultMarginLoss(pos, neg)
-        if (scores.size == 2) return fullLoss
-        return fullLoss.use { full ->
-            scores[3].reshape(neg.shape).use { prefixNeg ->
-                distMultMarginLoss(scores[2], prefixNeg).use { prefix ->
-                    full.mul(0.7f).use { weightedFull ->
-                        prefix.mul(0.3f).use { weightedPrefix -> weightedFull.add(weightedPrefix) }
-                    }
+        if (scores.size == 2) return distMultMarginLoss(pos, neg)
+        return NDList(distMultMarginLoss(pos, neg)).use { dimensionLosses ->
+            for (i in 2 until scores.size step 2) {
+                scores[i + 1].reshape(neg.shape).use { prefixNeg ->
+                    dimensionLosses.add(distMultMarginLoss(scores[i], prefixNeg))
                 }
             }
+            NDArrays.stack(dimensionLosses).use { it.mean(intArrayOf(0)) }
         }
     }
 

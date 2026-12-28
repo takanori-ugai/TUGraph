@@ -26,7 +26,7 @@ class DistMult(
     /** Embedding dimensionality. */
     val dim: Long,
 ) : AbstractBlock() {
-    internal val prefixDimension: Long get() = maxOf(1, dim / 2)
+    internal val matryoshkaDimensions: List<Long> = listOf(16L, 32L, 64L).filter { it < dim } + dim
     private val entities: Parameter
     private val edges: Parameter
     private val headIndex = NDIndex(":, 0")
@@ -110,14 +110,14 @@ class DistMult(
             input,
             parameterStore.getValue(entities, input.device, training),
             parameterStore.getValue(edges, input.device, training),
-            prefixDimension,
+            matryoshkaDimensions.dropLast(1),
         )
 
     private fun scores(
         input: NDArray,
         entities: NDArray,
         edges: NDArray,
-        prefix: Long? = null,
+        prefixes: List<Long> = emptyList(),
     ): NDList {
         validateTripleIds(input, entities.shape[0], edges.shape[0])
         val numTriples = input.size() / TRIPLE
@@ -136,7 +136,7 @@ class DistMult(
             val prod = heads.mul(relations).also { it.attach(sm) }
             val prod2 = prod.mul(tails).also { it.attach(sm) }
             val result = NDList(prod2.sum(sumAxis).also { it.attach(parent) })
-            if (prefix != null) {
+            for (prefix in prefixes) {
                 val prefixTerms = prod2.get(NDIndex(":, :$prefix")).also { it.attach(sm) }
                 result.add(prefixTerms.sum(sumAxis).also { it.attach(parent) })
             }

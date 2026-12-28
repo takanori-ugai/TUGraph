@@ -49,6 +49,8 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
         "hole" to { e, r -> HolE(e, r) },
         "boxe" to { e, r -> BoxE(e, r) },
         "distmult" to { e, r -> DistMult(e, r, 100) },
+        "distmult-128" to { e, r -> DistMult(e, r, 128) },
+        "distmult-matryoshka" to { e, r -> DistMult(e, r, 128) },
         "conve" to { e, r -> ConvE(e, r) },
         "rotate" to { e, r -> RotatE(e, r, DIMENSION) },
         "convkb" to { e, r -> ConvKB(e, r) },
@@ -62,13 +64,13 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
 /** Model names accepted by the common runner. */
 val embeddingModels: Set<String> get() =
     blockFactories.keys +
-        setOf("distmult-matryoshka", "rotate-matryoshka", "quate-matryoshka", "kgap", "customize", "tucker", "rescal")
+        setOf("rotate-matryoshka", "quate-matryoshka", "kgap", "customize", "tucker", "rescal")
 
 internal fun createEmbeddingBlock(
     model: String,
     entities: Long,
     relations: Long,
-): Block = blockFactories.getValue(model.removeSuffix("-matryoshka"))(entities, relations)
+): Block = blockFactories.getValue(if (model in blockFactories) model else model.removeSuffix("-matryoshka"))(entities, relations)
 
 internal fun embeddingOptimizer(block: Block): Optimizer =
     when (block) {

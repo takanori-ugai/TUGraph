@@ -862,7 +862,7 @@ class EmbeddingTrainer(
                 val store = ParameterStore(trainer.manager, true)
                 val positive = distMult.nestedScores(sample, store, training)
                 val negative = distMult.nestedScores(negativeSample, store, training)
-                NDList(positive[0], negative[0], positive[1], negative[1])
+                NDList(positive.zip(negative).flatMap { (pos, neg) -> listOf(pos, neg) })
             } else {
                 val inputs = NDList(sample, negativeSample)
                 if (training) trainer.forward(inputs) else trainer.evaluate(inputs)

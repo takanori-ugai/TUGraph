@@ -20,7 +20,7 @@ import java.nio.file.Path
 @ResourceLock(Resources.SYSTEM_OUT)
 class SharedEmbeddingCliTest {
     @Test
-    fun distMultMatryoshkaReportsBothWidthsThroughCli(
+    fun distMultMatryoshkaReportsFourWidthsThroughCli(
         @TempDir directory: Path,
     ) {
         val (train, valid, test) = splits(directory)
@@ -45,7 +45,7 @@ class SharedEmbeddingCliTest {
             }
         for (split in listOf("valid", "test")) {
             for (side in listOf("head", "tail")) {
-                for (dimension in listOf(50, 100)) {
+                for (dimension in listOf(16, 32, 64, 128)) {
                     val result = output.lineSequence().single { it.startsWith("$split filtered $side totalDim=$dimension ") }
                     assertTrue(result.contains("MRR=") && result.contains("HIT@10="), result)
                 }

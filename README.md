@@ -17,7 +17,8 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | BoxE | Bumped entity points and head/tail relation boxes | `RunEmbedding` | `boxe` |
 | RESCAL | Shared entities and full bilinear relation matrices | `RunEmbedding` | `rescal` |
 | DistMult | Bilinear similarity | `TestDistMultKt` | `distmult` |
-| DistMult with Matryoshka training | Nested 50- and 100-dimensional embeddings | Shared runner | `distmult-matryoshka` |
+| DistMult (128 dimensions) | Bilinear similarity | Shared runner | `distmult-128` |
+| DistMult with Matryoshka training | Nested 16-, 32-, 64-, and 128-dimensional embeddings | Shared runner | `distmult-matryoshka` |
 | ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` | `conve` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` | `rotate` |
 | ConvKB | Convolution across head, relation, and tail embeddings | `TestConvKBKt` | `convkb` |
@@ -176,7 +177,7 @@ The demos derive entity and relation counts from the maximum IDs plus one. By de
 - TransE, TransR and QuatE use margin ranking loss. RotatE uses the paper’s logistic loss with self-adversarial negative weighting. ComplEx uses logistic loss with L2 regularization and optional self-adversarial negative weighting.
 - DistMult uses margin ranking loss with one head and one tail corruption per positive, relation-only L2 regularization and entity normalization after each update.
 - HyperComplEx combines ranking, cross-space consistency and regularization losses, with adaptive dimension allocation, sharded embedding parameters and mixed-precision support.
-- Matryoshka training adds weighted loss terms over nested embedding dimensions for RotatE, QuatE, and DistMult. DistMult weights the 50- and 100-dimensional margin losses by 0.3 and 0.7. Run `--model distmult-matryoshka` or set `EmbeddingRunOptions(model = "distmult-matryoshka", train = ...)` to evaluate both widths from the same trained model. The CLI prints `totalDim` and the Kotlin API returns `totalEmbeddingDimension` on each ranking result.
+- Matryoshka training adds weighted loss terms over nested embedding dimensions for RotatE, QuatE, and DistMult. DistMult averages the margin losses at 16, 32, 64, and 128 dimensions with equal weight. Run `--model distmult-matryoshka` or set `EmbeddingRunOptions(model = "distmult-matryoshka", train = ...)` to evaluate all four widths from the same trained model. Use `--model distmult-128` for the 128-dimensional baseline. The CLI prints `totalDim` and the Kotlin API returns `totalEmbeddingDimension` on each ranking result.
 - `eval/ResultEval` and its model-specific subclasses compute head and tail `HIT@1`, `HIT@10`, `HIT@100` and mean reciprocal rank (MRR). Candidate scores are computed in batches and entity chunks to limit memory usage. Optional filtered evaluation removes competing known triples from the supplied known triples.
 - Lower scores are better for TransE, TransR and RotatE. Higher scores are better for ComplEx, DistMult, QuatE and HyperComplEx.
 

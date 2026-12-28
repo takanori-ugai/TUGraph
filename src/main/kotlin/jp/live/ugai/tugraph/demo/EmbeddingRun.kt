@@ -229,7 +229,7 @@ internal fun runEmbedding(
                 val splits =
                     if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
                 if (block is DistMult && modelName == "distmult-matryoshka") {
-                    listOf(block.prefixDimension, block.dim).distinct().flatMap { dimension ->
+                    block.matryoshkaDimensions.flatMap { dimension ->
                         evaluateEmbeddingSplits(model, manager, predictor, data, splits, options, dimension)
                     }
                 } else {

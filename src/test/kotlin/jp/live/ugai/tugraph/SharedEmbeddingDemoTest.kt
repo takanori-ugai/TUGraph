@@ -31,17 +31,20 @@ class SharedEmbeddingDemoTest {
 
     @Test
     fun modelsWithoutExtraAssetsCanTrainAndRank() {
-        assertEquals(20, embeddingModels.size)
+        assertEquals(21, embeddingModels.size)
         for (model in embeddingModels - setOf("kgap", "customize", "rescal")) {
             val options = EmbeddingRunOptions(model, epochs = 1, device = Device.cpu())
             val result =
                 runEmbedding(options, afterTraining = { block, _ ->
                     assertTrue(block.parameters.values().isNotEmpty(), model)
+                    if (model == "distmult-128" || model == "distmult-matryoshka") {
+                        assertEquals(128L, (block as DistMult).dim, model)
+                    }
                     for (parameter in block.parameters.values()) {
                         assertEquals(DataType.FLOAT32, parameter.array.dataType, "$model ${parameter.name}")
                     }
                 })
-            val dimensions = if (model == "distmult-matryoshka") listOf(50L, 100L) else listOf(null)
+            val dimensions = if (model == "distmult-matryoshka") listOf(16L, 32L, 64L, 128L) else listOf(null)
             assertEquals(dimensions, result.map { it.totalEmbeddingDimension }, model)
             for (ranking in result) {
                 assertEquals(EvaluationSplit.TRAIN, ranking.split, model)
