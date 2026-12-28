@@ -1,6 +1,7 @@
 package jp.live.ugai.tugraph.train
 
 import ai.djl.ndarray.NDArray
+import ai.djl.ndarray.NDList
 import ai.djl.nn.Activation
 import ai.djl.training.ParameterStore
 import ai.djl.training.Trainer
@@ -433,6 +434,26 @@ internal fun rotateLoss(
     positive: NDArray,
     negatives: NDArray,
 ): NDArray = distanceNegativeSamplingLoss(block.gamma, block.adversarialTemperature, positive, negatives)
+
+internal fun rotateReusedMatryoshkaLoss(
+    block: RotatE,
+    scores: NDList,
+    negatives: Int,
+): NDArray {
+    val (prefixWeight, fullWeight) = MATRYOSHKA_ROTATE_WEIGHTS
+    val rows = scores[0].size()
+    return scores[1].reshape(rows, negatives.toLong()).use { fullNegatives ->
+        scores[3].reshape(rows, negatives.toLong()).use { prefixNegatives ->
+            rotateLoss(block, scores[0], fullNegatives).use { full ->
+                rotateLoss(block, scores[2], prefixNegatives).use { prefix ->
+                    prefix.mul(prefixWeight).use { weightedPrefix ->
+                        full.mul(fullWeight).use { weightedFull -> weightedPrefix.add(weightedFull) }
+                    }
+                }
+            }
+        }
+    }
+}
 
 internal fun distanceNegativeSamplingLoss(
     margin: Float,

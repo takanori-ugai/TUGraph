@@ -77,6 +77,12 @@ open class ResultEval(
             predictor.predict(NDList(input)).singletonOrThrow()
         }
 
+    /** Score the known alternatives with the same representation used for the raw ranks. */
+    protected open fun scoreKnownAnswers(
+        input: NDArray,
+        relationUpperBound: Long,
+    ): NDArray = predictGenerated(input, relationUpperBound)
+
     private fun validateEvaluationTriple(triple: LongArray) {
         require(triple.size == 3) { "Input must contain complete triples." }
         require(triple[0] in 0 until numEntities) { "Head ID out of range." }
@@ -107,7 +113,7 @@ open class ResultEval(
             val scores =
                 manager.newSubManager().use { scope ->
                     val input = scope.create(rows.copyOf(rowCount * stride), Shape(rowCount.toLong(), TRIPLE))
-                    predictGenerated(input, relationUpperBound).use { it.toFloatArray() }
+                    scoreKnownAnswers(input, relationUpperBound).use { it.toFloatArray() }
                 }
             require(scores.size == rowCount) { "Ranking requires one score per triple." }
             require(scores.all { it.isFinite() }) { "Ranking requires finite model scores." }
