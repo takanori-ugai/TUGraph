@@ -56,6 +56,33 @@ class AutoSFTest {
     }
 
     @Test
+    fun scoresTwoRowsAcrossBothCoordinatesOfEachBlock() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val block = AutoSF(2, 2, AutoSFProfile.FB15K_237, 8)
+            val shape = Shape(2, TRIPLE)
+            block.initialize(manager, DataType.FLOAT32, shape)
+            block.directParameters
+                .get("entities")
+                .array
+                .set(FloatArray(16) { (it + 1).toFloat() })
+            block.directParameters
+                .get("relations")
+                .array
+                .set(FloatArray(16) { (it / 8 + 1).toFloat() })
+            val triples = manager.create(longArrayOf(0, 0, 1, 1, 1, 0), shape)
+            val store = ParameterStore(manager, false)
+            val expectedHeads = floatArrayOf(436f, 1236f, 296f, 872f)
+            val expectedTails = floatArrayOf(148f, 436f, 872f, 2472f)
+            block.forward(store, NDList(triples), false).use { outputs ->
+                assertArrayEquals(expectedHeads, outputs[0].toFloatArray(), 1e-5f)
+                assertArrayEquals(expectedTails, outputs[1].toFloatArray(), 1e-5f)
+            }
+            block.candidates(store, triples, true).use { assertArrayEquals(expectedHeads, it.toFloatArray(), 1e-5f) }
+            block.candidates(store, triples, false).use { assertArrayEquals(expectedTails, it.toFloatArray(), 1e-5f) }
+        }
+    }
+
+    @Test
     fun sumsCrossEntropyOverMatchingRows() {
         NDManager.newBaseManager(Device.cpu()).use { manager ->
             val scores = manager.create(floatArrayOf(0f, 1f, 2f, 0f), Shape(2, 2))
