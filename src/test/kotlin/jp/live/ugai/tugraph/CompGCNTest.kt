@@ -30,12 +30,36 @@ class CompGCNTest {
             val entities = manager.create(floatArrayOf(2f, 3f, 4f, 5f), Shape(4, 1))
             val relations = manager.create(floatArrayOf(0.5f, 2f), Shape(2, 1))
             val messages = graph.aggregate(manager, entities, relations, CompGCNComposition.MULTIPLICATION)
-            assertArrayEquals(floatArrayOf(9.5f / sqrt(2f), 1f / sqrt(2f), 6f, 0f), messages.toFloatArray(), 1e-6f)
+            assertArrayEquals(floatArrayOf(0.75f + 8f / sqrt(2f), 1f, 6f / sqrt(2f), 0f), messages.toFloatArray(), 1e-6f)
+        }
+    }
+
+    @Test
+    fun singleDirectedEdgePassesItsMessageInEachDirection() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val entities = manager.create(floatArrayOf(2f, 3f), Shape(2, 1))
+            val relations = manager.create(floatArrayOf(1f), Shape(1, 1))
+            val forward = CompGCNAdjacency(manager, 2, listOf(TripleKey(0, 0, 1)))
+            val inverse = CompGCNAdjacency(manager, 2, listOf(TripleKey(1, 0, 0)))
+            assertArrayEquals(
+                floatArrayOf(3f, 0f),
+                forward.aggregate(manager, entities, relations, CompGCNComposition.MULTIPLICATION).toFloatArray(),
+                1e-6f,
+            )
+            assertArrayEquals(
+                floatArrayOf(0f, 2f),
+                inverse.aggregate(manager, entities, relations, CompGCNComposition.MULTIPLICATION).toFloatArray(),
+                1e-6f,
+            )
         }
     }
 
     @Test
     fun sharedCorrelationMatchesEdgewiseOutputsAndGradients() {
+        for (width in listOf(4L, 5L)) checkSharedCorrelation(width)
+    }
+
+    private fun checkSharedCorrelation(width: Long) {
         NDManager.newBaseManager(Device.cpu()).use { manager ->
             val graph =
                 CompGCNAdjacency(
@@ -43,13 +67,12 @@ class CompGCNTest {
                     4,
                     listOf(TripleKey(0, 0, 2), TripleKey(0, 1, 1), TripleKey(1, 0, 0), TripleKey(2, 1, 0)),
                 )
-            val width = 5L
-            val weights = manager.create(FloatArray(20) { it * 0.05f - 0.3f }, Shape(4, width))
+            val weights = manager.create(FloatArray(4 * width.toInt()) { it * 0.05f - 0.3f }, Shape(4, width))
 
             fun run(shared: Boolean): List<FloatArray> =
                 manager.newSubManager().use { scope ->
-                    val entities = scope.create(FloatArray(20) { it * 0.04f - 0.24f }, Shape(4, width))
-                    val relations = scope.create(FloatArray(10) { 0.33f - it * 0.09f }, Shape(2, width))
+                    val entities = scope.create(FloatArray(4 * width.toInt()) { it * 0.04f - 0.24f }, Shape(4, width))
+                    val relations = scope.create(FloatArray(2 * width.toInt()) { 0.33f - it * 0.09f }, Shape(2, width))
                     entities.setRequiresGradient(true)
                     relations.setRequiresGradient(true)
                     scope.engine.newGradientCollector().use { collector ->

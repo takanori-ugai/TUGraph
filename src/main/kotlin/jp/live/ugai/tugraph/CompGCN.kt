@@ -49,6 +49,7 @@ internal class CompGCNAdjacency(
 
     init {
         val edges = rows.groupBy { it.head }
+        val incomingDegrees = rows.groupingBy { it.tail }.eachCount()
         val byDegree = edges.entries.groupBy { it.value.size }
         val restore = LongArray(entityCount) { edges.size.toLong() }
         var position = 0L
@@ -62,8 +63,8 @@ internal class CompGCNAdjacency(
                         manager.create(links.map { it.rel }.toLongArray()),
                         manager.create(
                             FloatArray(links.size) { i ->
-                                val incomingDegree = edges[links[i].tail]?.size ?: 0
-                                if (incomingDegree == 0) 0f else (1.0 / sqrt(degree.toDouble() * incomingDegree)).toFloat()
+                                val incomingDegree = incomingDegrees.getValue(links[i].tail)
+                                (1.0 / sqrt(degree.toDouble() * incomingDegree)).toFloat()
                             },
                             Shape(links.size.toLong(), 1),
                         ),
