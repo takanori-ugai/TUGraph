@@ -8,9 +8,11 @@ import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.nn.Block
 import ai.djl.training.DefaultTrainingConfig
+import ai.djl.training.ParameterStore
 import ai.djl.training.loss.Loss
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
+import jp.live.ugai.tugraph.PairRE
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.TripleKey
@@ -60,16 +62,36 @@ internal fun runRelationProjection(
                         val rows = batch.map(train::get)
                         val positive = scope.relationProjectionBatch(rows)
                         // The OGB reference samples uniformly with replacement from all entities.
-                        val negative =
-                            scope.relationProjectionBatch(rows, settings.negatives) { row ->
-                                val candidate = random.nextLong(data.numEntities)
-                                if (corruptHead) row.copy(head = candidate) else row.copy(tail = candidate)
+                        val input =
+                            if (block is PairRE) {
+                                NDList(positive)
+                            } else {
+                                val negative =
+                                    scope.relationProjectionBatch(rows, settings.negatives) { row ->
+                                        val candidate = random.nextLong(data.numEntities)
+                                        if (corruptHead) row.copy(head = candidate) else row.copy(tail = candidate)
+                                    }
+                                NDList(positive, negative)
+                            }
+                        val candidateIds =
+                            if (block is PairRE) {
+                                scope.create(
+                                    LongArray(Math.multiplyExact(batch.size, settings.negatives)) { random.nextLong(data.numEntities) },
+                                    Shape(batch.size.toLong(), settings.negatives.toLong()),
+                                )
+                            } else {
+                                null
                             }
                         val importance = scope.create(FloatArray(batch.size) { weights[batch[it]] })
                         trainer.newGradientCollector().use { collector ->
-                            trainer.forward(NDList(positive, negative)).use { scores ->
-                                val distances = scores[1].reshape(batch.size.toLong(), settings.negatives.toLong()).neg()
-                                val rowLoss = distanceNegativeSamplingLoss(0f, settings.temperature, scores[0].neg(), distances)
+                            trainer.forward(input).use { scores ->
+                                val negativeScores =
+                                    if (block is PairRE && candidateIds != null) {
+                                        block.scoreCorruptions(ParameterStore(scope, false), positive, candidateIds, corruptHead)
+                                    } else {
+                                        scores[1].reshape(batch.size.toLong(), settings.negatives.toLong())
+                                    }
+                                val rowLoss = distanceNegativeSamplingLoss(0f, settings.temperature, scores[0].neg(), negativeScores.neg())
                                 val loss =
                                     rowLoss
                                         .mul(importance)
