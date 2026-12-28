@@ -7,7 +7,9 @@ import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
+import jp.live.ugai.tugraph.demo.RelationProjectionRunOptions
 import jp.live.ugai.tugraph.demo.RescalRunOptions
+import jp.live.ugai.tugraph.demo.TripleRERunOptions
 import jp.live.ugai.tugraph.demo.TuckERRunOptions
 import jp.live.ugai.tugraph.demo.runEmbedding
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -113,6 +115,10 @@ class SharedEmbeddingCliTest {
             listOf(
                 common,
                 common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),
+                common.copy(
+                    model = "triplere",
+                    triplere = TripleRERunOptions(training = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),
+                ),
                 common.copy(model = "rescal", rescal = RescalRunOptions(rank = 4, batchSize = 2)),
                 common.copy(model = "compgcn", compgcn = CompGCNRunOptions(dimension = 8, gridHeight = 2, batchSize = 2)),
                 common.copy(model = "tucker", tucker = TuckERRunOptions(batchSize = 2)),

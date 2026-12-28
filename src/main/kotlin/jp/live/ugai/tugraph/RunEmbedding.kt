@@ -7,6 +7,7 @@ import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
 import jp.live.ugai.tugraph.demo.TripleFormat
+import jp.live.ugai.tugraph.demo.TripleRERunOptions
 import jp.live.ugai.tugraph.demo.embeddingModels
 import jp.live.ugai.tugraph.demo.runEmbedding
 import java.nio.file.Path
@@ -28,6 +29,7 @@ object RunEmbedding {
                     "[--graph-epochs 15] [--graph-batch-size <n>] [--clusters 2] [--batch-size 8] [--width 200] " +
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
+            println("TripleRE: [--triplere-variant v1|v2|v3] [--triplere-dimension <n>] [--batch-size <n>]")
             println("AutoSF: [--autosf-profile fb15k|fb15k-237|wn18|wn18rr|yago3-10] [--autosf-dimension <n>] [--batch-size <n>]")
             println("HittER: [--hitter-profile fb15k-237|wn18rr]")
             println("Models: ${embeddingModels.joinToString()}")
@@ -74,9 +76,11 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--graph-scorer",
         )
     val customizEOnly = setOf("--dimensions")
+    val tripleREOnly = setOf("--triplere-variant", "--triplere-dimension", "--batch-size")
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
     val specialized =
-        kgapOnly + customizEOnly + autosfOnly + setOf("--batch-size", "--transd-init-transe", "--hitter-profile")
+        kgapOnly + customizEOnly + tripleREOnly + autosfOnly +
+            setOf("--batch-size", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
     for (index in args.indices step 2) {
@@ -93,6 +97,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         when (modelName) {
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
+            "triplere" -> tripleREOnly
             "autosf" -> autosfOnly
             "transd" -> setOf("--transd-init-transe")
             "hitter" -> setOf("--hitter-profile")
@@ -129,6 +134,20 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             CustomizERunOptions(
                 dimensions = values["--dimensions"]?.split(",")?.map(String::toInt) ?: defaults.dimensions,
                 batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
+            )
+        } else {
+            null
+        }
+    val triplere =
+        if (modelName == "triplere") {
+            val defaults = TripleRERunOptions()
+            defaults.copy(
+                variant = values["--triplere-variant"]?.uppercase()?.let(TripleREVariant::valueOf) ?: defaults.variant,
+                training =
+                    defaults.training.copy(
+                        dimension = values["--triplere-dimension"]?.toLong() ?: defaults.training.dimension,
+                        batchSize = values["--batch-size"]?.toInt() ?: defaults.training.batchSize,
+                    ),
             )
         } else {
             null
@@ -186,6 +205,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         parallelEvaluation = values["--parallel-eval"]?.toBooleanStrict() ?: true,
         kgap = kgap,
         customize = customize,
+        triplere = triplere,
         autosf = autosf,
         modelOutput = modelOutput?.let(Path::of),
         modelInput = values["--model-input"]?.let(Path::of),
