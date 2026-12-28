@@ -6,7 +6,11 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
+import jp.live.ugai.tugraph.demo.EvaluationSplit
+import jp.live.ugai.tugraph.demo.TripleLinks
+import jp.live.ugai.tugraph.demo.rankCpN3
 import jp.live.ugai.tugraph.demo.runEmbedding
+import jp.live.ugai.tugraph.train.TripleKey
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -16,6 +20,35 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class CpN3Test {
+    @Test
+    fun exactRanksUseReciprocalRelationsAndFilterKnownCandidates() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val block = CpN3(3, 1, 1, 0.001f, 0.5f)
+            block.initialize(manager, DataType.FLOAT32, Shape(1, 3))
+            block.parameters
+                .get("subjects")
+                .array
+                .set(floatArrayOf(1f, 2f, 3f))
+            block.parameters
+                .get("predicates")
+                .array
+                .set(floatArrayOf(1f, -1f))
+            block.parameters
+                .get("objects")
+                .array
+                .set(floatArrayOf(1f, 2f, 3f))
+            val query = TripleKey(1, 0, 0)
+            val known = TripleLinks(listOf(query, query.copy(head = 0), query.copy(tail = 2)))
+            val split = EvaluationSplit.TEST
+            val raw = rankCpN3(manager, block, split, listOf(query), null, 3, 1, 1)
+            val filtered = rankCpN3(manager, block, split, listOf(query), known, 3, 1, 1)
+            assertEquals(0.5f, raw.head.getValue("MRR"))
+            assertEquals(1f / 3f, raw.tail.getValue("MRR"))
+            assertEquals(1f, filtered.head.getValue("MRR"))
+            assertEquals(0.5f, filtered.tail.getValue("MRR"))
+        }
+    }
+
     @Test
     fun scoresIndependentFactorsAndPenalizesOnlyObservedFactors() {
         NDManager.newBaseManager(Device.cpu()).use { manager ->

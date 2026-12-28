@@ -43,6 +43,7 @@ internal fun runCpN3(
     val entities = Math.toIntExact(data.numEntities)
     // Bound the logits allocation without sampling any candidates.
     val batchSize = minOf(settings.batchSize, (2_000_000 / entities).coerceAtLeast(1))
+    println("CP-N3 batch size: requested=${settings.batchSize}, effective=$batchSize")
     val random = options.seed?.let(::Random) ?: Random.Default
     val train = data.train.keys()
     val order = IntArray(Math.multiplyExact(train.size, 2)) { it }
@@ -99,18 +100,30 @@ internal fun runCpN3(
         val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
         val splits = if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
         return splits.map { (split, triples) ->
-            rankAllCandidates(split, triples.keys(), known, entities, batchSize, countTies = true) { head, batch ->
-                manager.newSubManager().use { scope ->
-                    val input =
-                        cpBatch(scope, batch.size) { row, ids, offset ->
-                            cpWriteTriple(batch[row], head, data.numRelations, ids, offset)
-                        }
-                    block.candidates(ParameterStore(scope, false), input).toFloatArray()
-                }
-            }
+            rankCpN3(manager, block, split, triples.keys(), known, entities, data.numRelations, batchSize)
         }
     }
 }
+
+internal fun rankCpN3(
+    manager: NDManager,
+    block: CpN3,
+    split: EvaluationSplit,
+    triples: List<TripleKey>,
+    known: TripleLinks?,
+    entities: Int,
+    relations: Long,
+    batchSize: Int,
+): LinkPredictionResult =
+    rankAllCandidates(split, triples, known, entities, batchSize, countTies = true) { head, batch ->
+        manager.newSubManager().use { scope ->
+            val input =
+                cpBatch(scope, batch.size) { row, ids, offset ->
+                    cpWriteTriple(batch[row], head, relations, ids, offset)
+                }
+            block.candidates(ParameterStore(scope, false), input).toFloatArray()
+        }
+    }
 
 private fun cpBatch(
     scope: NDManager,
