@@ -5,13 +5,21 @@ import ai.djl.Model
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
+import ai.djl.training.DefaultTrainingConfig
+import ai.djl.training.loss.Loss
+import jp.live.ugai.tugraph.demo.EmbeddingDataset
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.EvaluationSplit
+import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.demo.embeddingEvaluator
 import jp.live.ugai.tugraph.demo.embeddingModels
+import jp.live.ugai.tugraph.demo.embeddingOptimizer
+import jp.live.ugai.tugraph.demo.evaluateEmbeddingSplits
+import jp.live.ugai.tugraph.demo.newTrainer
 import jp.live.ugai.tugraph.demo.runEmbedding
 import jp.live.ugai.tugraph.eval.ResultEval
 import jp.live.ugai.tugraph.eval.TriplePredictor
+import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -21,6 +29,62 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class SharedEmbeddingDemoTest {
+    @Test
+    fun distMultMatryoshkaUpdatesWeightsAndMatchesParallelEvaluation() {
+        val options = EmbeddingRunOptions("distmult-matryoshka", epochs = 1, device = Device.cpu(), seed = 42)
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val triples = manager.create(longArrayOf(0, 0, 1, 1, 0, 2, 2, 0, 3, 3, 0, 0), Shape(4, TRIPLE))
+            val block = DistMult(4, 1, 128)
+            block.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
+            val initialRelations = block.getEdges().toFloatArray()
+            Model.newInstance("distmult-matryoshka", manager.device).use { model ->
+                model.block = block
+                val config =
+                    DefaultTrainingConfig(Loss.l1Loss())
+                        .optOptimizer(embeddingOptimizer(block))
+                        .optDevices(arrayOf(manager.device))
+                newTrainer(model, config, Shape(1, TRIPLE)).use { trainer ->
+                    EmbeddingTrainer(manager.newSubManager(), triples, 4, trainer, 1, enableMatryoshka = true).use {
+                        it.training(1)
+                    }
+                }
+                assertTrue(!initialRelations.contentEquals(block.getEdges().toFloatArray()))
+            }
+        }
+
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val train = (0L until 16L).flatMap { listOf(it, 0L, 0L) }.toLongArray()
+            val test = (0L until 16L).flatMap { listOf(it, 0L, 1L) }.toLongArray()
+            val data =
+                EmbeddingDataset(
+                    buildTriplesInfo(manager.create(train, Shape(16, TRIPLE))),
+                    null,
+                    buildTriplesInfo(manager.create(test, Shape(16, TRIPLE))),
+                )
+            val block = DistMult(data.numEntities, data.numRelations, 128)
+            block.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
+            Model.newInstance("distmult-matryoshka", manager.device).use { model ->
+                model.block = block
+                TriplePredictor(model).use { predictor ->
+                    for (dimension in block.matryoshkaDimensions) {
+                        val parallel = evaluateEmbeddingSplits(model, manager, predictor, data, data.evaluationSplits(), options, dimension)
+                        val sequential =
+                            evaluateEmbeddingSplits(
+                                model,
+                                manager,
+                                predictor,
+                                data,
+                                data.evaluationSplits(),
+                                options.copy(parallelEvaluation = false),
+                                dimension,
+                            )
+                        assertEquals(sequential, parallel, "embedding width $dimension")
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun parsesDocumentedGpuDeviceWithoutInitializingCuda() {
         assertEquals(Device.gpu(0), parseEmbeddingOptions(arrayOf("--model", "rotate", "--device", "gpu:0")).device)

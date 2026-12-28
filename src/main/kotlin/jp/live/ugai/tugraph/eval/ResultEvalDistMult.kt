@@ -20,6 +20,17 @@ class ResultEvalDistMult(
     knownTriples: Iterable<LongArray> = inputList,
     private val dimension: Long = distMult.dim,
 ) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
+    constructor(
+        inputList: List<LongArray>,
+        manager: NDManager,
+        predictor: Predictor<NDList, NDList>,
+        numEntities: Long,
+        distMult: DistMult,
+        higherIsBetter: Boolean,
+        filtered: Boolean,
+        knownTriples: Iterable<LongArray>,
+    ) : this(inputList, manager, predictor, numEntities, distMult, higherIsBetter, filtered, knownTriples, distMult.dim)
+
     init {
         require(dimension in 1..distMult.dim) { "Invalid DistMult evaluation dimension: $dimension" }
     }

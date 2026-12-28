@@ -6,7 +6,6 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
-import ai.djl.training.ParameterStore
 import ai.djl.training.Trainer
 import ai.djl.translate.NoopTranslator
 import jp.live.ugai.tugraph.BATCH_SIZE
@@ -858,15 +857,13 @@ class EmbeddingTrainer(
         training: Boolean,
     ): NDList =
         withValidatedBatch(sample, negativeSample) {
-            if (distMult != null && plan.useMatryoshka) {
-                val store = ParameterStore(trainer.manager, true)
-                val positive = distMult.nestedScores(sample, store, training)
-                val negative = distMult.nestedScores(negativeSample, store, training)
-                NDList(positive.zip(negative).flatMap { (pos, neg) -> listOf(pos, neg) })
-            } else {
-                val inputs = NDList(sample, negativeSample)
-                if (training) trainer.forward(inputs) else trainer.evaluate(inputs)
-            }
+            val inputs =
+                if (distMult != null && plan.useMatryoshka) {
+                    distMult.nestedTrainingInputs(sample, negativeSample)
+                } else {
+                    NDList(sample, negativeSample)
+                }
+            if (training) trainer.forward(inputs) else trainer.evaluate(inputs)
         }
 
     private fun computeBatchLoss(

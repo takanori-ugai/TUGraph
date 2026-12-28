@@ -75,6 +75,12 @@ class DistMult(
         val device = positive.device
         val entitiesArr = parameterStore.getValue(entities, device, training)
         val edgesArr = parameterStore.getValue(edges, device, training)
+        if (inputs.size == 3) {
+            val prefixes = matryoshkaDimensions.dropLast(1)
+            val positiveScores = scores(positive, entitiesArr, edgesArr, prefixes)
+            val negativeScores = scores(inputs[1], entitiesArr, edgesArr, prefixes)
+            return NDList(positiveScores.zip(negativeScores).flatMap { (pos, neg) -> listOf(pos, neg) })
+        }
         val ret = NDList(model(positive, entitiesArr, edgesArr))
         if (inputs.size > 1) {
             ret.add(model(inputs[1], entitiesArr, edgesArr))
@@ -101,17 +107,11 @@ class DistMult(
         edges: NDArray,
     ): NDArray = scores(input, entities, edges).singletonOrThrow()
 
-    internal fun nestedScores(
-        input: NDArray,
-        parameterStore: ParameterStore,
-        training: Boolean,
-    ): NDList =
-        scores(
-            input,
-            parameterStore.getValue(entities, input.device, training),
-            parameterStore.getValue(edges, input.device, training),
-            matryoshkaDimensions.dropLast(1),
-        )
+    // The third input selects nested scores for a batch without changing single-triple prediction.
+    internal fun nestedTrainingInputs(
+        positive: NDArray,
+        negative: NDArray,
+    ): NDList = NDList(positive, negative, positive.manager.create(1))
 
     private fun scores(
         input: NDArray,
@@ -159,10 +159,10 @@ class DistMult(
     override fun getOutputShapes(inputs: Array<Shape>): Array<Shape> {
         val numTriples = inputs[0].size() / TRIPLE
         val outShape = Shape(numTriples)
-        return if (inputs.size > 1) {
-            arrayOf(outShape, Shape(inputs[1].size() / TRIPLE))
-        } else {
-            arrayOf(outShape)
+        return when (inputs.size) {
+            3 -> Array(matryoshkaDimensions.size * 2) { if (it % 2 == 0) outShape else Shape(inputs[1].size() / TRIPLE) }
+            2 -> arrayOf(outShape, Shape(inputs[1].size() / TRIPLE))
+            else -> arrayOf(outShape)
         }
     }
 
