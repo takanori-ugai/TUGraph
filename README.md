@@ -15,6 +15,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | ComplEx | Complex-valued similarity | `TestComplExKt` | `complex` |
 | HolE | Circular correlation similarity | `TestHolEKt` | `hole` |
 | BoxE | Bumped entity points and head/tail relation boxes | `RunEmbedding` | `boxe` |
+| RESCAL | Shared entities and full bilinear relation matrices | `RunEmbedding` | `rescal` |
 | DistMult | Bilinear similarity | `TestDistMultKt` | `distmult` |
 | ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` | `conve` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` | `rotate` |
@@ -433,3 +434,23 @@ The runner caps the effective batch size using both the candidate score matrix
 (eight million FP32 values per batch). At least one query is processed at a
 time. For example, 1,024 entity dimensions cap the batch at seven queries even
 for a small graph.
+
+## RESCAL
+
+The standard RESCAL model follows the bilinear score in
+[Loconte et al.](https://arxiv.org/pdf/2305.15944) and the
+[authors' implementation](https://github.com/april-tools/gekcs/blob/ad53540/src/kbc/models.py#L232).
+It shares one FP32 entity embedding table between both directions and learns a
+full matrix for each relation. The runner uses Adagrad and full-vocabulary
+conditional cross-entropy. It trains both head and tail prediction by default.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model rescal --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
+```
+
+Use `EmbeddingRunOptions.rescal` to configure rank, learning rate, batch size,
+conditional targets including relation prediction, or optional F2/N3
+regularization. The runner may reduce the effective batch size to limit
+temporary candidate scores and relation matrices. Evaluation reports head and
+tail MRR and Hits@1/3/10/100, with filtered ranking enabled by default.
