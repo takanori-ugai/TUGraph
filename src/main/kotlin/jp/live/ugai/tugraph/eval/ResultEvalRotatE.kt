@@ -1,6 +1,7 @@
 package jp.live.ugai.tugraph.eval
 
 import ai.djl.inference.Predictor
+import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.index.NDIndex
@@ -18,7 +19,18 @@ class ResultEvalRotatE(
     higherIsBetter: Boolean = false,
     filtered: Boolean = false,
     knownTriples: Iterable<LongArray> = inputList,
+    private val totalDimension: Long = 2 * rotatE.dim,
 ) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
+    override fun scoreKnownAnswers(
+        input: NDArray,
+        relationUpperBound: Long,
+    ): NDArray =
+        if (totalDimension == 2 * rotatE.dim) {
+            super.scoreKnownAnswers(input, relationUpperBound)
+        } else {
+            rotatE.score(input, rotatE.getEntities(), rotatE.getEdges(), totalDimension)
+        }
+
     override fun computeMetrics(ranks: IntArray): Map<String, Float> =
         super.computeMetrics(ranks) +
             mapOf(
@@ -51,9 +63,11 @@ class ResultEvalRotatE(
         val edges = rotatE.getEdges()
         val embDim2 = entities.shape[1].toInt()
         require(embDim2 % 2 == 0) { "RotatE embeddings must have even dimension (found $embDim2)." }
+        require(totalDimension in 2L..embDim2.toLong() && totalDimension % 2L == 0L)
         val halfDim = embDim2 / 2
-        val realIndex = NDIndex(":, 0:$halfDim")
-        val imagIndex = NDIndex(":, $halfDim:")
+        val width = totalDimension / 2
+        val realIndex = NDIndex(":, 0:$width")
+        val imagIndex = NDIndex(":, $halfDim:${halfDim + width}")
         val chunkSize = maxOf(1, entityChunkSize)
         val numEntitiesInt = numEntities.toInt()
         var start = 0
@@ -71,7 +85,7 @@ class ResultEvalRotatE(
                         trueEntityCol.reshape(batchSize.toLong()).also { it.attach(batchManager) }
                     val relIds = if (mode == EvalMode.TAIL) baseCol1 else baseCol0
                     val fixedIds = if (mode == EvalMode.TAIL) baseCol0 else baseCol1
-                    val rels = edges.get(relIds).also { it.attach(batchManager) }
+                    val rels = edges.get(relIds).also { it.attach(batchManager) }.get(realIndex)
                     val fixed = entities.get(fixedIds).also { it.attach(batchManager) }
                     val rCos = rels.cos().also { it.attach(batchManager) }
                     val rSin = rels.sin().also { it.attach(batchManager) }
