@@ -44,4 +44,39 @@ class PairRE(
             .neg()
             .add(margin)
     }
+
+    internal fun scoreCorruptions(
+        store: ParameterStore,
+        triples: NDArray,
+        candidateIds: NDArray,
+        corruptHead: Boolean,
+    ): NDArray {
+        val parent = triples.manager
+        val batch = triples.shape[0]
+        val candidates = candidateIds.shape[1]
+        return parent.newSubManager().use { scope ->
+            scope.tempAttachAll(triples, candidateIds)
+            val table = store.getValue(entities, triples.device, true)
+            val edges = store.getValue(relations, triples.device, true)
+            val relation = edges.get(triples.get(":, 1")).also { it.attach(scope) }
+            val (headProjection, tailProjection) = relation.split(2, 1)
+            val fixedIds = triples.get(if (corruptHead) ":, 2" else ":, 0")
+            val fixed = table.get(fixedIds).also { it.attach(scope) }
+            val replacements = table.get(candidateIds.reshape(-1)).also { it.attach(scope) }
+            val fixedProjection = if (corruptHead) tailProjection else headProjection
+            val variedProjection = if (corruptHead) headProjection else tailProjection
+            val fixedValue = unitEmbeddingRows(fixed, featureAxis).mul(fixedProjection).expandDims(1)
+            val variedValue =
+                unitEmbeddingRows(replacements, featureAxis)
+                    .reshape(batch, candidates, dimension)
+                    .mul(variedProjection.expandDims(1))
+            variedValue
+                .sub(fixedValue)
+                .abs()
+                .sum(intArrayOf(2))
+                .neg()
+                .add(margin)
+                .also { it.attach(parent) }
+        }
+    }
 }

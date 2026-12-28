@@ -27,7 +27,7 @@ object RunEmbedding {
                     "[--graph-epochs 15] [--graph-batch-size <n>] [--clusters 2] [--batch-size 8] [--width 200] " +
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
-            println("PairRE: [--pairre-dimension <n>] [--batch-size <n>]")
+            println("PairRE: [--pairre-dimension <n>] [--batch-size <n>]. --epochs sets an optimizer update budget.")
             println("Models: ${embeddingModels.joinToString()}")
             return
         }

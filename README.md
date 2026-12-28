@@ -366,7 +366,10 @@ The candidate embedding tables remain dense during optimization. The example use
 
 The training loop follows the [authors' Wikikg implementation](https://github.com/alipay/KnowledgeGraphEmbeddingsViaPairedRelationVectors_PairRE) for alternating head and tail corruption,
 uniform negative sampling with replacement, detached self-adversarial weights, and frequency-weighted logistic loss.
-The common runner uses an epoch budget, a fixed Adam learning rate, and full-entity ranking over the selected splits.
+The common runner converts `--epochs` to an update budget of `epochs × ceil(train size / batch size)`.
+Two independently shuffled head and tail streams continue across those intervals. An interval can repeat or omit
+individual triples, and partial batches can change its processed row count. Training uses a fixed Adam learning rate
+and full-entity ranking over the selected splits.
 
 ```sh
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
