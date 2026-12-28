@@ -6,10 +6,45 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
+import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.LineaRERunOptions
+import jp.live.ugai.tugraph.demo.runEmbedding
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class LineaRETest {
+    @Test
+    fun seededTrainingUpdatesBothSlopesAndClearsGradients() {
+        val options =
+            EmbeddingRunOptions(
+                "lineare",
+                epochs = 2,
+                device = Device.cpu(),
+                seed = 42,
+                lineare = LineaRERunOptions(dimension = 8, numNegatives = 2, batchSize = 2),
+            )
+
+        fun slopes(): List<FloatArray> {
+            val result = mutableListOf<FloatArray>()
+            runEmbedding(options, afterTraining = { block, _ ->
+                for (name in listOf("headSlopes", "tailSlopes")) {
+                    val weight = block.parameters.get(name).array
+                    assertTrue(weight.gradient.use { gradient -> gradient.toFloatArray().all { it == 0f } })
+                    result.add(weight.toFloatArray())
+                }
+            })
+            return result
+        }
+        val first = slopes()
+        val second = slopes()
+        for ((initial, repeated) in first.zip(second)) {
+            assertTrue(initial.any { it != 0f })
+            assertArrayEquals(initial, repeated, 1e-6f)
+        }
+    }
+
     @Test
     fun scoresIndependentHeadAndTailSlopesWithRelationBias() {
         NDManager.newBaseManager(Device.cpu()).use { manager ->

@@ -282,6 +282,7 @@ internal fun runEmbedding(
                         trainer,
                         options.epochs,
                         enableMatryoshka = modelName.endsWith("-matryoshka"),
+                        lineareSeed = options.seed.takeIf { block is LineaRE },
                     ).use { trainerLoop ->
                         when {
                             block is TransE && data.valid != null -> trainerLoop.training(data.valid.inputList)
