@@ -115,6 +115,7 @@ class SharedEmbeddingCliTest {
             listOf(
                 common,
                 common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),
+                common.copy(model = "pairre", pairre = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),
                 common.copy(
                     model = "triplere",
                     triplere = TripleRERunOptions(training = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),

@@ -18,6 +18,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | RESCAL | Shared entities and full bilinear relation matrices | `RunEmbedding` | `rescal` |
 | DistMult | Bilinear similarity | `TestDistMultKt` | `distmult` |
 | ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` | `conve` |
+| PairRE | Paired relation projections | `RunEmbedding` | `pairre` |
 | TripleRE | Relation projections and translation | `RunEmbedding` | `triplere` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` | `rotate` |
 | ConvKB | Convolution across head, relation, and tail embeddings | `TestConvKBKt` | `convkb` |
@@ -146,6 +147,7 @@ callers can explicitly opt in to mixed-precision scoring.
 | [`autosf`](#autosf) | `--autosf-profile` | `fb15k` (default), `fb15k-237`, `wn18`, `wn18rr`, or `yago3-10`. |
 | [`autosf`](#autosf) | `--autosf-dimension` | Total embedding width, a positive multiple of four. Defaults to the profile's width. |
 | [`autosf`](#autosf) | `--batch-size` | Positive integer. Defaults to the profile's batch size. |
+| [`pairre`](#pairre) | `--pairre-dimension`, `--batch-size` | Positive embedding width and batch size. `--epochs` sets the optimizer update budget in units of batches per epoch. |
 | [`triplere`](#triplere) | `--triplere-variant` | `v1` (default), `v2`, or `v3`. |
 | [`triplere`](#triplere) | `--triplere-dimension`, `--batch-size` | Positive embedding width and batch size. |
 | [`hitter`](#hitter) | `--hitter-profile` | `fb15k-237` (default, 300 epochs) or `wn18rr` (500 epochs). |
@@ -614,6 +616,24 @@ The candidate embedding tables remain dense during optimization. The example use
 ## License
 
 [Apache License 2.0](LICENSE).
+
+## PairRE
+
+[PairRE](https://arxiv.org/pdf/2011.03798) learns head and tail relation projections for normalized entity embeddings.
+
+The training loop follows the [authors' Wikikg implementation](https://github.com/alipay/KnowledgeGraphEmbeddingsViaPairedRelationVectors_PairRE) for alternating head and tail corruption,
+uniform negative sampling with replacement, detached self-adversarial weights, and frequency-weighted logistic loss.
+The common runner converts `--epochs` to an update budget of `epochs × ceil(train size / batch size)`.
+Two independently shuffled head and tail streams continue across those intervals. An interval can repeat or omit
+individual triples, and partial batches can change its processed row count. Training uses a fixed Adam learning rate
+and full-entity ranking over the selected splits.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model pairre --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
+```
+
+Use `--pairre-dimension` and `--batch-size` to override the defaults. Set the training options through `EmbeddingRunOptions.pairre` in Kotlin.
 
 ## TripleRE
 
