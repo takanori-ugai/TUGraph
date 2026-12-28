@@ -20,6 +20,53 @@ import java.nio.file.Path
 @ResourceLock(Resources.SYSTEM_OUT)
 class SharedEmbeddingCliTest {
     @Test
+    fun lineareCliTrainsAndRanksWithExplicitSettings(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val args =
+            arrayOf(
+                "--model",
+                "lineare",
+                "--train",
+                train,
+                "--valid",
+                valid,
+                "--test",
+                test,
+                "--epochs",
+                "2",
+                "--device",
+                "cpu",
+                "--seed",
+                "42",
+                "--embedding-dim",
+                "8",
+                "--negatives",
+                "4",
+                "--batch-size",
+                "2",
+            )
+        val settings = checkNotNull(parseEmbeddingOptions(args).lineare)
+        assertEquals(8L, settings.dimension)
+        assertEquals(4, settings.numNegatives)
+        assertEquals(2, settings.batchSize)
+        val output = capture { RunEmbedding.main(args) }
+        for (split in listOf("valid", "test")) {
+            for (side in listOf("head", "tail")) {
+                assertTrue(output.lineSequence().any { it.startsWith("$split filtered $side ") && "MRR=" in it }, output)
+            }
+        }
+        assertTrue(capture { RunEmbedding.main(arrayOf("--help")) }.contains("LineaRE:"))
+        assertThrows(IllegalArgumentException::class.java) {
+            parseEmbeddingOptions(arrayOf("--model", "lineare", "--embedding-dim", "0"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runEmbedding(EmbeddingRunOptions("distmult", lineare = settings))
+        }
+    }
+
+    @Test
     fun kotlinApiRejectsNonPositiveGraphBatchSize(
         @TempDir directory: Path,
     ) {
