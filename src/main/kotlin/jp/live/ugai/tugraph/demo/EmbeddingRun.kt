@@ -16,6 +16,7 @@ import jp.live.ugai.tugraph.BoxE
 import jp.live.ugai.tugraph.ComplEx
 import jp.live.ugai.tugraph.ConvE
 import jp.live.ugai.tugraph.CsvToNdarray
+import jp.live.ugai.tugraph.DistMult
 import jp.live.ugai.tugraph.NEPOCH
 import jp.live.ugai.tugraph.RotatE
 import jp.live.ugai.tugraph.TRIPLE
@@ -69,6 +70,7 @@ data class LinkPredictionResult(
     val filtered: Boolean,
     val head: Map<String, Float>,
     val tail: Map<String, Float>,
+    val totalEmbeddingDimension: Long? = null,
 )
 
 internal class EmbeddingDataset(
@@ -226,7 +228,13 @@ internal fun runEmbedding(
                 }
                 val splits =
                     if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
-                evaluateEmbeddingSplits(model, manager, predictor, data, splits, options)
+                if (block is DistMult && modelName == "distmult-matryoshka") {
+                    listOf(block.prefixDimension, block.dim).distinct().flatMap { dimension ->
+                        evaluateEmbeddingSplits(model, manager, predictor, data, splits, options, dimension)
+                    }
+                } else {
+                    evaluateEmbeddingSplits(model, manager, predictor, data, splits, options)
+                }
             }
         }
     }

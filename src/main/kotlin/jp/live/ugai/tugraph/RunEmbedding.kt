@@ -33,8 +33,9 @@ object RunEmbedding {
         for (result in runEmbedding(options)) {
             val rank = if (result.filtered) "filtered" else "raw"
             val split = result.split.name.lowercase()
-            println("$split $rank head ${result.head}")
-            println("$split $rank tail ${result.tail}")
+            val dimension = result.totalEmbeddingDimension?.let { " totalDim=$it" }.orEmpty()
+            println("$split $rank head$dimension ${result.head}")
+            println("$split $rank tail$dimension ${result.tail}")
         }
     }
 }

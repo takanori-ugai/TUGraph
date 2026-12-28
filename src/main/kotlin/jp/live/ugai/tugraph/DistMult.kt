@@ -26,6 +26,7 @@ class DistMult(
     /** Embedding dimensionality. */
     val dim: Long,
 ) : AbstractBlock() {
+    internal val prefixDimension: Long get() = maxOf(1, dim / 2)
     private val entities: Parameter
     private val edges: Parameter
     private val headIndex = NDIndex(":, 0")
@@ -98,7 +99,26 @@ class DistMult(
         input: NDArray,
         entities: NDArray,
         edges: NDArray,
-    ): NDArray {
+    ): NDArray = scores(input, entities, edges).singletonOrThrow()
+
+    internal fun nestedScores(
+        input: NDArray,
+        parameterStore: ParameterStore,
+        training: Boolean,
+    ): NDList =
+        scores(
+            input,
+            parameterStore.getValue(entities, input.device, training),
+            parameterStore.getValue(edges, input.device, training),
+            prefixDimension,
+        )
+
+    private fun scores(
+        input: NDArray,
+        entities: NDArray,
+        edges: NDArray,
+        prefix: Long? = null,
+    ): NDList {
         validateTripleIds(input, entities.shape[0], edges.shape[0])
         val numTriples = input.size() / TRIPLE
         val parent = input.manager
@@ -115,7 +135,11 @@ class DistMult(
             // DistMult: <h, r, t>
             val prod = heads.mul(relations).also { it.attach(sm) }
             val prod2 = prod.mul(tails).also { it.attach(sm) }
-            val result = prod2.sum(sumAxis).also { it.attach(parent) }
+            val result = NDList(prod2.sum(sumAxis).also { it.attach(parent) })
+            if (prefix != null) {
+                val prefixTerms = prod2.get(NDIndex(":, :$prefix")).also { it.attach(sm) }
+                result.add(prefixTerms.sum(sumAxis).also { it.attach(parent) })
+            }
             result
         }
     }
