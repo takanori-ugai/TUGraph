@@ -99,7 +99,7 @@ internal class EmbeddingDataset(
         ).ifEmpty { listOf(EvaluationSplit.TRAIN to train) }
 }
 
-private fun loadSplit(
+internal fun loadSplit(
     manager: NDManager,
     path: String,
     format: TripleFormat?,
@@ -182,17 +182,7 @@ internal fun runEmbedding(
                     )
                 trainConvE(model, block, training, manager, options.epochs, options.seed?.let(::Random) ?: Random.Default)
             } else if (block is ComplEx) {
-                val batchSize = maxOf(1, data.train.numTriples / 100)
-                val shape = Shape(batchSize.toLong(), TRIPLE)
-                block.initialize(manager, DataType.FLOAT32, shape)
-                val config =
-                    DefaultTrainingConfig(Loss.l1Loss())
-                        .optOptimizer(embeddingOptimizer(block))
-                        .optDevices(arrayOf(manager.device))
-                newTrainer(model, config, shape).use { trainer ->
-                    val loop = ComplExTrainer(block, trainer, data.train.inputList, batchSize)
-                    repeat(options.epochs) { loop.trainEpoch(manager) }
-                }
+                trainComplEx(model, block, data.train, manager, options.epochs)
             } else {
                 val batchSize = (block as? RotatE)?.batchSize ?: (block as? BoxE)?.batchSize ?: BATCH_SIZE
                 val shape = Shape(batchSize.toLong(), TRIPLE)
@@ -272,5 +262,25 @@ private fun trainRotatE(
                 bestRelations.copyTo(block.getEdges())
             }
         }
+    }
+}
+
+internal fun trainComplEx(
+    model: Model,
+    block: ComplEx,
+    data: TriplesInfo,
+    manager: NDManager,
+    epochs: Int,
+) {
+    val batchSize = maxOf(1, data.numTriples / 100)
+    val shape = Shape(batchSize.toLong(), TRIPLE)
+    block.initialize(manager, DataType.FLOAT32, shape)
+    val config =
+        DefaultTrainingConfig(Loss.l1Loss())
+            .optOptimizer(embeddingOptimizer(block))
+            .optDevices(arrayOf(manager.device))
+    newTrainer(model, config, shape).use { trainer ->
+        val loop = ComplExTrainer(block, trainer, data.inputList, batchSize)
+        repeat(epochs) { loop.trainEpoch(manager) }
     }
 }

@@ -215,6 +215,28 @@ validation MRR. Test ranks filter alternative true triples from all three
 splits and report MR, MRR, and Hits@1/3/10. The no-argument demo uses the
 bundled sample and labels its results as training-data metrics.
 
+## XKE-TRUE explanations
+
+XKE-TRUE learns a sparse logistic explainer for each relation using grounded training-graph
+paths and binary predictions from a frozen teacher. A path records its relation IDs and edge directions.
+The queried edge and its reverse are excluded from feature extraction. Search uses simple paths of at
+most four hops and bounds partial paths and features per example. The Kotlin API `runXkeTrue`
+accepts a batched scoring function and `XkeTrueOptions` to configure those search limits.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunXkeTrue \
+  --args="--train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --seed 42 --explain 0,0,1"
+```
+
+The CLI trains a ComplEx teacher with the common trainer. Validation examples calibrate
+per-relation score thresholds, with a pooled fallback for relations without both classes.
+The explainer fits class-balanced logistic regression with L1/L2 regularization on training examples.
+The test report includes fidelity to the teacher, accuracy and F1 against sampled labels, path and
+explanation coverage, and explanation length. Up to two distinct head/tail corruptions are sampled
+per positive by default, excluding known positives and duplicate negative examples across splits.
+`--explain` is optional and prints the predicted probability, intercept, and signed path coefficients for one triple.
+See the [XKE paper](https://arxiv.org/abs/1806.09504) and [authors' implementation](https://github.com/arthurcgusmao/XKE/tree/xke-master).
+
 ## FB15k benchmark
 
 These GPU runs used the FB15k train, validation, and test splits with a 20-epoch training budget and seed 42.
