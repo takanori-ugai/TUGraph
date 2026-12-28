@@ -26,6 +26,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` | `hypercomplex` |
 | QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` | `quate-matryoshka` |
 | RotatE with Matryoshka training | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` | `rotate-matryoshka` |
+| HittER | Hierarchical Transformers over entity–relation pairs and their graph neighborhoods | `RunEmbedding` | `hitter` |
 | KGaP | Graph-conditioned language model log likelihood | `TestKGaP` | `kgap` |
 | CustomizE | ComplEx similarity with adaptive embedding dimensions | `TestCustomizE` | `customize` |
 | TuckER | Tucker decomposition with reciprocal relations and 1-N scoring | `RunEmbedding` | `tucker` |
@@ -152,6 +153,8 @@ for (result in rankings) {
 ```
 
 Each result contains its evaluation split, the ranking mode, and separate head and tail metric maps. These maps include `MRR` and Hits metrics such as `HIT@1` and `HIT@10`. Additional metric keys depend on the model.
+
+Kotlin applications compiled against an earlier TUGraph JAR should be rebuilt with the updated JAR when upgrading the runner API.
 
 ## Data
 
@@ -360,6 +363,39 @@ weights fixed. Evaluation ranks complete dictionary answers by log likelihood
 with known positives filtered across all splits. Head ranking scores the inverse relation.
 With `--output`, the runner saves the projector and graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
 evaluation require substantial compute on benchmark-scale graphs.
+
+## HittER
+
+[HittER](https://arxiv.org/abs/2008.12813) uses the training graph to encode
+entity–relation pairs and contextualize each query with a second Transformer.
+It trains reciprocal queries for head prediction and uses all entities in the
+classification loss. The optional masked-entity recovery task shares the entity
+embedding table with link prediction. HittER masks the target edge in training neighborhoods and uses only training
+facts to construct context.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model hitter --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --device gpu:0"
+```
+
+The model defaults follow the authors' published FB15k-237 configuration with
+a 3-layer entity encoder, a 6-layer context encoder, 8 heads, hidden size 320
+and up to 50 neighbors. A batch of 512 original triples contributes both
+prediction directions to one Adamax update. The schedule warms up over the
+first 10% of updates and decays linearly afterwards. Half of the query entities
+are masked during training. The default loss uses unsmoothed cross-entropy
+without the optional entity-recovery loss, following the released configuration.
+The runner checks validation MRR every five epochs and restores the best
+validated parameters. With a shorter run, results are reported from the final
+parameters. Evaluations use separately scored target triples and rounded mean
+ranks for tied candidates.
+
+The CLI defaults to the FB15k-237 profile and a 300-epoch limit. Use
+`--hitter-profile wn18rr` for the authors' WN18RR profile, including 12
+neighbors, label smoothing, and masked-entity recovery with a 500-epoch limit.
+Use `--epochs` to override the limit. From Kotlin, pass `HittERRunOptions.wn18rr()`
+as `EmbeddingRunOptions.hitter` and set `EmbeddingRunOptions.epochs` explicitly
+for the desired training budget.
 
 ## CustomizE
 
