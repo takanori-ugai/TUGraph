@@ -54,6 +54,7 @@ data class EmbeddingRunOptions(
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
     val rotateMatryoshka: RotatEMatryoshkaOptions? = null,
+    val compgcn: CompGCNRunOptions? = null,
     val hitter: HittERRunOptions? = null,
     val rescal: RescalRunOptions? = null,
 )
@@ -139,6 +140,7 @@ internal fun runEmbedding(
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
     require(options.rotateMatryoshka == null || modelName == "rotate-matryoshka") { "Matryoshka options require rotate-matryoshka." }
+    require(options.compgcn == null || modelName == "compgcn") { "CompGCN options require model compgcn." }
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
@@ -152,6 +154,7 @@ internal fun runEmbedding(
             )
         when (modelName) {
             "kgap" -> return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
+            "compgcn" -> return@use runCompGCN(manager, data, options, reportTraining)
             "hitter" -> return@use runHittER(manager, data, options)
             "customize" -> return@use runCustomizE(manager, data, options, onCustomizEDimensions)
             "tucker" -> return@use runTuckER(manager, data, options, reportTraining)
