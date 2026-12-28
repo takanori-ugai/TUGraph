@@ -66,7 +66,7 @@ internal val tripleTeacherModels: Set<String>
 /** Model names accepted by the common runner. */
 val embeddingModels: Set<String> get() =
     tripleTeacherModels +
-        setOf("kgap", "customize", "tucker", "compgcn", "rescal", "hitter")
+        setOf("kgap", "customize", "tucker", "compgcn", "rescal", "hitter", "autosf")
 
 internal fun createEmbeddingBlock(
     model: String,
