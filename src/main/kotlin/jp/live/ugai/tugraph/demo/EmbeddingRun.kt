@@ -23,6 +23,7 @@ import jp.live.ugai.tugraph.RotatEMatryoshkaOptions
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransD
 import jp.live.ugai.tugraph.TransE
+import jp.live.ugai.tugraph.TripleRE
 import jp.live.ugai.tugraph.TsvToNdarray
 import jp.live.ugai.tugraph.eval.NonFiniteRankingScore
 import jp.live.ugai.tugraph.eval.ResultEvalRotatE
@@ -54,6 +55,7 @@ data class EmbeddingRunOptions(
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
     val rotateMatryoshka: RotatEMatryoshkaOptions? = null,
+    val triplere: TripleRERunOptions? = null,
     val autosf: AutoSFRunOptions? = null,
     val compgcn: CompGCNRunOptions? = null,
     val hitter: HittERRunOptions? = null,
@@ -141,6 +143,7 @@ internal fun runEmbedding(
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
     require(options.rotateMatryoshka == null || modelName == "rotate-matryoshka") { "Matryoshka options require rotate-matryoshka." }
+    require(options.triplere == null || modelName == "triplere") { "TripleRE options require model triplere." }
     require(options.autosf == null || modelName == "autosf") { "AutoSF options require model autosf." }
     require(options.compgcn == null || modelName == "compgcn") { "CompGCN options require model compgcn." }
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
@@ -155,13 +158,48 @@ internal fun runEmbedding(
                 options.test?.let { path -> loadSplit(manager, path, options.format) },
             )
         when (modelName) {
-            "kgap" -> return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
-            "compgcn" -> return@use runCompGCN(manager, data, options, reportTraining)
-            "hitter" -> return@use runHittER(manager, data, options)
-            "customize" -> return@use runCustomizE(manager, data, options, onCustomizEDimensions)
-            "tucker" -> return@use runTuckER(manager, data, options, reportTraining)
-            "autosf" -> return@use runAutoSF(manager, data, options, reportTraining, afterTraining)
-            "rescal" -> return@use runRescal(manager, data, options, reportTraining, afterTraining)
+            "kgap" -> {
+                return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
+            }
+
+            "customize" -> {
+                return@use runCustomizE(manager, data, options, onCustomizEDimensions)
+            }
+
+            "tucker" -> {
+                return@use runTuckER(manager, data, options, reportTraining)
+            }
+
+            "triplere" -> {
+                val model = options.triplere ?: TripleRERunOptions()
+                val settings = model.training
+                val block =
+                    TripleRE(
+                        data.numEntities,
+                        data.numRelations,
+                        settings.dimension,
+                        model.variant,
+                        settings.margin,
+                        model.projectionOffset,
+                    )
+                return@use runRelationProjection(manager, data, options, block, settings, reportTraining, afterTraining)
+            }
+
+            "rescal" -> {
+                return@use runRescal(manager, data, options, reportTraining, afterTraining)
+            }
+
+            "hitter" -> {
+                return@use runHittER(manager, data, options)
+            }
+
+            "compgcn" -> {
+                return@use runCompGCN(manager, data, options, reportTraining)
+            }
+
+            "autosf" -> {
+                return@use runAutoSF(manager, data, options, reportTraining, afterTraining)
+            }
         }
         val block =
             if (modelName == "rotate-matryoshka") {

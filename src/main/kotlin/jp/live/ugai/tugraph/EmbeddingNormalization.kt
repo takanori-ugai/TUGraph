@@ -31,3 +31,12 @@ internal fun clipEmbeddingRows(embedding: NDArray): NDArray {
         norm.maximum(1f).use { divisor -> embedding.div(divisor) }
     }
 }
+
+/** L2-normalizes rows for differentiable relation projection. */
+internal fun unitEmbeddingRows(
+    embedding: NDArray,
+    axes: IntArray,
+): NDArray =
+    embedding.norm(axes, true).use { norm ->
+        norm.maximum(1e-12f).use { divisor -> embedding.div(divisor) }
+    }
