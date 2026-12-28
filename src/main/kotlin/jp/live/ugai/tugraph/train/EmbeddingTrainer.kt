@@ -36,6 +36,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
+import java.util.Random
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadLocalRandom
 import kotlin.math.min
@@ -59,7 +60,9 @@ class EmbeddingTrainer(
     private val epoch: Int,
     private val enableMatryoshka: Boolean = false,
     private val prefetchNegatives: Boolean = System.getenv("TUGRAPH_PREFETCH_NEGATIVES")?.toBoolean() ?: true,
+    rotateSeed: Int? = null,
 ) : java.io.Closeable {
+    private val rotateShuffleRandom = rotateSeed?.toLong()?.let(::Random)
     private val triples: LongArray
     private val validatedBounds: TripleIdBounds
     private val transE = trainer.model.block as? TransE
@@ -129,7 +132,14 @@ class EmbeddingTrainer(
                 val hpt = count.toFloat() / tails
                 tph / (tph + hpt)
             }
-        sampler = NegativeSampler(numOfEntities, bernoulliProb, inputSet, filteredCorruptions = transE == null)
+        sampler =
+            NegativeSampler(
+                numOfEntities,
+                bernoulliProb,
+                inputSet,
+                filteredCorruptions = transE == null,
+                directionalSeed = rotateSeed?.toLong(),
+            )
         val usable =
             when {
                 transE != null -> inputList
@@ -480,9 +490,7 @@ class EmbeddingTrainer(
     }
 
     private fun shuffleRotateTriples() {
-        val random =
-            java.util.concurrent.ThreadLocalRandom
-                .current()
+        val random = rotateShuffleRandom ?: ThreadLocalRandom.current()
         for (row in (numOfTriples.toInt() - 1) downTo 1) {
             val other = random.nextInt(row + 1)
             for (column in 0 until TRIPLE.toInt()) {
@@ -624,16 +632,21 @@ class EmbeddingTrainer(
                             if (distMult != null) {
                                 losses.computeDistMultLoss(pos, neg)
                             } else if (plan.useMatryoshka) {
-                                withValidatedBatch(sample, negativeSample) {
-                                    losses.computeMatryoshkaLoss(
-                                        plan.adapter.block,
-                                        sample,
-                                        negativeSample,
-                                        plan.numNegatives,
-                                        plan.useSimilarityLoss,
-                                        plan.useSelfAdversarial,
-                                        plan.higherIsBetter,
-                                    )
+                                val block = plan.adapter.block
+                                if (block is RotatE && f0.size == 4) {
+                                    rotateReusedMatryoshkaLoss(block, f0, plan.numNegatives)
+                                } else {
+                                    withValidatedBatch(sample, negativeSample) {
+                                        losses.computeMatryoshkaLoss(
+                                            plan.adapter.block,
+                                            sample,
+                                            negativeSample,
+                                            plan.numNegatives,
+                                            plan.useSimilarityLoss,
+                                            plan.useSelfAdversarial,
+                                            plan.higherIsBetter,
+                                        )
+                                    }
                                 }
                             } else {
                                 computeBatchLoss(plan, pos, neg)
@@ -794,16 +807,21 @@ class EmbeddingTrainer(
                             if (distMult != null) {
                                 losses.computeDistMultLoss(pos, neg)
                             } else if (plan.useMatryoshka) {
-                                withValidatedBatch(sample, negativeSample) {
-                                    losses.computeMatryoshkaLoss(
-                                        plan.adapter.block,
-                                        sample,
-                                        negativeSample,
-                                        plan.numNegatives,
-                                        plan.useSimilarityLoss,
-                                        plan.useSelfAdversarial,
-                                        plan.higherIsBetter,
-                                    )
+                                val block = plan.adapter.block
+                                if (block is RotatE && f0.size == 4) {
+                                    rotateReusedMatryoshkaLoss(block, f0, plan.numNegatives)
+                                } else {
+                                    withValidatedBatch(sample, negativeSample) {
+                                        losses.computeMatryoshkaLoss(
+                                            plan.adapter.block,
+                                            sample,
+                                            negativeSample,
+                                            plan.numNegatives,
+                                            plan.useSimilarityLoss,
+                                            plan.useSelfAdversarial,
+                                            plan.higherIsBetter,
+                                        )
+                                    }
                                 }
                             } else {
                                 computeBatchLoss(plan, pos, neg)
