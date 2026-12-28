@@ -17,6 +17,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | BoxE | Bumped entity points and head/tail relation boxes | `RunEmbedding` | `boxe` |
 | DistMult | Bilinear similarity | `TestDistMultKt` | `distmult` |
 | ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` | `conve` |
+| PairRE | Paired relation projections | `RunEmbedding` | `pairre` |
 | RotatE | Complex-valued rotation distance | `TestRotatEKt` | `rotate` |
 | ConvKB | Convolution across head, relation, and tail embeddings | `TestConvKBKt` | `convkb` |
 | QuatE | Quaternion-valued similarity | `TestQuatEKt` | `quate` |
@@ -358,6 +359,21 @@ The candidate embedding tables remain dense during optimization. The example use
 ## License
 
 [Apache License 2.0](LICENSE).
+
+## PairRE
+
+[PairRE](https://arxiv.org/pdf/2011.03798) learns head and tail relation projections for normalized entity embeddings.
+
+The training loop follows the [authors' Wikikg implementation](https://github.com/alipay/KnowledgeGraphEmbeddingsViaPairedRelationVectors_PairRE) for alternating head and tail corruption,
+uniform negative sampling with replacement, detached self-adversarial weights, and frequency-weighted logistic loss.
+The common runner uses an epoch budget, a fixed Adam learning rate, and full-entity ranking over the selected splits.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model pairre --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
+```
+
+Use `--pairre-dimension` and `--batch-size` to override the defaults. Set the training options through `EmbeddingRunOptions.pairre` in Kotlin.
 
 ## TuckER
 

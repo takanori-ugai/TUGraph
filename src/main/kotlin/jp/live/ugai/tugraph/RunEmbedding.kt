@@ -4,6 +4,7 @@ import ai.djl.Device
 import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
+import jp.live.ugai.tugraph.demo.RelationProjectionRunOptions
 import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.embeddingModels
 import jp.live.ugai.tugraph.demo.runEmbedding
@@ -26,6 +27,7 @@ object RunEmbedding {
                     "[--graph-epochs 15] [--graph-batch-size <n>] [--clusters 2] [--batch-size 8] [--width 200] " +
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
+            println("PairRE: [--pairre-dimension <n>] [--batch-size <n>]")
             println("Models: ${embeddingModels.joinToString()}")
             return
         }
@@ -56,7 +58,9 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--graph-scorer",
         )
     val customizEOnly = setOf("--dimensions")
-    val specialized = kgapOnly + customizEOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe")
+    val pairREOnly = setOf("--pairre-dimension", "--batch-size")
+    val specialized =
+        kgapOnly + customizEOnly + pairREOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
     for (index in args.indices step 2) {
@@ -73,6 +77,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         when (modelName) {
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
+            "pairre" -> pairREOnly
             "transe" -> setOf("--transe-output")
             "transd" -> setOf("--transd-init-transe")
             else -> emptySet()
@@ -109,6 +114,16 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         } else {
             null
         }
+    val pairre =
+        if (modelName == "pairre") {
+            val defaults = RelationProjectionRunOptions()
+            defaults.copy(
+                dimension = values["--pairre-dimension"]?.toLong() ?: defaults.dimension,
+                batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
+            )
+        } else {
+            null
+        }
     return EmbeddingRunOptions(
         model = model,
         train = values["--train"] ?: "data/sample.csv",
@@ -139,6 +154,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         parallelEvaluation = values["--parallel-eval"]?.toBooleanStrict() ?: true,
         kgap = kgap,
         customize = customize,
+        pairre = pairre,
         transeOutput = values["--transe-output"]?.let(Path::of),
         transdInitTransE = values["--transd-init-transe"]?.let(Path::of),
     )
