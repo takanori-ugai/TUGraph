@@ -1,6 +1,7 @@
 package jp.live.ugai.tugraph.eval
 
 import ai.djl.inference.Predictor
+import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.index.NDIndex
@@ -17,7 +18,37 @@ class ResultEvalDistMult(
     higherIsBetter: Boolean = true,
     filtered: Boolean = false,
     knownTriples: Iterable<LongArray> = inputList,
+    private val dimension: Long = distMult.dim,
 ) : ResultEval(inputList, manager, predictor, numEntities, higherIsBetter, filtered, knownTriples) {
+    constructor(
+        inputList: List<LongArray>,
+        manager: NDManager,
+        predictor: Predictor<NDList, NDList>,
+        numEntities: Long,
+        distMult: DistMult,
+        higherIsBetter: Boolean,
+        filtered: Boolean,
+        knownTriples: Iterable<LongArray>,
+    ) : this(inputList, manager, predictor, numEntities, distMult, higherIsBetter, filtered, knownTriples, distMult.dim)
+
+    init {
+        require(dimension in 1..distMult.dim) { "Invalid DistMult evaluation dimension: $dimension" }
+    }
+
+    private val prefixIndex = NDIndex(":, :$dimension")
+
+    override fun predictGenerated(
+        input: NDArray,
+        relationUpperBound: Long,
+    ): NDArray =
+        if (dimension == distMult.dim) {
+            super.predictGenerated(input, relationUpperBound)
+        } else {
+            distMult.getEntities().get(prefixIndex).use { entities ->
+                distMult.getEdges().get(prefixIndex).use { edges -> distMult.model(input, entities, edges) }
+            }
+        }
+
     /**
      * Computes per-input ranks by comparing true entity scores against all entity scores in chunks.
      *
@@ -61,10 +92,19 @@ class ResultEvalDistMult(
                         trueEntityCol.reshape(batchSize.toLong()).also { it.attach(batchManager) }
                     val relIds = if (mode == EvalMode.TAIL) baseCol1 else baseCol0
                     val fixedIds = if (mode == EvalMode.TAIL) baseCol0 else baseCol1
-                    val rels = edges.get(relIds).also { it.attach(batchManager) }
-                    val fixed = entities.get(fixedIds).also { it.attach(batchManager) }
+                    val rels =
+                        edges.get(relIds).also { it.attach(batchManager) }.let {
+                            if (dimension == distMult.dim) it else it.get(prefixIndex).also { slice -> slice.attach(batchManager) }
+                        }
+                    val fixed =
+                        entities.get(fixedIds).also { it.attach(batchManager) }.let {
+                            if (dimension == distMult.dim) it else it.get(prefixIndex).also { slice -> slice.attach(batchManager) }
+                        }
                     val baseMul = fixed.mul(rels).also { it.attach(batchManager) }
-                    val trueEmb = entities.get(trueIdsFlat).also { it.attach(batchManager) }
+                    val trueEmb =
+                        entities.get(trueIdsFlat).also { it.attach(batchManager) }.let {
+                            if (dimension == distMult.dim) it else it.get(prefixIndex).also { slice -> slice.attach(batchManager) }
+                        }
                     val trueScore =
                         baseMul
                             .mul(trueEmb)
@@ -76,7 +116,7 @@ class ResultEvalDistMult(
                     var chunkStart = 0
                     while (chunkStart < numEntitiesInt) {
                         val chunkEnd = minOf(chunkStart + chunkSize, numEntitiesInt)
-                        entities.get(NDIndex("$chunkStart:$chunkEnd, :")).use { entityChunk ->
+                        entities.get(NDIndex("$chunkStart:$chunkEnd, :$dimension")).use { entityChunk ->
                             entityChunk.transpose().use { entityChunkT ->
                                 val scores = baseMul.matMul(entityChunkT)
                                 scores.use { sc ->
