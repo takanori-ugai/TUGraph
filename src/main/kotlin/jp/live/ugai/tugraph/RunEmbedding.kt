@@ -6,6 +6,7 @@ import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
+import jp.live.ugai.tugraph.demo.RelationProjectionRunOptions
 import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.TripleRERunOptions
 import jp.live.ugai.tugraph.demo.embeddingModels
@@ -29,6 +30,7 @@ object RunEmbedding {
                     "[--graph-epochs 15] [--graph-batch-size <n>] [--clusters 2] [--batch-size 8] [--width 200] " +
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
+            println("PairRE: [--pairre-dimension <n>] [--batch-size <n>]. --epochs sets an optimizer update budget.")
             println("TripleRE: [--triplere-variant v1|v2|v3] [--triplere-dimension <n>] [--batch-size <n>]")
             println("AutoSF: [--autosf-profile fb15k|fb15k-237|wn18|wn18rr|yago3-10] [--autosf-dimension <n>] [--batch-size <n>]")
             println("HittER: [--hitter-profile fb15k-237|wn18rr]")
@@ -62,10 +64,11 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--graph-scorer",
         )
     val customizEOnly = setOf("--dimensions")
+    val pairREOnly = setOf("--pairre-dimension", "--batch-size")
     val tripleREOnly = setOf("--triplere-variant", "--triplere-dimension", "--batch-size")
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
     val specialized =
-        kgapOnly + customizEOnly + tripleREOnly + autosfOnly +
+        kgapOnly + customizEOnly + pairREOnly + tripleREOnly + autosfOnly +
             setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
@@ -83,6 +86,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         when (modelName) {
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
+            "pairre" -> pairREOnly
             "triplere" -> tripleREOnly
             "autosf" -> autosfOnly
             "transe" -> setOf("--transe-output")
@@ -117,6 +121,16 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             val defaults = CustomizERunOptions()
             CustomizERunOptions(
                 dimensions = values["--dimensions"]?.split(",")?.map(String::toInt) ?: defaults.dimensions,
+                batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
+            )
+        } else {
+            null
+        }
+    val pairre =
+        if (modelName == "pairre") {
+            val defaults = RelationProjectionRunOptions()
+            defaults.copy(
+                dimension = values["--pairre-dimension"]?.toLong() ?: defaults.dimension,
                 batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
             )
         } else {
@@ -189,6 +203,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         parallelEvaluation = values["--parallel-eval"]?.toBooleanStrict() ?: true,
         kgap = kgap,
         customize = customize,
+        pairre = pairre,
         triplere = triplere,
         autosf = autosf,
         transeOutput = values["--transe-output"]?.let(Path::of),
