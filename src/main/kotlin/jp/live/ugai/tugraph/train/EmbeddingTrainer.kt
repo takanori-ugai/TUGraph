@@ -16,6 +16,7 @@ import jp.live.ugai.tugraph.DISTMULT_L2
 import jp.live.ugai.tugraph.DistMult
 import jp.live.ugai.tugraph.EVAL_EVERY
 import jp.live.ugai.tugraph.HyperComplEx
+import jp.live.ugai.tugraph.LineaRE
 import jp.live.ugai.tugraph.NEGATIVE_SAMPLES
 import jp.live.ugai.tugraph.QuatE
 import jp.live.ugai.tugraph.RotatE
@@ -61,8 +62,9 @@ class EmbeddingTrainer(
     private val enableMatryoshka: Boolean = false,
     private val prefetchNegatives: Boolean = System.getenv("TUGRAPH_PREFETCH_NEGATIVES")?.toBoolean() ?: true,
     rotateSeed: Int? = null,
+    lineareSeed: Int? = null,
 ) : java.io.Closeable {
-    private val rotateShuffleRandom = rotateSeed?.toLong()?.let(::Random)
+    private val shuffleRandom = (rotateSeed ?: lineareSeed)?.toLong()?.let(::Random)
     private val triples: LongArray
     private val validatedBounds: TripleIdBounds
     private val transE = trainer.model.block as? TransE
@@ -138,7 +140,7 @@ class EmbeddingTrainer(
                 bernoulliProb,
                 inputSet,
                 filteredCorruptions = transE == null,
-                directionalSeed = rotateSeed?.toLong(),
+                directionalSeed = (rotateSeed ?: lineareSeed)?.toLong(),
             )
         val usable =
             when {
@@ -325,6 +327,7 @@ class EmbeddingTrainer(
                 transE != null -> 1
                 trainer.model.block is RotatE -> (trainer.model.block as RotatE).numNegatives
                 trainer.model.block is BoxE -> (trainer.model.block as BoxE).numNegatives
+                trainer.model.block is LineaRE -> (trainer.model.block as LineaRE).numNegatives
                 else -> maxOf(1, NEGATIVE_SAMPLES)
             }
         val numTriplesInt = numOfTriples.toInt()
@@ -440,13 +443,13 @@ class EmbeddingTrainer(
         epochIndex: Int,
         worker: CoroutineDispatcher?,
     ): Float {
-        if (plan.adapter.block is RotatE) shuffleRotateTriples()
+        if (plan.adapter.block is RotatE || plan.adapter.block is LineaRE) shuffleTrainingTriples()
         val batchesPerEpoch = (plan.numTriplesInt - 1) / plan.batchSize + 1
         val firstBatch = (epochIndex - 1L) * batchesPerEpoch
         if (worker != null) return trainPrefetchedEpoch(plan, state, firstBatch, worker)
         var epochLoss = 0f
         for ((index, batch) in epochBatches(plan).withIndex()) {
-            epochLoss += trainAndStep(plan, state, prepareBatch(plan, batch, plan.rotateHeadBatch(firstBatch + index)))
+            epochLoss += trainAndStep(plan, state, prepareBatch(plan, batch, plan.alternatingHeadBatch(firstBatch + index)))
         }
         return epochLoss
     }
@@ -466,7 +469,7 @@ class EmbeddingTrainer(
             fun prefetch(
                 rows: IntRange,
                 index: Long,
-            ) = async(worker) { prepareBatch(plan, rows, plan.rotateHeadBatch(index)) { ensureActive() } }
+            ) = async(worker) { prepareBatch(plan, rows, plan.alternatingHeadBatch(index)) { ensureActive() } }
             var pending = prefetch(first, nextIndex++)
             while (true) {
                 val batch = pending.await()
@@ -489,8 +492,8 @@ class EmbeddingTrainer(
         return loss
     }
 
-    private fun shuffleRotateTriples() {
-        val random = rotateShuffleRandom ?: ThreadLocalRandom.current()
+    private fun shuffleTrainingTriples() {
+        val random = shuffleRandom ?: ThreadLocalRandom.current()
         for (row in (numOfTriples.toInt() - 1) downTo 1) {
             val other = random.nextInt(row + 1)
             for (column in 0 until TRIPLE.toInt()) {
@@ -503,7 +506,11 @@ class EmbeddingTrainer(
         }
     }
 
-    private fun TrainingPlan.rotateHeadBatch(batch: Long): Boolean? = if (adapter.block is RotatE) batch % 2 == 0L else null
+    private fun TrainingPlan.alternatingHeadBatch(batch: Long): Boolean? =
+        when (adapter.block) {
+            is RotatE, is LineaRE -> batch % 2 == 0L
+            else -> null
+        }
 
     /** Draws a fresh minibatch without replacement using a partial Fisher–Yates shuffle. */
     private fun sampleTransEBatch(
@@ -778,7 +785,7 @@ class EmbeddingTrainer(
                 val ids = triples.copyOfRange(start * TRIPLE.toInt(), end * TRIPLE.toInt())
                 val sample = batchManager.create(ids, Shape((end - start).toLong(), TRIPLE))
                 val negativeSample =
-                    sampleNegatives(batchManager, ids, plan, plan.rotateHeadBatch(firstBatch + start.toLong() / plan.batchSize))
+                    sampleNegatives(batchManager, ids, plan, plan.alternatingHeadBatch(firstBatch + start.toLong() / plan.batchSize))
                 if (plan.adapter is HyperComplExAdapter) {
                     val lossValue =
                         withValidatedBatch(sample, negativeSample) {

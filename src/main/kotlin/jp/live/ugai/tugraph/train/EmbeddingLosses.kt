@@ -477,13 +477,18 @@ internal fun distanceNegativeSamplingLoss(
     temperature: Float,
     positive: NDArray,
     negatives: NDArray,
+    beta: Float = 1f,
 ): NDArray {
     val parent = positive.manager
     return parent.newSubManager().use { scope ->
         scope.tempAttachAll(positive, negatives)
-        val positiveLoss = Activation.softPlus(positive.sub(margin))
+
+        fun softplus(value: NDArray): NDArray =
+            if (beta == 1f) Activation.softPlus(value) else Activation.softPlus(value.mul(beta)).div(beta)
+
+        val positiveLoss = softplus(positive.sub(margin))
         val weights = negatives.mul(-temperature).softmax(1).stopGradient()
-        val negativeLoss = Activation.softPlus(negatives.neg().add(margin))
+        val negativeLoss = softplus(negatives.neg().add(margin))
         positiveLoss.add(weights.mul(negativeLoss).sum(intArrayOf(1))).also { it.attach(parent) }
     }
 }
