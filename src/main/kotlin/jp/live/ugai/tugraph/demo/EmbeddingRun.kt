@@ -17,6 +17,7 @@ import jp.live.ugai.tugraph.ComplEx
 import jp.live.ugai.tugraph.ConvE
 import jp.live.ugai.tugraph.CsvToNdarray
 import jp.live.ugai.tugraph.DIMENSION
+import jp.live.ugai.tugraph.DistMult
 import jp.live.ugai.tugraph.NEPOCH
 import jp.live.ugai.tugraph.PairRE
 import jp.live.ugai.tugraph.RotatE
@@ -301,7 +302,11 @@ internal fun runEmbedding(
                 }
                 val splits =
                     if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
-                if (block is RotatE && block.matryoshka?.evaluatePrefix == true) {
+                if (block is DistMult && modelName == "distmult-matryoshka") {
+                    block.matryoshkaDimensions.flatMap { dimension ->
+                        evaluateEmbeddingSplits(model, manager, predictor, data, splits, options, dimension)
+                    }
+                } else if (block is RotatE && block.matryoshka?.evaluatePrefix == true) {
                     listOf(block.prefixTotalDimension, block.dim * 2).flatMap { dimension ->
                         val evaluationStarted = System.nanoTime()
                         val results =

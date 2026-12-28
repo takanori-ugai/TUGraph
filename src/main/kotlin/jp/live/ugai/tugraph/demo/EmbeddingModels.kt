@@ -49,6 +49,8 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
         "hole" to { e, r -> HolE(e, r) },
         "boxe" to { e, r -> BoxE(e, r) },
         "distmult" to { e, r -> DistMult(e, r, 100) },
+        "distmult-128" to { e, r -> DistMult(e, r, 128) },
+        "distmult-matryoshka" to { e, r -> DistMult(e, r, 128) },
         "conve" to { e, r -> ConvE(e, r) },
         "rotate" to { e, r -> RotatE(e, r, DIMENSION) },
         "convkb" to { e, r -> ConvKB(e, r) },
@@ -81,7 +83,7 @@ internal fun createEmbeddingBlock(
     model: String,
     entities: Long,
     relations: Long,
-): Block = blockFactories.getValue(model.removeSuffix("-matryoshka"))(entities, relations)
+): Block = blockFactories.getValue(if (model in blockFactories) model else model.removeSuffix("-matryoshka"))(entities, relations)
 
 internal fun embeddingOptimizer(block: Block): Optimizer =
     when (block) {
@@ -133,15 +135,51 @@ internal fun embeddingEvaluator(
     block: Block,
     filtered: Boolean,
     known: List<LongArray>,
+    distMultDimension: Long? = null,
 ): ResultEval =
     when (block) {
-        is TransE -> ResultEvalTransE(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
-        is TransR -> ResultEvalTransR(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
-        is ComplEx -> ResultEvalComplEx(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
-        is DistMult -> ResultEvalDistMult(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
-        is RotatE -> ResultEvalRotatE(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
-        is QuatE -> ResultEvalQuatE(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
-        is HyperComplEx -> ResultEvalHyperComplEx(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
-        is TripleScoringBlock -> ResultEval(queries, manager, predictor, entities, block.higherIsBetter, filtered, known)
-        else -> error("No evaluator for ${block::class.simpleName}.")
+        is TransE -> {
+            ResultEvalTransE(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
+        }
+
+        is TransR -> {
+            ResultEvalTransR(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
+        }
+
+        is ComplEx -> {
+            ResultEvalComplEx(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
+        }
+
+        is DistMult -> {
+            ResultEvalDistMult(
+                queries,
+                manager,
+                predictor,
+                entities,
+                block,
+                filtered = filtered,
+                knownTriples = known,
+                dimension = distMultDimension ?: block.dim,
+            )
+        }
+
+        is RotatE -> {
+            ResultEvalRotatE(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
+        }
+
+        is QuatE -> {
+            ResultEvalQuatE(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
+        }
+
+        is HyperComplEx -> {
+            ResultEvalHyperComplEx(queries, manager, predictor, entities, block, filtered = filtered, knownTriples = known)
+        }
+
+        is TripleScoringBlock -> {
+            ResultEval(queries, manager, predictor, entities, block.higherIsBetter, filtered, known)
+        }
+
+        else -> {
+            error("No evaluator for ${block::class.simpleName}.")
+        }
     }

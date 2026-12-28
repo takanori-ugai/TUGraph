@@ -67,7 +67,7 @@ open class ResultEval(
         map.mapValues { (_, v) -> v.toIntArray() }
     }
 
-    private fun predictGenerated(
+    protected open fun predictGenerated(
         input: NDArray,
         relationUpperBound: Long,
     ): NDArray =
