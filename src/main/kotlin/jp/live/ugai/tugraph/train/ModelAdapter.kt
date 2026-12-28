@@ -3,6 +3,7 @@ package jp.live.ugai.tugraph.train
 import jp.live.ugai.tugraph.DistMult
 import jp.live.ugai.tugraph.HolE
 import jp.live.ugai.tugraph.HyperComplEx
+import jp.live.ugai.tugraph.LineaRE
 import jp.live.ugai.tugraph.TransR
 
 /**
@@ -20,6 +21,7 @@ internal sealed interface ModelAdapter {
         val current = block
         when (current) {
             is HolE -> current.boundEntities()
+            is LineaRE -> current.clearGradients()
             is DistMult -> current.normalizeEntities()
             is TransR -> current.normalize()
             is HyperComplEx -> current.projectHyperbolic()

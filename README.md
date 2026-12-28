@@ -214,6 +214,21 @@ validation MRR. Test ranks filter alternative true triples from all three
 splits and report MR, MRR, and Hits@1/3/10. The no-argument demo uses the
 bundled sample and labels its results as training-data metrics.
 
+## LineaRE link prediction
+
+LineaRE uses separate relation slopes for head and tail embeddings and a relation bias. The common trainer
+uses Adam, entity L2 regularization, and self-adversarial weighting of head or tail corruptions. The
+default margin, sampling temperature, and softplus beta are 15, 1, and 1.25. See the
+[LineaRE paper](https://arxiv.org/abs/2004.10037).
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model lineare --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20"
+```
+
+The defaults are 200 dimensions, 128 negatives per positive, and 128 triples per batch. Configure them
+with `--embedding-dim`, `--negatives`, and `--batch-size`, or pass `LineaRERunOptions` to the Kotlin runner.
+
 ## FB15k benchmark
 
 These GPU runs used the FB15k train, validation, and test splits with a 20-epoch training budget and seed 42.

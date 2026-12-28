@@ -5,6 +5,7 @@ import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
+import jp.live.ugai.tugraph.demo.LineaRERunOptions
 import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.embeddingModels
 import jp.live.ugai.tugraph.demo.runEmbedding
@@ -28,6 +29,7 @@ object RunEmbedding {
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
             println("HittER: [--hitter-profile fb15k-237|wn18rr]")
+            println("LineaRE: [--embedding-dim 200] [--negatives 128] [--batch-size 128]")
             println("Models: ${embeddingModels.joinToString()}")
             return
         }
@@ -58,7 +60,9 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--graph-scorer",
         )
     val customizEOnly = setOf("--dimensions")
-    val specialized = kgapOnly + customizEOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
+    val lineareOnly = setOf("--embedding-dim", "--negatives", "--batch-size")
+    val specialized =
+        kgapOnly + customizEOnly + lineareOnly + setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
     for (index in args.indices step 2) {
@@ -78,6 +82,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "transe" -> setOf("--transe-output")
             "transd" -> setOf("--transd-init-transe")
             "hitter" -> setOf("--hitter-profile")
+            "lineare" -> lineareOnly
             else -> emptySet()
         }
     require(values.keys.all { it in shared || it in modelOptions }) { "Invalid options for model $model." }
@@ -156,6 +161,17 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         transeOutput = values["--transe-output"]?.let(Path::of),
         transdInitTransE = values["--transd-init-transe"]?.let(Path::of),
         hitter = hitter,
+        lineare =
+            if (modelName == "lineare") {
+                val defaults = LineaRERunOptions()
+                LineaRERunOptions(
+                    dimension = values["--embedding-dim"]?.toLong() ?: defaults.dimension,
+                    numNegatives = values["--negatives"]?.toInt() ?: defaults.numNegatives,
+                    batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
+                )
+            } else {
+                null
+            },
     )
 }
 

@@ -20,6 +20,7 @@ import jp.live.ugai.tugraph.HYPERCOMPLEX_ADAM_LEARNING_RATE
 import jp.live.ugai.tugraph.HolE
 import jp.live.ugai.tugraph.HyperComplEx
 import jp.live.ugai.tugraph.LEARNING_RATE
+import jp.live.ugai.tugraph.LineaRE
 import jp.live.ugai.tugraph.QuatE
 import jp.live.ugai.tugraph.RotatE
 import jp.live.ugai.tugraph.TransD
@@ -48,6 +49,7 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
         "complex" to { e, r -> ComplEx(e, r, DIMENSION) },
         "hole" to { e, r -> HolE(e, r) },
         "boxe" to { e, r -> BoxE(e, r) },
+        "lineare" to { e, r -> LineaRE(e, r) },
         "distmult" to { e, r -> DistMult(e, r, 100) },
         "conve" to { e, r -> ConvE(e, r) },
         "rotate" to { e, r -> RotatE(e, r, DIMENSION) },
