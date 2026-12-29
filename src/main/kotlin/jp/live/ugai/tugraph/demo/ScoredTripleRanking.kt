@@ -104,6 +104,6 @@ internal fun rankAllCandidates(
     return LinkPredictionResult(split, known != null, metrics(true), metrics(false))
 }
 
-private fun rankMetrics(ranks: List<Int>): Map<String, Float> =
+internal fun rankMetrics(ranks: List<Int>): Map<String, Float> =
     mapOf("MRR" to ranks.map { 1.0 / it }.average().toFloat()) +
         listOf(1, 3, 10, 100).associate { k -> "HIT@$k" to ranks.count { it <= k }.toFloat() / ranks.size }

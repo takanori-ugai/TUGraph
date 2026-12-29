@@ -64,6 +64,7 @@ data class EmbeddingRunOptions(
     val compgcn: CompGCNRunOptions? = null,
     val hitter: HittERRunOptions? = null,
     val rescal: RescalRunOptions? = null,
+    val ptranse: PTransERunOptions? = null,
     val lineare: LineaRERunOptions? = null,
     val cpN3: CpN3RunOptions? = null,
 )
@@ -169,6 +170,7 @@ internal fun runEmbedding(
     require(options.compgcn == null || modelName == "compgcn") { "CompGCN options require model compgcn." }
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
+    require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
     require(options.lineare == null || modelName == "lineare") { "LineaRE options require model lineare." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
@@ -229,6 +231,10 @@ internal fun runEmbedding(
 
             "autosf" -> {
                 return@use runAutoSF(manager, data, options, reportTraining, afterTraining)
+            }
+
+            "ptranse" -> {
+                return@use runPTransE(manager, data, options, reportTraining, afterTraining)
             }
 
             "cp-n3" -> {

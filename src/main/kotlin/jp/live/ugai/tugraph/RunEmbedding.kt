@@ -8,6 +8,7 @@ import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
 import jp.live.ugai.tugraph.demo.LineaRERunOptions
+import jp.live.ugai.tugraph.demo.PTransERunOptions
 import jp.live.ugai.tugraph.demo.RelationProjectionRunOptions
 import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.TripleRERunOptions
@@ -38,6 +39,9 @@ object RunEmbedding {
             println("TripleRE: [--triplere-variant v1|v2|v3] [--triplere-dimension <n>] [--batch-size <n>]")
             println("AutoSF: [--autosf-profile fb15k|fb15k-237|wn18|wn18rr|yago3-10] [--autosf-dimension <n>] [--batch-size <n>]")
             println("HittER: [--hitter-profile fb15k-237|wn18rr]")
+            println(
+                "PTransE: [--ptranse-composition add|mul|rnn] [--embedding-dim 100] [--batch-size 512] [--learning-rate 0.001] [--ptranse-rerank 500]",
+            )
             println("LineaRE: [--embedding-dim 200] [--negatives 128] [--batch-size 128]")
             println("Models: ${embeddingModels.joinToString()}")
             return
@@ -70,6 +74,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--graph-scorer",
         )
     val customizEOnly = setOf("--dimensions")
+    val ptranseOnly = setOf("--ptranse-composition", "--embedding-dim", "--batch-size", "--learning-rate", "--ptranse-rerank")
     val lineareOnly = setOf("--embedding-dim", "--negatives", "--batch-size")
     val cpN3Only = setOf("--embedding-rank", "--batch-size", "--learning-rate", "--n3-weight")
     val mrlOnly = setOf("--mrl-reuse-scores", "--mrl-eval-prefix")
@@ -77,7 +82,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val tripleREOnly = setOf("--triplere-variant", "--triplere-dimension", "--batch-size")
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
     val specialized =
-        kgapOnly + customizEOnly + lineareOnly + cpN3Only + mrlOnly + pairREOnly + tripleREOnly + autosfOnly +
+        kgapOnly + customizEOnly + ptranseOnly + lineareOnly + cpN3Only + mrlOnly + pairREOnly + tripleREOnly + autosfOnly +
             setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
@@ -103,6 +108,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "cp-n3" -> cpN3Only
             "transd" -> setOf("--transd-init-transe")
             "hitter" -> setOf("--hitter-profile")
+            "ptranse" -> ptranseOnly
             "lineare" -> lineareOnly
             else -> emptySet()
         }
@@ -243,6 +249,19 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         transeOutput = values["--transe-output"]?.let(Path::of),
         transdInitTransE = values["--transd-init-transe"]?.let(Path::of),
         hitter = hitter,
+        ptranse =
+            if (modelName == "ptranse") {
+                val defaults = PTransERunOptions()
+                PTransERunOptions(
+                    composition = values["--ptranse-composition"]?.uppercase()?.let(PTransEComposition::valueOf) ?: defaults.composition,
+                    dimension = values["--embedding-dim"]?.toLong() ?: defaults.dimension,
+                    batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
+                    learningRate = values["--learning-rate"]?.toFloat() ?: defaults.learningRate,
+                    rerank = values["--ptranse-rerank"]?.toInt() ?: defaults.rerank,
+                )
+            } else {
+                null
+            },
         lineare =
             if (modelName == "lineare") {
                 val defaults = LineaRERunOptions()
