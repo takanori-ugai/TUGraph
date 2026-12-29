@@ -150,6 +150,8 @@ callers can explicitly opt in to mixed-precision scoring.
 | [`autosf`](#autosf) | `--autosf-dimension` | Total embedding width, a positive multiple of four. Defaults to the profile's width. |
 | [`autosf`](#autosf) | `--batch-size` | Positive integer. Defaults to the profile's batch size. |
 | [`rotate-matryoshka`](#rotate-with-matryoshka-training) | `--mrl-reuse-scores`, `--mrl-eval-prefix` | Booleans. Score reuse defaults to `true`, and evaluation at both widths defaults to `false`. |
+| [`ptranse`](#ptranse-link-prediction) | `--ptranse-composition` | `add` (default), `mul`, or `rnn`. |
+| [`ptranse`](#ptranse-link-prediction) | `--embedding-dim`, `--batch-size`, `--learning-rate`, `--ptranse-rerank` | Defaults to 100, 512, 0.001, and 500. |
 | [`lineare`](#lineare-link-prediction) | `--embedding-dim`, `--negatives`, `--batch-size` | Positive dimensions, negatives per positive, and batch size. Defaults to 200, 128, and 128. |
 | [`cp-n3`](#cp-n3-link-prediction) | `--embedding-rank`, `--batch-size` | Positive rank and batch size. Defaults to 200 and 100. |
 | [`cp-n3`](#cp-n3-link-prediction) | `--learning-rate`, `--n3-weight` | Positive learning rate and N3 penalty weight. Defaults to 0.1 and 0.05. |
@@ -343,6 +345,25 @@ default margin, sampling temperature, and softplus beta are 15, 1, and 1.25. See
 
 The defaults are 200 dimensions, 128 negatives per positive, and 128 triples per batch. Configure them
 with `--embedding-dim`, `--negatives`, and `--batch-size`, or pass `LineaRERunOptions` to the Kotlin runner.
+
+## PTransE link prediction
+
+PTransE extracts one- and two-step relation paths from training facts and their inverse edges.
+It scores path reliability with PCRA and trains the translation and path margin losses together.
+The default ADD composition can be changed to MUL or RNN. RNN follows the released implementation's
+linear recurrence initialized to addition.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model ptranse --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --seed 42"
+```
+
+Use `--ptranse-composition add|mul|rnn`, `--embedding-dim`, `--batch-size`, `--learning-rate`,
+or `--ptranse-rerank` to configure the run. The Kotlin equivalent is `EmbeddingRunOptions.ptranse`.
+Head and tail prediction combine the forward and inverse translation scores and rerank the top
+500 candidates by default. The runner discovers their paths directly from the training graph.
+Validation and test facts participate in filtered ranking, and path statistics use training facts.
+See the [paper](https://arxiv.org/abs/1506.00379) and the [released implementation](https://github.com/thunlp/KB2E/tree/master/PTransE).
 
 ## XKE-TRUE explanations
 

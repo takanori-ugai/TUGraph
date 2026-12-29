@@ -9,6 +9,7 @@ import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
 import jp.live.ugai.tugraph.demo.LineaRERunOptions
+import jp.live.ugai.tugraph.demo.PTransERunOptions
 import jp.live.ugai.tugraph.demo.RelationProjectionRunOptions
 import jp.live.ugai.tugraph.demo.RescalRunOptions
 import jp.live.ugai.tugraph.demo.TripleRERunOptions
@@ -168,6 +169,10 @@ class SharedEmbeddingCliTest {
                 common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),
                 common.copy(model = "cp-n3", cpN3 = CpN3RunOptions(rank = 8, batchSize = 2)),
                 common.copy(model = "lineare", lineare = LineaRERunOptions(dimension = 8, numNegatives = 2, batchSize = 2)),
+                common.copy(
+                    model = "ptranse",
+                    ptranse = PTransERunOptions(dimension = 8, batchSize = 2, composition = PTransEComposition.RNN),
+                ),
                 common.copy(model = "pairre", pairre = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),
                 common.copy(
                     model = "triplere",
