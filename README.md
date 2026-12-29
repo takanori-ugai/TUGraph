@@ -265,6 +265,25 @@ default margin, sampling temperature, and softplus beta are 15, 1, and 1.25. See
 The defaults are 200 dimensions, 128 negatives per positive, and 128 triples per batch. Configure them
 with `--embedding-dim`, `--negatives`, and `--batch-size`, or pass `LineaRERunOptions` to the Kotlin runner.
 
+## PTransE link prediction
+
+PTransE extracts one- and two-step relation paths from training facts and their inverse edges.
+It scores path reliability with PCRA and trains the translation and path margin losses together.
+The default ADD composition can be changed to MUL or RNN. RNN follows the released implementation's
+linear recurrence initialized to addition.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model ptranse --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --seed 42"
+```
+
+Use `--ptranse-composition add|mul|rnn`, `--embedding-dim`, `--batch-size`, `--learning-rate`,
+or `--ptranse-rerank` to configure the run. The Kotlin equivalent is `EmbeddingRunOptions.ptranse`.
+Head and tail prediction combine the forward and inverse translation scores and rerank the top
+500 candidates by default. The runner discovers their paths directly from the training graph.
+Validation and test facts participate in filtered ranking, and path statistics use training facts.
+See the [paper](https://arxiv.org/abs/1506.00379) and the [released implementation](https://github.com/thunlp/KB2E/tree/master/PTransE).
+
 ## FB15k benchmark
 
 These GPU runs used the FB15k train, validation, and test splits with a 20-epoch training budget and seed 42.
