@@ -1,6 +1,7 @@
 package jp.live.ugai.tugraph.demo
 
 import ai.djl.Model
+import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
@@ -43,9 +44,9 @@ internal fun runRescal(
     reportTraining: Boolean,
     afterTraining: (Block, TriplesInfo) -> Unit,
 ): List<LinkPredictionResult> {
-    val fast = if (options.model.equals("fast-rescal", ignoreCase = true)) options.fastRescal ?: FastRescalRunOptions() else null
+    val fast = options.model.equals("fast-rescal", ignoreCase = true)
     val settings = options.rescal ?: RescalRunOptions()
-    val rank = fast?.dimension?.toLong() ?: settings.rank
+    val rank = settings.rank
     val targets = settings.targets.toSet()
     val entities = Math.toIntExact(data.numEntities)
     val rankSquared = Math.multiplyExact(rank, rank)
@@ -63,19 +64,18 @@ internal fun runRescal(
             data.numRelations,
             rank,
             settings.initSize,
-            if (fast == null) targets else emptySet(),
+            targets,
             settings.regularization,
             settings.regularizer,
         )
     Model.newInstance(options.model.lowercase(), manager.device).use { model ->
         model.block = block
         val loaded = loadModelInput(manager, options, data, block)
-        if (fast != null) {
-            if (loaded) {
-                requireFastRescalRank(block, data, fast)
-            } else {
-                trainFastRescal(manager, data, options, block, fast)
-            }
+        if (fast && loaded) {
+            requireFastRescalRank(block, data, rank)
+        } else if (fast && RescalTarget.RELATION !in targets) {
+            block.initialize(manager, DataType.FLOAT32, shape)
+            trainFastRescal(manager, data.train, block, settings, batchSize, options.epochs, random)
         } else if (!loaded) {
             block.initialize(manager, DataType.FLOAT32, shape)
             val weights = block.parameters.values().map { it.array }
@@ -83,7 +83,7 @@ internal fun runRescal(
                 DenseAdagrad
                     .builder()
                     .optLearningRateTracker(Tracker.fixed(settings.learningRate))
-                    .optEpsilon(1e-10f)
+                    .optEpsilon(RESCAL_ADAGRAD_EPSILON)
                     .build()
             val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
             newTrainer(model, config, shape).use { trainer ->
@@ -96,18 +96,7 @@ internal fun runRescal(
                             val triples = scope.create(rows.flatMap { it.asIterable() }.toLongArray(), Shape(rows.size.toLong(), TRIPLE))
                             trainer.newGradientCollector().use { collector ->
                                 trainer.forward(NDList(triples)).use { scores ->
-                                    var loss = scope.create(0f)
-                                    for ((index, target) in targets.withIndex()) {
-                                        val labels = triples.get(":, ${target.column}").reshape(-1, 1)
-                                        val term =
-                                            scores[index]
-                                                .logSoftmax(1)
-                                                .gather(labels, 1)
-                                                .mean()
-                                                .neg()
-                                        loss = loss.add(term)
-                                    }
-                                    if (settings.regularization > 0f) loss = loss.add(scores.last())
+                                    val loss = rescalLoss(triples, scores, targets, settings.regularization)
                                     val scalar = loss.getFloat()
                                     check(scalar.isFinite()) { "Non-finite RESCAL loss in epoch ${epoch + 1}." }
                                     collector.backward(loss)
@@ -151,6 +140,26 @@ internal fun runRescal(
             LinkPredictionResult(split, options.filtered, evaluate(RescalTarget.HEAD), evaluate(RescalTarget.TAIL))
         }
     }
+}
+
+internal fun rescalLoss(
+    triples: NDArray,
+    scores: NDList,
+    targets: Set<RescalTarget>,
+    regularization: Float,
+): NDArray {
+    var loss = triples.manager.create(0f)
+    for ((index, target) in targets.withIndex()) {
+        val labels = triples.get(":, ${target.column}").reshape(-1, 1)
+        val term =
+            scores[index]
+                .logSoftmax(1)
+                .gather(labels, 1)
+                .mean()
+                .neg()
+        loss = loss.add(term)
+    }
+    return if (regularization > 0f) loss.add(scores.last()) else loss
 }
 
 internal fun rescalRank(

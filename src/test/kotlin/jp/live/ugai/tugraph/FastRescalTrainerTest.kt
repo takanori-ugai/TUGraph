@@ -1,55 +1,66 @@
 package jp.live.ugai.tugraph
 
-import jp.live.ugai.tugraph.demo.FastRescalRunOptions
-import jp.live.ugai.tugraph.train.FastRescalTrainer
-import jp.live.ugai.tugraph.train.TripleKey
+import ai.djl.Device
+import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.RescalRunOptions
+import jp.live.ugai.tugraph.demo.runEmbedding
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
 
 class FastRescalTrainerTest {
     @Test
-    fun updatesTheBilinearMatrixFromTheBatchSnapshot() {
-        val triple = TripleKey(0, 0, 1)
-        val options = FastRescalRunOptions(dimension = 2, threads = 1, batchesPerEpoch = 1, margin = 100f)
-        val directions = mutableSetOf<Boolean>()
-        for (seed in 0..3) {
-            val trainer = FastRescalTrainer(listOf(triple), 2, 1, options, seed)
-            val initial = trainer.entities.copyOf()
-            val expected = trainer.relations.copyOf()
-            val random = Random(Random(seed).nextLong())
-            repeat(2) {
-                assertEquals(0, random.nextInt(1))
-                val corruptHead = random.nextBoolean()
-                directions.add(corruptHead)
-                assertEquals(0, random.nextInt(1))
-                val negativeHead = if (corruptHead) 1 else 0
-                val negativeTail = if (corruptHead) 1 else 0
-                for (row in 0..1) {
-                    for (column in 0..1) {
-                        val positive = initial[row] * initial[2 + column]
-                        val negative = initial[2 * negativeHead + row] * initial[2 * negativeTail + column]
-                        expected[row * 2 + column] += options.learningRate * (positive - negative)
-                    }
-                }
-            }
-            trainer.train(1)
-            assertArrayEquals(expected, trainer.relations, 1e-6f)
-            assertTrue(!initial.contentEquals(trainer.entities))
-        }
-        assertEquals(setOf(false, true), directions)
+    fun compactRelationUpdatesMatchFullVocabularyTraining(
+        @TempDir directory: Path,
+    ) {
+        val train = Files.writeString(directory.resolve("train.tsv"), "0\t0\t1\n1\t1\t2\n1\t0\t2\n2\t0\t0\n")
+        val test = Files.writeString(directory.resolve("test.tsv"), "0\t2\t2\n")
+        val settings = RescalRunOptions(rank = 4, batchSize = 2, regularization = 0.01f)
+        val options =
+            EmbeddingRunOptions(
+                "rescal",
+                train.toString(),
+                test = test.toString(),
+                device = Device.cpu(),
+                epochs = 2,
+                seed = 42,
+                rescal = settings,
+            )
+        val weights = mutableListOf<List<FloatArray>>()
+
+        fun train(model: String) =
+            runEmbedding(options.copy(model = model), afterTraining = { block, _ ->
+                weights.add(
+                    listOf("entities", "relations").map {
+                        block.parameters
+                            .get(it)
+                            .array
+                            .toFloatArray()
+                    },
+                )
+            })
+
+        val reference = train("rescal")
+        val optimized = train("fast-rescal")
+
+        assertArrayEquals(weights[0][0], weights[1][0], 1e-6f)
+        assertArrayEquals(weights[0][1], weights[1][1], 1e-6f)
+        assertEquals(reference, optimized)
     }
 
     @Test
-    fun exposesTheFastTrainingOptionsThroughTheCli() {
-        val options =
+    fun bothCliVariantsUseTheSameTrainingSettings() {
+        fun parse(model: String) =
             parseEmbeddingOptions(
-                "--model fast-rescal --embedding-dim 4 --threads 2 --batches-per-epoch 3 --learning-rate 0.02 --margin 0.5"
+                "--model $model --embedding-dim 4 --batch-size 3 --learning-rate 0.02"
                     .split(' ')
                     .toTypedArray(),
-            )
-        assertEquals(FastRescalRunOptions(4, 2, 0.02f, 0.5f, 3), options.fastRescal)
+            ).rescal
+
+        assertEquals(RescalRunOptions(rank = 4, batchSize = 3, learningRate = 0.02f), parse("fast-rescal"))
+        assertEquals(parse("rescal"), parse("fast-rescal"))
     }
 }

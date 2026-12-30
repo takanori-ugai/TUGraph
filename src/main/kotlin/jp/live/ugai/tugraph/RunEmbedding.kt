@@ -5,7 +5,6 @@ import jp.live.ugai.tugraph.demo.AutoSFRunOptions
 import jp.live.ugai.tugraph.demo.CpN3RunOptions
 import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
-import jp.live.ugai.tugraph.demo.FastRescalRunOptions
 import jp.live.ugai.tugraph.demo.FastTransDRunOptions
 import jp.live.ugai.tugraph.demo.FastTransERunOptions
 import jp.live.ugai.tugraph.demo.FastTransHRunOptions
@@ -15,6 +14,7 @@ import jp.live.ugai.tugraph.demo.KGaPRunOptions
 import jp.live.ugai.tugraph.demo.LineaRERunOptions
 import jp.live.ugai.tugraph.demo.PTransERunOptions
 import jp.live.ugai.tugraph.demo.RelationProjectionRunOptions
+import jp.live.ugai.tugraph.demo.RescalRunOptions
 import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.TripleRERunOptions
 import jp.live.ugai.tugraph.demo.defaultFastTransEOptions
@@ -41,7 +41,7 @@ object RunEmbedding {
                 "TransH: [--threads 16] [--embedding-dim 100] [--learning-rate 0.001] [--margin 1] [--batches-per-epoch 100]",
             )
             println(
-                "Fast RESCAL: [--threads 8] [--embedding-dim 100] [--learning-rate 0.01] [--margin 1] [--batches-per-epoch 100]",
+                "RESCAL and Fast RESCAL: [--embedding-dim 100] [--batch-size 1000] [--learning-rate 0.1]",
             )
             println("Fast TransE: [--threads 8] [--embedding-dim 100] [--learning-rate 0.001] [--margin 1] [--batches-per-epoch 1]")
             println(
@@ -137,7 +137,8 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val modelName = model.lowercase()
     val modelOptions =
         when (modelName) {
-            "fast-transe", "transe", "transh", "fast-rescal" -> fastTransEOnly
+            "fast-transe", "transe", "transh" -> fastTransEOnly
+            "rescal", "fast-rescal" -> setOf("--embedding-dim", "--batch-size", "--learning-rate")
             "transr" -> fastTransEOnly + fastTransROnly
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
@@ -349,15 +350,13 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             } else {
                 null
             },
-        fastRescal =
-            if (modelName == "fast-rescal") {
-                val defaults = FastRescalRunOptions()
-                FastRescalRunOptions(
-                    dimension = values["--embedding-dim"]?.toInt() ?: defaults.dimension,
-                    threads = values["--threads"]?.toInt() ?: defaults.threads,
+        rescal =
+            if (modelName in setOf("rescal", "fast-rescal")) {
+                val defaults = RescalRunOptions()
+                RescalRunOptions(
+                    rank = values["--embedding-dim"]?.toLong() ?: defaults.rank,
+                    batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
                     learningRate = values["--learning-rate"]?.toFloat() ?: defaults.learningRate,
-                    margin = values["--margin"]?.toFloat() ?: defaults.margin,
-                    batchesPerEpoch = values["--batches-per-epoch"]?.toInt() ?: defaults.batchesPerEpoch,
                 )
             } else {
                 null

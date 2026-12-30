@@ -86,22 +86,7 @@ class DenseAdagrad(
                 withDefaultState(history, name, weight.device) {
                     weight.manager.zeros(weight.shape, workType, weight.device)
                 }
-            gradWork.mul(gradWork).use { gradSq ->
-                state.addi(gradSq)
-            }
-            val denominator =
-                if (epsilonInsideSqrt) {
-                    state.add(epsilon).use { it.sqrt() }
-                } else {
-                    state.sqrt().use { it.add(epsilon) }
-                }
-            denominator.use { denom ->
-                gradWork.mul(lr).use { scaled ->
-                    scaled.div(denom).use { update ->
-                        weight.subi(update)
-                    }
-                }
-            }
+            applyAdagradStep(weight, gradWork, state, lr, epsilon, epsilonInsideSqrt)
         }
     }
 
@@ -159,5 +144,31 @@ class DenseAdagrad(
          * @return A new Builder instance.
          */
         fun builder(): Builder = Builder()
+    }
+}
+
+internal fun applyAdagradStep(
+    weight: NDArray,
+    gradWork: NDArray,
+    state: NDArray,
+    lr: Float,
+    epsilon: Float,
+    epsilonInsideSqrt: Boolean = false,
+) {
+    gradWork.mul(gradWork).use { gradSq ->
+        state.addi(gradSq)
+    }
+    val denominator =
+        if (epsilonInsideSqrt) {
+            state.add(epsilon).use { it.sqrt() }
+        } else {
+            state.sqrt().use { it.add(epsilon) }
+        }
+    denominator.use { denom ->
+        gradWork.mul(lr).use { scaled ->
+            scaled.div(denom).use { update ->
+                weight.subi(update)
+            }
+        }
     }
 }

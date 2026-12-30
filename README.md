@@ -9,7 +9,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | Model | Scoring method | Example main class | Model ID |
 | --- | --- | --- | --- |
 | [Fast TransE](MODEL_PREDICTION.md#fast-transe) | L1 translation distance with sparse CPU updates | `fast-transe` |
-| [TransD](MODEL_PREDICTION.md#transd) | L1 distance with dynamic relation-space projection | `TestTransDKt` | `fast-rescal` | `--embedding-dim`, `--threads`, `--batches-per-epoch`, `--learning-rate`, `--margin` | Rank and CPU training settings. |
+| [TransD](MODEL_PREDICTION.md#transd) | L1 distance with dynamic relation-space projection | `TestTransDKt` | `rescal`, `fast-rescal` | `--embedding-dim`, `--batch-size`, `--learning-rate` | Rank, requested batch size, and AdaGrad learning rate. |
 | `transd` |
 | [TransR](MODEL_PREDICTION.md#transr) | Translation in relation-specific spaces | `TestTransRKt` | `transr` |
 | [TransH](MODEL_PREDICTION.md#transh) | Relation-hyperplane translation distance | `TestTransHKt` | `transh` |
@@ -17,7 +17,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | HolE | Circular correlation similarity | `TestHolEKt` | `hole` |
 | [BoxE](MODEL_PREDICTION.md#boxe) | Bumped entity points and head/tail relation boxes | `RunEmbedding` | `boxe` |
 | [RESCAL](MODEL_PREDICTION.md#rescal) | Shared entities and full bilinear relation matrices | `RunEmbedding` | `rescal` |
-| [Fast RESCAL](MODEL_PREDICTION.md#fast-rescal) | Bilinear scoring with sampled CPU SGD | `RunEmbedding` | `fast-rescal` |
+| [Fast RESCAL](MODEL_PREDICTION.md#fast-rescal) | Bilinear scoring with relation-row updates | `RunEmbedding` | `fast-rescal` |
 | [DistMult](MODEL_PREDICTION.md#distmult) | Bilinear similarity | `TestDistMultKt` | `distmult` |
 | DistMult (128 dimensions) | Bilinear similarity | Shared runner | `distmult-128` |
 | [DistMult with Matryoshka training](MODEL_PREDICTION.md#distmult-with-matryoshka-training) | Nested 16-, 32-, 64-, and 128-dimensional embeddings | Shared runner | `distmult-matryoshka` |

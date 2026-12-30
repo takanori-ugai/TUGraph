@@ -90,14 +90,31 @@ class Rescal(
         targets: Set<RescalTarget>,
         penalty: Float,
     ): NDList {
+        val entityTable = store.getValue(entities, triples.device, training)
+        val relationTable = store.getValue(relations, triples.device, training)
+        return scoreTables(triples, entityTable, relationTable, targets, penalty)
+    }
+
+    /** The relation IDs in [triples] address the compact batch relation table. */
+    internal fun trainingScores(
+        triples: NDArray,
+        entityTable: NDArray,
+        relationTable: NDArray,
+    ): NDList = scoreTables(triples, entityTable, relationTable, trainingTargets, regularization)
+
+    private fun scoreTables(
+        triples: NDArray,
+        entityTable: NDArray,
+        relationTable: NDArray,
+        targets: Set<RescalTarget>,
+        penalty: Float,
+    ): NDList {
         val shape = triples.shape
         require(shape.dimension() == 2 && shape[1] == TRIPLE) { "Expected a batch of triples, got $shape." }
         val batch = shape[0]
         val parent = triples.manager
         return parent.newSubManager().use { scope ->
             scope.tempAttachAll(triples)
-            val entityTable = store.getValue(entities, triples.device, training)
-            val relationTable = store.getValue(relations, triples.device, training)
             val head = entityTable.get(triples.get(NDIndex(":, 0"))).also { it.attach(scope) }
             val tail = entityTable.get(triples.get(NDIndex(":, 2"))).also { it.attach(scope) }
             val relation = relationTable.get(triples.get(NDIndex(":, 1"))).also { it.attach(scope) }.reshape(batch, rank, rank)
