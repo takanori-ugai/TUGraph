@@ -50,7 +50,7 @@ abstract class TripleScoringBlock(
                 .build(),
         )
 
-    final override fun forwardInternal(
+    override fun forwardInternal(
         parameterStore: ParameterStore,
         inputs: NDList,
         training: Boolean,

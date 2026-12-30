@@ -202,6 +202,20 @@ default margin, sampling temperature, and softplus beta are 15, 1, and 1.25. See
 The defaults are 200 dimensions, 128 negatives per positive, and 128 triples per batch. Configure them
 with `--embedding-dim`, `--negatives`, and `--batch-size`, or pass `LineaRERunOptions` to the Kotlin runner.
 
+### Fast LineaRE
+
+Use `--model fast-lineare` to reuse the fixed entity and relation terms
+across the positive and negative scores when a batch corrupts one side.
+Fast LineaRE uses the same initialization, negative sampling, loss,
+regularization, and Adam updates as LineaRE. Batches containing
+corruptions on both sides use ordinary triple scoring. Both variants
+accept the same CLI settings and report the same link prediction metrics.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model fast-lineare --train train.tsv --test test.tsv --embedding-dim 200 --epochs 20 --device gpu:0 --seed 42"
+```
+
 ## PTransE link prediction
 
 PTransE extracts one- and two-step relation paths from training facts and their inverse edges.

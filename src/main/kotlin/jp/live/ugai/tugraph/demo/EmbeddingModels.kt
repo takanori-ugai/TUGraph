@@ -20,7 +20,6 @@ import jp.live.ugai.tugraph.HYPERCOMPLEX_ADAM_LEARNING_RATE
 import jp.live.ugai.tugraph.HolE
 import jp.live.ugai.tugraph.HyperComplEx
 import jp.live.ugai.tugraph.LEARNING_RATE
-import jp.live.ugai.tugraph.LineaRE
 import jp.live.ugai.tugraph.QuatE
 import jp.live.ugai.tugraph.RotatE
 import jp.live.ugai.tugraph.TransD
@@ -48,7 +47,6 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
         "complex" to { e, r -> ComplEx(e, r, DIMENSION) },
         "hole" to { e, r -> HolE(e, r) },
         "boxe" to { e, r -> BoxE(e, r) },
-        "lineare" to { e, r -> LineaRE(e, r) },
         "distmult" to { e, r -> DistMult(e, r, 100) },
         "distmult-128" to { e, r -> DistMult(e, r, 128) },
         "distmult-matryoshka" to { e, r -> DistMult(e, r, 128) },
@@ -64,7 +62,7 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
 
 /** Models trained as blocks that predict one scalar per input triple. */
 internal val tripleTeacherModels: Set<String>
-    get() = blockFactories.keys + fastTransEModels + setOf("rotate-matryoshka", "quate-matryoshka")
+    get() = blockFactories.keys + fastTransEModels + setOf("rotate-matryoshka", "quate-matryoshka", "lineare", "fast-lineare")
 
 /** Model names accepted by the common runner. */
 val embeddingModels: Set<String> get() =

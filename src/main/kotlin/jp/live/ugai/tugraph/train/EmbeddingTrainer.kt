@@ -396,6 +396,7 @@ class EmbeddingTrainer(
         val end: Int,
         val positives: LongArray,
         val negatives: LongArray,
+        val lineare: LineaREDirectionalBatch?,
     )
 
     private fun prepareBatch(
@@ -434,7 +435,13 @@ class EmbeddingTrainer(
                         )
                 }
             }
-        return PreparedBatch(start, end, positives, negatives)
+        val lineare =
+            if ((plan.adapter.block as? LineaRE)?.reuseDirectionalScores == true) {
+                LineaREDirectionalBatch.pack(positives, negatives, plan.numNegatives)
+            } else {
+                null
+            }
+        return PreparedBatch(start, end, positives, negatives, lineare)
     }
 
     private fun trainEpoch(
@@ -558,7 +565,9 @@ class EmbeddingTrainer(
         var batchLossSum = 0f
         manager.newSubManager().use { batchManager ->
             val sample = batchManager.create(positives, Shape(positives.size / TRIPLE, TRIPLE))
-            val negativeSample = batchManager.create(negatives, Shape(negatives.size / TRIPLE, TRIPLE))
+            val negativeSample by lazy(LazyThreadSafetyMode.NONE) {
+                batchManager.create(negatives, Shape(negatives.size / TRIPLE, TRIPLE))
+            }
             trainer.newGradientCollector().use { gc ->
                 if (plan.adapter is HyperComplExAdapter) {
                     val hyperBlock = plan.adapter.block
@@ -628,7 +637,10 @@ class EmbeddingTrainer(
                         lossResult.negScores.close()
                     }
                 } else {
-                    scoreBatch(plan, sample, negativeSample, training = true).use { f0 ->
+                    val scores =
+                        batch.lineare?.let { trainer.forward(it.inputs(batchManager)) }
+                            ?: scoreBatch(plan, sample, negativeSample, training = true)
+                    scores.use { f0 ->
                         f0.forEach { it.attach(batchManager) }
                         val pos = f0[0]
                         val neg =

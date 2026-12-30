@@ -17,6 +17,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | HolE | Circular correlation similarity | `TestHolEKt` | `hole` |
 | [BoxE](MODEL_PREDICTION.md#boxe) | Bumped entity points and head/tail relation boxes | `RunEmbedding` | `boxe` |
 | [RESCAL](MODEL_PREDICTION.md#rescal) | Shared entities and full bilinear relation matrices | `RunEmbedding` | `rescal` |
+| [Fast LineaRE](MODEL_PREDICTION.md#fast-lineare) | Directional reuse of entity and relation terms | `RunEmbedding` | `fast-lineare` |
 | [Fast RESCAL](MODEL_PREDICTION.md#fast-rescal) | Bilinear scoring with relation-row updates | `RunEmbedding` | `fast-rescal` |
 | [DistMult](MODEL_PREDICTION.md#distmult) | Bilinear similarity | `TestDistMultKt` | `distmult` |
 | DistMult (128 dimensions) | Bilinear similarity | Shared runner | `distmult-128` |

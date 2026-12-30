@@ -63,7 +63,7 @@ object RunEmbedding {
             println(
                 "PTransE: [--ptranse-composition add|mul|rnn] [--embedding-dim 100] [--batch-size 512] [--learning-rate 0.001] [--ptranse-rerank 500]",
             )
-            println("LineaRE: [--embedding-dim 200] [--negatives 128] [--batch-size 128]")
+            println("LineaRE and Fast LineaRE: [--embedding-dim 200] [--negatives 128] [--batch-size 128]")
             println("Models: ${embeddingModels.joinToString()}")
             return
         }
@@ -150,7 +150,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "transd" -> fastTransEOnly + setOf("--relation-dim", "--transd-init-transe")
             "hitter" -> setOf("--hitter-profile")
             "ptranse" -> ptranseOnly
-            "lineare" -> lineareOnly
+            "lineare", "fast-lineare" -> lineareOnly
             else -> emptySet()
         }
     require(values.keys.all { it in shared || it in modelOptions }) { "Invalid options for model $model." }
@@ -379,7 +379,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                 null
             },
         lineare =
-            if (modelName == "lineare") {
+            if (modelName in setOf("lineare", "fast-lineare")) {
                 val defaults = LineaRERunOptions()
                 LineaRERunOptions(
                     dimension = values["--embedding-dim"]?.toLong() ?: defaults.dimension,

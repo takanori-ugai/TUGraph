@@ -1,11 +1,13 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.ndarray.NDArray
+import ai.djl.ndarray.NDList
 import ai.djl.training.ParameterStore
 import ai.djl.training.initializer.Initializer
 import ai.djl.training.initializer.UniformInitializer
 import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
+import ai.djl.util.PairList
 import jp.live.ugai.tugraph.train.distanceNegativeSamplingLoss
 import kotlin.math.sqrt
 
@@ -31,12 +33,44 @@ class LineaRE(
         require(learningRate.isFinite() && learningRate > 0f)
     }
 
+    internal var reuseDirectionalScores = false
+
     private val headSlopes = weight("headSlopes", numRelations, dimension).also { it.initializer = Initializer.ZEROS }
     private val tailSlopes = weight("tailSlopes", numRelations, dimension).also { it.initializer = Initializer.ZEROS }
 
     init {
         entities.initializer = UniformInitializer(sqrt(6.0 / (numEntities.toDouble() + dimension)).toFloat())
         relations.initializer = UniformInitializer(sqrt(6.0 / (numRelations.toDouble() + dimension)).toFloat())
+    }
+
+    override fun forwardInternal(
+        parameterStore: ParameterStore,
+        inputs: NDList,
+        training: Boolean,
+        params: PairList<String, Any>?,
+    ): NDList {
+        if (!reuseDirectionalScores || !training || inputs.size != 3 || inputs[0].shape.dimension() != 1) {
+            return super.forwardInternal(parameterStore, inputs, training, params)
+        }
+        val relationIds = inputs[0]
+        val parent = relationIds.manager
+        return parent.newSubManager().use { scope ->
+            val device = relationIds.device
+            val table = parameterStore.getValue(entities, device, true)
+            val head = table.get(inputs[1]).also { it.attach(scope) }
+            val tail = table.get(inputs[2]).also { it.attach(scope) }
+            val headSlope = parameterStore.getValue(headSlopes, device, true).get(relationIds).also { it.attach(scope) }
+            val tailSlope = parameterStore.getValue(tailSlopes, device, true).get(relationIds).also { it.attach(scope) }
+            val bias = parameterStore.getValue(relations, device, true).get(relationIds).also { it.attach(scope) }
+            val distances =
+                head
+                    .mul(headSlope.expandDims(1))
+                    .add(bias.expandDims(1))
+                    .sub(tail.mul(tailSlope.expandDims(1)))
+                    .abs()
+                    .sum(intArrayOf(2))
+            NDList(distances.get(":, 0"), distances.get(":, 1:").reshape(-1)).also { it.attach(parent) }
+        }
     }
 
     override fun score(

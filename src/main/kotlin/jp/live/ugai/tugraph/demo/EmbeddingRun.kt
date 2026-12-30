@@ -186,7 +186,7 @@ internal fun runEmbedding(
     require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
     require(options.fastTransE == null || modelName in fastTransEModels) { "Fast TransE options require model fast-transe." }
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
-    require(options.lineare == null || modelName == "lineare") { "LineaRE options require model lineare." }
+    require(options.lineare == null || modelName in setOf("lineare", "fast-lineare")) { "LineaRE options require a LineaRE model." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
     require(options.fastTransH == null || modelName == "transh") { "Fast TransH options require model transh." }
     require(options.fastTransD == null || modelName == "transd") { "Fast TransD options require model transd." }
@@ -279,15 +279,14 @@ internal fun runEmbedding(
                 TransR(data.numEntities, data.numRelations, fastTransR.dimension.toLong(), fastTransR.relationDimension.toLong())
             } else if (fastTransE != null) {
                 TransE(data.numEntities, data.numRelations, fastTransE.dimension.toLong())
+            } else if (modelName in setOf("lineare", "fast-lineare")) {
+                val settings = options.lineare ?: LineaRERunOptions()
+                LineaRE(data.numEntities, data.numRelations, settings.dimension, settings.numNegatives, settings.batchSize)
+                    .also { it.reuseDirectionalScores = modelName == "fast-lineare" }
             } else if (modelName == "rotate-matryoshka") {
                 RotatE(data.numEntities, data.numRelations, DIMENSION, matryoshka = options.rotateMatryoshka ?: RotatEMatryoshkaOptions())
             } else if (rotateSettings == null) {
-                val lineare = options.lineare
-                if (lineare != null) {
-                    LineaRE(data.numEntities, data.numRelations, lineare.dimension, lineare.numNegatives, lineare.batchSize)
-                } else {
-                    createEmbeddingBlock(modelName, data.numEntities, data.numRelations)
-                }
+                createEmbeddingBlock(modelName, data.numEntities, data.numRelations)
             } else {
                 require(modelName == "rotate" && rotateSettings.learningRate.isFinite() && rotateSettings.learningRate > 0f)
                 RotatE(
