@@ -6,6 +6,7 @@ import jp.live.ugai.tugraph.demo.CompGCNRunOptions
 import jp.live.ugai.tugraph.demo.CpN3RunOptions
 import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.FastTransERunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
 import jp.live.ugai.tugraph.demo.LineaRERunOptions
@@ -166,6 +167,7 @@ class SharedEmbeddingCliTest {
         val cases =
             listOf(
                 common,
+                common.copy(model = "fast-transe", fastTransE = FastTransERunOptions(dimension = 8, threads = 2)),
                 common.copy(model = "distmult-matryoshka"),
                 common.copy(model = "rotate-matryoshka", rotateMatryoshka = RotatEMatryoshkaOptions(evaluatePrefix = true)),
                 common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),

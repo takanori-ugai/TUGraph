@@ -71,6 +71,7 @@ internal val tripleTeacherModels: Set<String>
 val embeddingModels: Set<String> get() =
     tripleTeacherModels +
         setOf(
+            "fast-transe",
             "kgap",
             "customize",
             "tucker",

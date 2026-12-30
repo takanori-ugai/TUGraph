@@ -68,6 +68,7 @@ data class EmbeddingRunOptions(
     val cpN3: CpN3RunOptions? = null,
     val modelOutput: Path? = null,
     val modelInput: Path? = null,
+    val fastTransE: FastTransERunOptions? = null,
 )
 
 /** Settings that control LineaRE model size and negative batches. */
@@ -178,6 +179,7 @@ internal fun runEmbedding(
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
     require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
+    require(options.fastTransE == null || modelName == "fast-transe") { "Fast TransE options require model fast-transe." }
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
     require(options.lineare == null || modelName == "lineare") { "LineaRE options require model lineare." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
@@ -191,6 +193,10 @@ internal fun runEmbedding(
                 options.test?.let { path -> loadSplit(manager, path, options.format) },
             )
         when (modelName) {
+            "fast-transe" -> {
+                return@use runFastTransE(manager, data, options, reportTraining, afterTraining)
+            }
+
             "kgap" -> {
                 return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
             }

@@ -9,6 +9,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | Model | Scoring method | Example main class | Model ID |
 | --- | --- | --- | --- |
 | [TransE](MODEL_PREDICTION.md#transe) | Translation distance | `Test6Kt` (default), `TestTransEKt` (TSV dataset) | `transe` |
+| [Fast TransE](MODEL_PREDICTION.md#fast-transe) | L1 translation distance with sparse CPU updates | `fast-transe` |
 | TransD | Dynamic relation-space projection and translation distance | `TestTransDKt` | `transd` |
 | [TransR](MODEL_PREDICTION.md#transr) | Translation in relation-specific spaces | `TestTransRKt` | `transr` |
 | TransH | Relation-hyperplane translation distance | `TestTransHKt` | `transh` |
@@ -119,6 +120,8 @@ callers can explicitly opt in to mixed-precision scoring.
 | Model ID | Option | Value or default |
 | --- | --- | --- |
 | `transd` | `--transd-init-transe` | TransE checkpoint path for initializing a new TransD training run. Use it without `--model-input`. |
+| [`fast-transe`](MODEL_PREDICTION.md#fast-transe) | `--threads`, `--embedding-dim` | CPU worker count and embedding width. Defaults to 8 and 100. |
+| [`fast-transe`](MODEL_PREDICTION.md#fast-transe) | `--learning-rate`, `--margin` | Online SGD step size and pairwise margin. Defaults to 0.001 and 1. |
 | [`autosf`](MODEL_PREDICTION.md#autosf) | `--autosf-profile` | `fb15k` (default), `fb15k-237`, `wn18`, `wn18rr`, or `yago3-10`. |
 | [`autosf`](MODEL_PREDICTION.md#autosf) | `--autosf-dimension` | Total embedding width, a positive multiple of four. Defaults to the profile's width. |
 | [`autosf`](MODEL_PREDICTION.md#autosf) | `--batch-size` | Positive integer. Defaults to the profile's batch size. |

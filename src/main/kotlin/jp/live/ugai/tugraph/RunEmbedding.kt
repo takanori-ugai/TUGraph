@@ -5,6 +5,7 @@ import jp.live.ugai.tugraph.demo.AutoSFRunOptions
 import jp.live.ugai.tugraph.demo.CpN3RunOptions
 import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.FastTransERunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
 import jp.live.ugai.tugraph.demo.LineaRERunOptions
@@ -26,6 +27,7 @@ object RunEmbedding {
                     "[--format csv|tsv] [--epochs <n>] [--device cpu|gpu:0] [--rank raw|filtered] " +
                     "[--parallel-eval true|false] [--seed <int>] [--model-input <path>] [--model-output <path>]",
             )
+            println("Fast TransE: [--threads 8] [--embedding-dim 100] [--learning-rate 0.001] [--margin 1]")
             println("TransD: [--transd-init-transe <path>]")
             println("CustomizE: [--dimensions 64,128,256,512,768] [--batch-size 512]")
             println(
@@ -95,8 +97,10 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val pairREOnly = setOf("--pairre-dimension", "--batch-size")
     val tripleREOnly = setOf("--triplere-variant", "--triplere-dimension", "--batch-size")
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
+    val fastTransEOnly = setOf("--threads", "--embedding-dim", "--learning-rate", "--margin")
     val specialized =
-        kgapOnly + customizEOnly + ptranseOnly + lineareOnly + cpN3Only + mrlOnly + pairREOnly + tripleREOnly + autosfOnly +
+        kgapOnly + customizEOnly + fastTransEOnly + ptranseOnly + lineareOnly + cpN3Only + mrlOnly + pairREOnly + tripleREOnly +
+            autosfOnly +
             setOf("--batch-size", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
@@ -112,6 +116,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val modelName = model.lowercase()
     val modelOptions =
         when (modelName) {
+            "fast-transe" -> fastTransEOnly
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
             "rotate-matryoshka" -> mrlOnly
@@ -262,6 +267,18 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         pairre = pairre,
         triplere = triplere,
         autosf = autosf,
+        fastTransE =
+            if (modelName == "fast-transe") {
+                val defaults = FastTransERunOptions()
+                FastTransERunOptions(
+                    dimension = values["--embedding-dim"]?.toInt() ?: defaults.dimension,
+                    threads = values["--threads"]?.toInt() ?: defaults.threads,
+                    learningRate = values["--learning-rate"]?.toFloat() ?: defaults.learningRate,
+                    margin = values["--margin"]?.toFloat() ?: defaults.margin,
+                )
+            } else {
+                null
+            },
         modelOutput = modelOutput?.let(Path::of),
         modelInput = values["--model-input"]?.let(Path::of),
         transdInitTransE = values["--transd-init-transe"]?.let(Path::of),

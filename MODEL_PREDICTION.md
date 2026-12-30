@@ -40,6 +40,49 @@ To enable TransE early stopping, pass separate training and validation TSV files
 
 This mode checks raw mean head/tail rank on the validation file every 5 epochs, stops after 5 checks without improvement, and restores the embeddings with the lowest validation mean rank. Training is capped at 1,000 epochs. The original TransE paper specifies the metric and cap. The check interval and patience are implementation defaults.
 
+## Fast TransE
+
+Fast TransE follows [Fast-TransX](https://github.com/thunlp/Fast-TransX/tree/master/transE)
+with L1 distance, pairwise margin loss, and one filtered head or tail corruption
+per sampled positive. Each epoch draws as many positives as there are training
+rows, with replacement. A training step updates and projects only the affected rows.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model fast-transe --train train.tsv --test test.tsv --device cpu --epochs 20 --threads 8 --seed 42"
+```
+
+CPU workers share two FP32 arrays and lock the rows involved in an update in a
+consistent order. Parallel updates may run in a different order between runs.
+Use `--threads 1` with a fixed `--seed` for repeatable training. After training,
+DJL uses the learned weights for the same head and tail ranking evaluator as
+TransE. `--device` selects the DJL device for evaluation and model parameters.
+Validation and test splits are evaluated after the final epoch. Use
+`--model-output` to save, or `--model-input` and the same `--embedding-dim`
+to restore a checkpoint.
+
+### CPU benchmark
+
+The sample selected 20,000 training triples and 256 test triples independently from
+the FB15k splits, using Python's `random.Random(42).sample`. All runs used 200
+dimensions and two epochs on an Intel Xeon w5-3535X. The Kotlin runs used JDK 21,
+`OMP_NUM_THREADS=4`, and seed 42. The table gives the median of three runs after
+one warm-up. Training time includes data preparation and weight initialization.
+For Kotlin, link prediction starts after training and uses filtered ranking.
+
+| Implementation | Training and setup (s) | Link prediction (s) |
+| --- | ---: | ---: |
+| TUGraph `main` (`6538850`), TransE | 0.476 | 1.242 |
+| Kotlin Fast TransE, 1 worker | 0.493 | 1.271 |
+| Kotlin Fast TransE, 8 workers | 0.385 | 1.266 |
+| Fast-TransX `master` (C++), 8 workers | 8.627 | 0.117 |
+
+The C++ training time includes its rejection-sampled initialization. In a
+separately timed C++ run, the update loop took 0.017 s. Its evaluator loads
+the checkpoint before timing and computes raw, filtered, and type-constrained
+ranks in one pass. The implementations use different update schedules and
+initializers, so these timings compare runtime for the same workload size.
+
 ## DistMult
 
 To run the DistMult FB15k protocol, provide three disjoint TSV splits in head, relation, tail order using the same ID mapping for all splits.
