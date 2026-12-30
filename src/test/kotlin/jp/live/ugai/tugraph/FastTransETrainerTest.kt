@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import kotlin.math.sqrt
+import kotlin.math.abs
 
 class FastTransETrainerTest {
     @Test
@@ -26,21 +26,26 @@ class FastTransETrainerTest {
     }
 
     @Test
-    fun initializesBothTablesFromUniformRowsAndNormalizesThem() {
+    fun initializesWithTheFastTransXDistributionAndProjectsOnlyEntityRows() {
         val rows = listOf(TripleKey(0, 0, 1))
-        val settings = FastTransERunOptions(dimension = 4, threads = 1)
-        val trainer = FastTransETrainer(rows, 2, 1, settings, 42)
+        val settings = FastTransERunOptions(dimension = 1, threads = 1)
+        val trainer = FastTransETrainer(rows, 8, 1, settings, 42)
         val random = java.util.Random(42)
-        val bound = 6.0 / sqrt(settings.dimension.toDouble())
-        for (table in listOf(trainer.relations, trainer.entities)) {
-            for (offset in table.indices step settings.dimension) {
-                val uniform = FloatArray(settings.dimension) { ((2.0 * random.nextDouble() - 1.0) * bound).toFloat() }
-                val uniformNorm = sqrt(uniform.sumOf { it.toDouble() * it })
-                val actual = table.copyOfRange(offset, offset + settings.dimension)
-                assertEquals(1.0, actual.sumOf { it.toDouble() * it }, 1e-6)
-                assertArrayEquals(FloatArray(uniform.size) { (uniform[it] / uniformNorm).toFloat() }, actual, 1e-6f)
-            }
+
+        fun draw(): Float {
+            var sample: Double
+            do {
+                sample = random.nextGaussian()
+            } while (abs(sample) > 6.0)
+            return sample.toFloat()
         }
+
+        val relation = draw()
+        val entityDraws = FloatArray(8) { draw() }
+        assertTrue(abs(relation) > 1f)
+        assertTrue(entityDraws.any { abs(it) > 1f })
+        assertArrayEquals(floatArrayOf(relation), trainer.relations, 0f)
+        assertArrayEquals(FloatArray(8) { entityDraws[it].coerceIn(-1f, 1f) }, trainer.entities, 1e-6f)
     }
 
     @Test

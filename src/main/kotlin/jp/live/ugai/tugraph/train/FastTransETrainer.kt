@@ -30,7 +30,10 @@ internal class FastTransETrainer(
     private val locks = Array(4096) { ReentrantLock() }
     private val initialization = java.util.Random(seed.toLong())
     val relations = initialize(relationCount)
-    val entities = initialize(entityCount)
+    val entities =
+        initialize(entityCount).also { table ->
+            for (offset in table.indices step width) project(table, offset)
+        }
     private val samples: List<Sample>
     private val updatesPerWorker = triples.size / options.batchesPerEpoch / options.threads + 1
     internal val updatesPerEpoch = Math.multiplyExact(options.batchesPerEpoch.toLong() * options.threads, updatesPerWorker.toLong())
@@ -56,10 +59,13 @@ internal class FastTransETrainer(
 
     private fun initialize(rows: Int): FloatArray {
         val bound = 6.0 / sqrt(width.toDouble())
+        // Same truncated normal law as Fast-TransX, sampled directly from the normal.
         return FloatArray(Math.multiplyExact(rows, width)) {
-            ((2.0 * initialization.nextDouble() - 1.0) * bound).toFloat()
-        }.also { table ->
-            for (offset in table.indices step width) project(table, offset, unitNorm = true)
+            var value: Double
+            do {
+                value = initialization.nextGaussian() / width
+            } while (abs(value) > bound)
+            value.toFloat()
         }
     }
 
@@ -165,13 +171,10 @@ internal class FastTransETrainer(
     private fun project(
         table: FloatArray,
         offset: Int,
-        unitNorm: Boolean = false,
     ) {
         var normSquared = 0f
         for (i in offset until offset + width) normSquared += table[i] * table[i]
-        if (unitNorm && normSquared == 0f) {
-            table[offset] = 1f
-        } else if (unitNorm || normSquared > 1f) {
+        if (normSquared > 1f) {
             val inverseNorm = 1f / sqrt(normSquared)
             for (i in offset until offset + width) table[i] *= inverseNorm
         }

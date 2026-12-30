@@ -51,10 +51,11 @@ Use `--batches-per-epoch` to set the number of batches (default 1).
 The sampler selects a uniform rank among eligible corruptions and uses binary
 search over sorted known IDs to recover the entity ID.
 Each update projects only the affected rows.
-Initialization follows [TransE Algorithm 1](https://proceedings.neurips.cc/paper_files/paper/2013/file/1cecc7a77928ca8133fa24680a88d2f9-Paper.pdf).
-Each coordinate is drawn uniformly from `[-6 / sqrt(d), 6 / sqrt(d)]`.
-Relation rows are L2-normalized at initialization and entity rows are
-L2-normalized before the first training update.
+Initialization follows Fast-TransX. Each coordinate is drawn from a zero-mean
+normal distribution with standard deviation `1 / d`, truncated at
+`±6 / sqrt(d)`. The Kotlin trainer draws directly from the normal
+distribution and rejects out-of-range values. Entity rows outside the unit L2
+ball are projected onto it at initialization. Relation rows are left as drawn.
 
 ```sh
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
@@ -82,14 +83,13 @@ For Kotlin, link prediction starts after training and uses filtered ranking.
 | Implementation | Training and setup (s) | Link prediction (s) |
 | --- | ---: | ---: |
 | TUGraph `main` (`6538850`), TransE | 0.439 | 1.289 |
-| Kotlin Fast TransE, 1 worker | 0.315 | 1.317 |
-| Kotlin Fast TransE, 8 workers | 0.199 | 1.275 |
+| Kotlin Fast TransE, 1 worker | 0.504 | 1.331 |
+| Kotlin Fast TransE, 8 workers | 0.362 | 1.261 |
 | Fast-TransX `master` (C++), 8 workers | 8.571 | 0.116 |
 | Fast-TransX C++ with uniform initialization and initial L2 normalization, 8 workers | 0.090 | 0.123 |
 
 The original C++ training time includes its rejection-sampled initialization.
-For the second C++ run, only initialization was changed to the same uniform
-distribution and initial L2 normalization as Kotlin Fast TransE. The C++ update
+The separate uniform C++ run uses the previous Kotlin initialization protocol. The C++ update
 loop took 0.017 s with the original initialization and 0.016 s with uniform
 initialization. The native evaluator loads the checkpoint before timing and
 computes raw, filtered, and type-constrained ranks in one pass. The table
@@ -106,8 +106,10 @@ each run. These results measure early training on the benchmark subset.
 | Implementation | Head MRR | Tail MRR | Overall MRR | Hits@1 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | TUGraph `main`, TransE | 0.00797 | 0.01822 | 0.01301 | 0.39% | 3.12% | 8.59% |
-| Kotlin Fast TransE, 1 worker | 0.00723 | 0.01704 | 0.01214 | 0.39% | 2.73% | 7.03% |
-| Kotlin Fast TransE, 8 workers | 0.00749 | 0.01612 | 0.01181 | 0.39% | 2.54% | 7.03% |
+| Kotlin Fast TransE, 1 worker, previous uniform initialization | 0.00723 | 0.01704 | 0.01214 | 0.39% | 2.73% | 7.03% |
+| Kotlin Fast TransE, 8 workers, previous uniform initialization | 0.00749 | 0.01612 | 0.01181 | 0.39% | 2.54% | 7.03% |
+| Kotlin Fast TransE, 1 worker | 0.07521 | 0.13838 | 0.10680 | 6.05% | 18.95% | 30.47% |
+| Kotlin Fast TransE, 8 workers | 0.06821 | 0.13771 | 0.10437 | 6.25% | 19.14% | 30.08% |
 | Fast-TransX C++, original initialization | 0.07632 | 0.12944 | 0.10288 | 6.05% | 18.36% | 29.30% |
 | Fast-TransX C++, uniform initialization and initial L2 normalization | 0.00784 | 0.01702 | 0.01216 | 0.39% | 3.12% | 7.23% |
 
