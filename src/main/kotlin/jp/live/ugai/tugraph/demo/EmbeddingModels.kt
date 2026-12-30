@@ -42,7 +42,6 @@ import jp.live.ugai.tugraph.train.DenseAdagrad
 
 private val blockFactories: Map<String, (Long, Long) -> Block> =
     mapOf(
-        "transe" to { e, r -> TransE(e, r, DIMENSION) },
         "transd" to { e, r -> TransD(e, r) },
         "transr" to { e, r -> TransR(e, r, DIMENSION) },
         "transh" to { e, r -> TransH(e, r) },
@@ -65,13 +64,12 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
 
 /** Models trained as blocks that predict one scalar per input triple. */
 internal val tripleTeacherModels: Set<String>
-    get() = blockFactories.keys + setOf("rotate-matryoshka", "quate-matryoshka")
+    get() = blockFactories.keys + fastTransEModels + setOf("rotate-matryoshka", "quate-matryoshka")
 
 /** Model names accepted by the common runner. */
 val embeddingModels: Set<String> get() =
     tripleTeacherModels +
         setOf(
-            "fast-transe",
             "kgap",
             "customize",
             "tucker",

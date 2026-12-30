@@ -35,7 +35,7 @@ internal fun saveModelOutput(
     block: Block,
 ) {
     val path = options.modelOutput ?: return
-    if (block is TransE) {
+    if (block is TransE && options.model.equals("transe", ignoreCase = true)) {
         saveTransECheckpoint(block, path, data.train.inputList)
     } else {
         writeEmbeddingCheckpoint(path, options.model.lowercase(), data, block::saveParameters)
@@ -88,7 +88,7 @@ internal fun loadTeacherCheckpoint(
     DataInputStream(BufferedInputStream(Files.newInputStream(path))).use { input ->
         val magic = input.readInt()
         if (magic != TEACHER_MAGIC) {
-            require(model == "transe" && block is TransE) { "Expected a TUGraph model checkpoint." }
+            require(model in fastTransEModels && block is TransE) { "Expected a TUGraph model checkpoint." }
             block.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
             withTransECheckpoint(manager, path, data.train.inputList) { entities, relations ->
                 require(entities.shape == block.getEntities().shape && relations.shape == block.getEdges().shape) {
@@ -126,7 +126,10 @@ private fun readEmbeddingHeader(
     data: EmbeddingDataset,
 ) {
     require(input.readInt() == TEACHER_VERSION) { "Unsupported model checkpoint version." }
-    require(input.readUTF() == model) { "The model checkpoint does not match --model $model." }
+    val storedModel = input.readUTF()
+    require(storedModel == model || (storedModel in fastTransEModels && model in fastTransEModels)) {
+        "The model checkpoint does not match --model $model."
+    }
     val entities = input.readLong()
     val relations = input.readLong()
     require(entities == data.numEntities && relations == data.numRelations) {

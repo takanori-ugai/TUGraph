@@ -8,7 +8,6 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 
 | Model | Scoring method | Example main class | Model ID |
 | --- | --- | --- | --- |
-| [TransE](MODEL_PREDICTION.md#transe) | Translation distance | `Test6Kt` (default), `TestTransEKt` (TSV dataset) | `transe` |
 | [Fast TransE](MODEL_PREDICTION.md#fast-transe) | L1 translation distance with sparse CPU updates | `fast-transe` |
 | TransD | Dynamic relation-space projection and translation distance | `TestTransDKt` | `transd` |
 | [TransR](MODEL_PREDICTION.md#transr) | Translation in relation-specific spaces | `TestTransRKt` | `transr` |
@@ -62,11 +61,11 @@ Compile the Kotlin sources.
 ./gradlew compileKotlin
 ```
 
-Train TransE with the common CLI on the bundled `data/sample.csv` dataset.
+Train Fast TransE with the common CLI on the bundled `data/sample.csv` dataset.
 
 ```sh
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
-  --args="--model transe --epochs 10 --device cpu"
+  --args="--model fast-transe --epochs 10 --device cpu"
 ```
 
 The [test.sh](test.sh) script runs a series of eight embedding model demos.
@@ -96,7 +95,7 @@ To list the available models and options, run:
 | --- | --- | --- |
 | `--model` | Model ID, such as `transe`, `complex`, or `rotate` | Required. |
 | `--train` | Training file path | `data/sample.csv`. |
-| `--valid` | Validation file path | Optional. TransE can use this split for early stopping, and RotatE uses it to select the best checkpoint. |
+| `--valid` | Validation file path | Optional. RotatE uses it to select the best checkpoint. |
 | `--test` | Test file path | Optional. |
 | `--format` | `csv` or `tsv` | Inferred per file. A `.csv` extension selects CSV, while other extensions select whitespace-separated input. An explicit value applies to all splits. |
 | `--epochs` | Positive integer | 30 by default, 15 prompt epochs for KGaP, 20 for CustomizE, and 300 or 500 for HittER depending on the profile. |
@@ -156,8 +155,9 @@ For example, the following command trains ComplEx and writes its checkpoint.
   --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --model-output build/models/complex.params"
 ```
 
-For TransE, use `--model transe --model-output build/models/transe.params`.
-TransD can use that checkpoint via `--transd-init-transe build/models/transe.params`.
+For TransD warm starts, train Fast TransE through its `transe` compatibility alias
+and use `--model-output build/models/transe.params`. This alias defaults to
+200 dimensions and exports in the format read by `--transd-init-transe`.
 In Kotlin, set `EmbeddingRunOptions.modelOutput` to save or `EmbeddingRunOptions.transdInitTransE`
 to initialize TransD. Use the same numeric training triples and entity and relation ID mapping.
 The training fingerprint is insensitive to row order.
@@ -228,7 +228,7 @@ Kotlin applications compiled against an earlier TUGraph JAR should be rebuilt wi
 The embedding models consume triples in `(head, relation, tail)` order, using non-negative integer IDs for entities and relations.
 
 - [data/sample.csv](data/sample.csv) is the headerless CSV dataset used by most model demos. `CsvToNdarray` reads it as an array of shape `(number of triples, 3)`.
-- [data/ex/train2id-hrt.txt](data/ex/train2id-hrt.txt) is the dataset used by `TestTransEKt`. `TsvToNdarray` reads whitespace-separated triples in the same order and skips an optional single-integer count header by default.
+- [data/ex/train2id-hrt.txt](data/ex/train2id-hrt.txt) can be passed to `RunEmbedding --model fast-transe --train data/ex/train2id-hrt.txt`. `TsvToNdarray` reads whitespace-separated triples in the same order and skips an optional single-integer count header by default.
 - `data/ex/` also contains entity and relation ID mappings and the original `train2id.txt`. The `train2id.txt` files use head, tail, relation order and must be reordered before passing them to the triple readers.
 
 Example CSV rows
@@ -243,7 +243,7 @@ The demos derive entity and relation counts from the maximum IDs plus one. By de
 
 ## Training and evaluation
 
-- `train/EmbeddingTrainer` handles batched training, negative sampling and periodic loss evaluation. TransE samples a fresh minibatch at each update, draws one uniform head or tail replacement per positive triple, and sums the minibatch loss for SGD. TransR uses relation-specific Bernoulli corruption.
+- `train/EmbeddingTrainer` handles batched training, negative sampling and periodic loss evaluation. Fast TransE uses a separate sparse online trainer. TransR uses relation-specific Bernoulli corruption.
 - TransE, TransR and QuatE use margin ranking loss. RotatE uses the paper’s logistic loss with self-adversarial negative weighting. ComplEx uses logistic loss with L2 regularization and optional self-adversarial negative weighting.
 - DistMult uses margin ranking loss with one head and one tail corruption per positive, relation-only L2 regularization and entity normalization after each update.
 - HyperComplEx combines ranking, cross-space consistency and regularization losses, with adaptive dimension allocation, sharded embedding parameters and mixed-precision support.

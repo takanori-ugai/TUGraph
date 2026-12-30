@@ -16,7 +16,7 @@ internal fun runTransEDemo(args: Array<String>) {
 
     val result =
         runEmbedding(
-            EmbeddingRunOptions("transe", args[0], args[1], format = TripleFormat.TSV, epochs = TRANSE_MAX_EPOCHS, filtered = false),
+            EmbeddingRunOptions("transe", args[0], args[1], format = TripleFormat.TSV, epochs = NEPOCH, filtered = false),
             reportTraining = true,
             onExampleScore = { println("Example training triple score: $it") },
         ).single()

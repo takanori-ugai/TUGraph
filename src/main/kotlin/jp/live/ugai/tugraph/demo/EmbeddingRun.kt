@@ -179,7 +179,7 @@ internal fun runEmbedding(
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
     require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
-    require(options.fastTransE == null || modelName == "fast-transe") { "Fast TransE options require model fast-transe." }
+    require(options.fastTransE == null || modelName in fastTransEModels) { "Fast TransE options require model fast-transe." }
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
     require(options.lineare == null || modelName == "lineare") { "LineaRE options require model lineare." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
@@ -193,10 +193,6 @@ internal fun runEmbedding(
                 options.test?.let { path -> loadSplit(manager, path, options.format) },
             )
         when (modelName) {
-            "fast-transe" -> {
-                return@use runFastTransE(manager, data, options, reportTraining, afterTraining)
-            }
-
             "kgap" -> {
                 return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
             }
@@ -254,8 +250,11 @@ internal fun runEmbedding(
                 return@use runCpN3(manager, data, options, reportTraining, afterTraining)
             }
         }
+        val fastTransE = if (modelName in fastTransEModels) options.fastTransE ?: defaultFastTransEOptions(modelName) else null
         val block =
-            if (modelName == "rotate-matryoshka") {
+            if (fastTransE != null) {
+                TransE(data.numEntities, data.numRelations, fastTransE.dimension.toLong())
+            } else if (modelName == "rotate-matryoshka") {
                 RotatE(data.numEntities, data.numRelations, DIMENSION, matryoshka = options.rotateMatryoshka ?: RotatEMatryoshkaOptions())
             } else if (rotateSettings == null) {
                 val lineare = options.lineare
@@ -284,6 +283,8 @@ internal fun runEmbedding(
                 loadTeacherCheckpoint(manager, modelInput, modelName, data, block)
                 val description = if (teacherInput == null) "model" else "XKE teacher"
                 println("Loaded $description from $modelInput")
+            } else if (block is TransE && fastTransE != null) {
+                trainFastTransE(manager, data, options, block, fastTransE)
             } else if (block is ConvE) {
                 val training =
                     TriplesInfo(
@@ -320,7 +321,6 @@ internal fun runEmbedding(
                         rotateSeed = options.seed.takeIf { block is RotatE && block.matryoshka != null },
                     ).use { trainerLoop ->
                         when {
-                            block is TransE && data.valid != null -> trainerLoop.training(data.valid.inputList)
                             block is RotatE && data.valid != null -> trainRotatE(trainerLoop, model, block, data, manager)
                             else -> trainerLoop.training(batchSize)
                         }
@@ -329,6 +329,12 @@ internal fun runEmbedding(
             }
             if (modelInput == null && block is RotatE && block.matryoshka?.evaluatePrefix == true) {
                 println("Matryoshka training seconds=${(System.nanoTime() - trainingStarted) / 1e9}")
+            }
+            if (block is TransE) {
+                require(
+                    block.getEntities().shape == Shape(data.numEntities, block.dim) &&
+                        block.getEdges().shape == Shape(data.numRelations, block.dim),
+                ) { "TransE checkpoint embedding width differs from --embedding-dim." }
             }
             saveModelOutput(options, data, block)
             if (teacherOutput != null) {
@@ -377,7 +383,12 @@ internal fun runEmbedding(
                         results
                     }
                 } else {
-                    evaluateEmbeddingSplits(model, manager, predictor, data, splits, options)
+                    val evaluationStarted = System.nanoTime()
+                    evaluateEmbeddingSplits(model, manager, predictor, data, splits, options).also {
+                        if (fastTransE != null) {
+                            println("Fast TransE evaluation seconds=${(System.nanoTime() - evaluationStarted) / 1e9}")
+                        }
+                    }
                 }
             }
         }

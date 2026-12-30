@@ -29,6 +29,7 @@ class TransEDemoTest {
             }
         }
         val output = buffer.toString(Charsets.UTF_8)
+        assertTrue(output.contains("Fast TransE epoch 1:"), output)
         assertTrue(output.contains("Example training triple score: "), output)
         assertTrue(output.lineSequence().count { it.startsWith("MRR : ") } == 2, output)
     }
