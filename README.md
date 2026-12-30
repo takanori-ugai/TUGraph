@@ -257,6 +257,40 @@ sequential preparation, or pass `prefetchNegatives = false` when constructing
 `EmbeddingTrainer`. Interrupting the training thread cancels prefetch and can
 raise `InterruptedException`. Sequential preparation has no interrupt check.
 
+## TransR CPU benchmark
+
+These runs use the same FB15k subset as the [Fast TransE CPU benchmark](MODEL_PREDICTION.md#cpu-benchmark).
+Sample 20,000 training triples and 256 test triples independently using
+`random.Random(42).sample` on each split. Each test triple is ranked in both
+directions against 14,943 candidate entity IDs. Filtering uses the known
+positives in the sampled training and test sets.
+
+Each implementation ran once for 20 epochs on eight physical cores of an
+Intel Xeon w5-3535X, with 100 entity and relation dimensions, FP32 weights,
+learning rate 0.001, margin 1, and random seed 42. Kotlin used JDK 21 and DJL
+with PyTorch 2.7.1 CPU and eight intra-op threads. C++ used GCC 11.4 with
+`-O3 -march=native -pthread`. For the `main` benchmark, only the width and
+learning rate were overridden. It used 1,000 examples per optimizer batch,
+Bernoulli corruption, and identity projection initialization. FastTransX
+Kotlin and C++ used 100 batches per epoch, eight training workers, uniform
+corruption, and truncated normal initialization. They sampled 20,800
+examples per epoch with replacement. All runs trained from scratch.
+
+| Implementation | Training and setup (s) | Link prediction (s) | Filtered MRR | Hits@1 | Hits@10 | Hits@100 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TUGraph `main` (`6538850`) | 37.75 | 1.04 | 0.03179 | 0.39% | 7.81% | 14.84% |
+| TUGraph `FastTransX` (`661325b`) | 20.21 | 1.18 | 0.11223 | 7.42% | 19.73% | 38.48% |
+| [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transR) (`62613dc`) | 42.81 | 22.62 | 0.11771 | 7.81% | 21.68% | 37.30% |
+
+Kotlin training times include parameter initialization and training setup after
+reading the TSVs. C++ spent 28.05 s on its initializer and input preparation and 14.76 s in
+the update loop. Prediction time excludes checkpoint I/O and includes projection
+work. The native evaluator precomputes all entity–relation projections and
+collects raw and filtered ranks in one pass. DJL projects relation groups
+while ranking. MRR and Hits pool the 512 head and tail ranks, using the same
+rule that only strictly better candidate scores increase the rank. Each
+implementation uses its own scorer and training rules.
+
 ## FB15k benchmark
 
 These GPU runs used the FB15k train, validation, and test splits with a 20-epoch training budget and seed 42.
