@@ -121,6 +121,7 @@ callers can explicitly opt in to mixed-precision scoring.
 | --- | --- | --- |
 | `transd` | `--transd-init-transe` | TransE checkpoint path for initializing a new TransD training run. Use it without `--model-input`. |
 | [`fast-transe`](MODEL_PREDICTION.md#fast-transe) | `--threads`, `--embedding-dim` | CPU worker count and embedding width. Defaults to 8 and 100. |
+| [`fast-transe`](MODEL_PREDICTION.md#fast-transe) | `--batches-per-epoch` | Number of worker synchronization points per epoch. Defaults to 1. |
 | [`fast-transe`](MODEL_PREDICTION.md#fast-transe) | `--learning-rate`, `--margin` | Online SGD step size and pairwise margin. Defaults to 0.001 and 1. |
 | [`autosf`](MODEL_PREDICTION.md#autosf) | `--autosf-profile` | `fb15k` (default), `fb15k-237`, `wn18`, `wn18rr`, or `yago3-10`. |
 | [`autosf`](MODEL_PREDICTION.md#autosf) | `--autosf-dimension` | Total embedding width, a positive multiple of four. Defaults to the profile's width. |

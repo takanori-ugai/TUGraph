@@ -3,6 +3,7 @@ package jp.live.ugai.tugraph
 import jp.live.ugai.tugraph.demo.FastTransERunOptions
 import jp.live.ugai.tugraph.train.FastTransETrainer
 import jp.live.ugai.tugraph.train.TripleKey
+import jp.live.ugai.tugraph.train.complementEntity
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -11,6 +12,19 @@ import org.junit.jupiter.api.Test
 import kotlin.math.sqrt
 
 class FastTransETrainerTest {
+    @Test
+    fun selectsEveryUnblockedEntityExactlyOnceByRank() {
+        val blocked = intArrayOf(0, 1, 3, 5, 6, 7, 9)
+        assertEquals(listOf(2, 4, 8, 10), (0..3).map { complementEntity(blocked, it) })
+    }
+
+    @Test
+    fun usesTheFastTransXInclusiveWorkerUpdateBudget() {
+        val rows = (0L until 17).map { TripleKey(it, 0, (it + 1) % 17) }
+        val options = FastTransERunOptions(dimension = 4, threads = 2, batchesPerEpoch = 3)
+        assertEquals(18L, FastTransETrainer(rows, 17, 1, options, 42).updatesPerEpoch)
+    }
+
     @Test
     fun initializesBothTablesFromUniformRowsAndNormalizesThem() {
         val rows = listOf(TripleKey(0, 0, 1))

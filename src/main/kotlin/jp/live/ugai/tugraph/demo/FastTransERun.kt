@@ -16,9 +16,11 @@ data class FastTransERunOptions(
     val threads: Int = 8,
     val learningRate: Float = 0.001f,
     val margin: Float = 1f,
+    val batchesPerEpoch: Int = 1,
 ) {
     init {
         require(dimension > 0 && threads > 0) { "Fast TransE dimension and threads must be positive." }
+        require(batchesPerEpoch > 0) { "Fast TransE batches per epoch must be positive." }
         require(learningRate.isFinite() && learningRate > 0f) { "Fast TransE learning rate must be finite and positive." }
         require(margin.isFinite() && margin > 0f) { "Fast TransE margin must be finite and positive." }
     }

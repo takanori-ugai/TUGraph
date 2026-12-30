@@ -27,7 +27,7 @@ object RunEmbedding {
                     "[--format csv|tsv] [--epochs <n>] [--device cpu|gpu:0] [--rank raw|filtered] " +
                     "[--parallel-eval true|false] [--seed <int>] [--model-input <path>] [--model-output <path>]",
             )
-            println("Fast TransE: [--threads 8] [--embedding-dim 100] [--learning-rate 0.001] [--margin 1]")
+            println("Fast TransE: [--threads 8] [--embedding-dim 100] [--learning-rate 0.001] [--margin 1] [--batches-per-epoch 1]")
             println("TransD: [--transd-init-transe <path>]")
             println("CustomizE: [--dimensions 64,128,256,512,768] [--batch-size 512]")
             println(
@@ -97,7 +97,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val pairREOnly = setOf("--pairre-dimension", "--batch-size")
     val tripleREOnly = setOf("--triplere-variant", "--triplere-dimension", "--batch-size")
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
-    val fastTransEOnly = setOf("--threads", "--embedding-dim", "--learning-rate", "--margin")
+    val fastTransEOnly = setOf("--threads", "--embedding-dim", "--learning-rate", "--margin", "--batches-per-epoch")
     val specialized =
         kgapOnly + customizEOnly + fastTransEOnly + ptranseOnly + lineareOnly + cpN3Only + mrlOnly + pairREOnly + tripleREOnly +
             autosfOnly +
@@ -275,6 +275,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                     threads = values["--threads"]?.toInt() ?: defaults.threads,
                     learningRate = values["--learning-rate"]?.toFloat() ?: defaults.learningRate,
                     margin = values["--margin"]?.toFloat() ?: defaults.margin,
+                    batchesPerEpoch = values["--batches-per-epoch"]?.toInt() ?: defaults.batchesPerEpoch,
                 )
             } else {
                 null

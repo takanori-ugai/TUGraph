@@ -2,6 +2,7 @@ package jp.live.ugai.tugraph.train
 
 import jp.live.ugai.tugraph.demo.FastTransERunOptions
 import jp.live.ugai.tugraph.demo.TripleLinks
+import java.util.IdentityHashMap
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.locks.ReentrantLock
@@ -21,8 +22,8 @@ internal class FastTransETrainer(
         val head: Int,
         val relation: Int,
         val tail: Int,
-        val knownHeads: Set<Long>,
-        val knownTails: Set<Long>,
+        val knownHeads: IntArray,
+        val knownTails: IntArray,
     )
 
     private val width = options.dimension
@@ -31,10 +32,15 @@ internal class FastTransETrainer(
     val relations = initialize(relationCount)
     val entities = initialize(entityCount)
     private val samples: List<Sample>
-    private val updatesPerEpoch = triples.size
+    private val updatesPerWorker = triples.size / options.batchesPerEpoch / options.threads + 1
+    internal val updatesPerEpoch = Math.multiplyExact(options.batchesPerEpoch.toLong() * options.threads, updatesPerWorker.toLong())
 
     init {
         val links = TripleLinks(triples)
+        val sortedIds = IdentityHashMap<Set<Long>, IntArray>()
+
+        fun ids(known: Set<Long>): IntArray = sortedIds.getOrPut(known) { known.map(Long::toInt).toIntArray().apply { sort() } }
+
         samples =
             triples.mapNotNull {
                 val heads = links.known(it, true)
@@ -42,7 +48,7 @@ internal class FastTransETrainer(
                 if (heads.size == entityCount && tails.size == entityCount) {
                     null
                 } else {
-                    Sample(it.head.toInt(), it.rel.toInt(), it.tail.toInt(), heads, tails)
+                    Sample(it.head.toInt(), it.rel.toInt(), it.tail.toInt(), ids(heads), ids(tails))
                 }
             }
         require(samples.isNotEmpty()) { "Fast TransE needs at least one training triple with an eligible corruption." }
@@ -58,25 +64,29 @@ internal class FastTransETrainer(
     }
 
     fun train(epochs: Int) {
-        val workers = minOf(options.threads, updatesPerEpoch)
-        val executor = Executors.newFixedThreadPool(workers)
+        val executor = Executors.newFixedThreadPool(options.threads)
         val random = Random(seed)
+        val seeds = LongArray(options.threads)
         val tasks =
-            List(workers) { worker ->
-                val generator = Random(random.nextLong())
+            List(options.threads) { worker ->
                 val locksForUpdate = IntArray(4)
-                val updates = updatesPerEpoch / workers + if (worker < updatesPerEpoch % workers) 1 else 0
                 Callable {
+                    val generator = Random(seeds[worker])
                     var loss = 0.0
-                    repeat(updates) { loss += update(samples[generator.nextInt(samples.size)], generator, locksForUpdate) }
+                    repeat(updatesPerWorker) { loss += update(samples[generator.nextInt(samples.size)], generator, locksForUpdate) }
                     loss
                 }
             }
         try {
             repeat(epochs) { epoch ->
-                val loss = executor.invokeAll(tasks).sumOf { it.get() }
+                var loss = 0.0
+                // Fast-TransX joins all workers at the end of each batch.
+                repeat(options.batchesPerEpoch) {
+                    for (worker in seeds.indices) seeds[worker] = random.nextLong()
+                    loss += executor.invokeAll(tasks).sumOf { it.get() }
+                }
                 check(loss.isFinite()) { "Non-finite Fast TransE loss at epoch ${epoch + 1}." }
-                println("Fast TransE epoch ${epoch + 1}: loss=${loss / updatesPerEpoch}")
+                println("Fast TransE epoch ${epoch + 1}: loss=${loss / updatesPerEpoch}, updates=$updatesPerEpoch")
             }
         } finally {
             executor.shutdownNow()
@@ -84,19 +94,9 @@ internal class FastTransETrainer(
     }
 
     private fun negative(
-        known: Set<Long>,
+        known: IntArray,
         random: Random,
-    ): Int {
-        repeat(16) {
-            val entity = random.nextInt(entityCount)
-            if (entity.toLong() !in known) return entity
-        }
-        var rank = random.nextInt(entityCount - known.size)
-        for (entity in 0 until entityCount) {
-            if (entity.toLong() !in known && rank-- == 0) return entity
-        }
-        error("No available Fast TransE corruption.")
-    }
+    ): Int = complementEntity(known, random.nextInt(entityCount - known.size))
 
     private fun update(
         row: Sample,
@@ -144,7 +144,7 @@ internal class FastTransETrainer(
         tail: Int,
     ): Float {
         var score = 0f
-        for (i in 0 until width) score += abs(entities[head + i] + relations[relation + i] - entities[tail + i])
+        for (i in 0 until width) score += abs(entities[tail + i] - entities[head + i] - relations[relation + i])
         return score
     }
 
@@ -155,7 +155,7 @@ internal class FastTransETrainer(
         rate: Float,
     ) {
         for (i in 0 until width) {
-            val delta = if (entities[head + i] + relations[relation + i] >= entities[tail + i]) rate else -rate
+            val delta = if (entities[tail + i] - entities[head + i] - relations[relation + i] > 0f) -rate else rate
             relations[relation + i] += delta
             entities[head + i] += delta
             entities[tail + i] -= delta
@@ -176,4 +176,22 @@ internal class FastTransETrainer(
             for (i in offset until offset + width) table[i] *= inverseNorm
         }
     }
+}
+
+/** Map a uniform rank in the complement to an entity ID without rejection sampling. */
+internal fun complementEntity(
+    blocked: IntArray,
+    rank: Int,
+): Int {
+    var lower = 0
+    var upper = blocked.size
+    while (lower < upper) {
+        val middle = (lower + upper) ushr 1
+        if (blocked[middle] - middle <= rank) {
+            lower = middle + 1
+        } else {
+            upper = middle
+        }
+    }
+    return rank + lower
 }

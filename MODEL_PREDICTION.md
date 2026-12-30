@@ -44,8 +44,13 @@ This mode checks raw mean head/tail rank on the validation file every 5 epochs, 
 
 Fast TransE follows [Fast-TransX](https://github.com/thunlp/Fast-TransX/tree/master/transE)
 with L1 distance, pairwise margin loss, and one filtered head or tail corruption
-per sampled positive. Each epoch draws as many positives as there are training
-rows, with replacement. A training step updates and projects only the affected rows.
+per sampled positive. It draws positives with replacement. Each worker performs
+`floor(floor(training rows / batches) / workers) + 1` updates per batch, following
+the reference's inclusive loop. Workers synchronize at the end of each batch.
+Use `--batches-per-epoch` to set the number of batches (default 1).
+The sampler selects a uniform rank among eligible corruptions and uses binary
+search over sorted known IDs to recover the entity ID.
+Each update projects only the affected rows.
 Initialization follows [TransE Algorithm 1](https://proceedings.neurips.cc/paper_files/paper/2013/file/1cecc7a77928ca8133fa24680a88d2f9-Paper.pdf).
 Each coordinate is drawn uniformly from `[-6 / sqrt(d), 6 / sqrt(d)]`.
 Relation rows are L2-normalized at initialization and entity rows are
@@ -76,9 +81,9 @@ For Kotlin, link prediction starts after training and uses filtered ranking.
 
 | Implementation | Training and setup (s) | Link prediction (s) |
 | --- | ---: | ---: |
-| TUGraph `main` (`6538850`), TransE | 0.476 | 1.242 |
-| Kotlin Fast TransE, 1 worker | 0.306 | 1.269 |
-| Kotlin Fast TransE, 8 workers | 0.192 | 1.275 |
+| TUGraph `main` (`6538850`), TransE | 0.439 | 1.289 |
+| Kotlin Fast TransE, 1 worker | 0.315 | 1.317 |
+| Kotlin Fast TransE, 8 workers | 0.199 | 1.275 |
 | Fast-TransX `master` (C++), 8 workers | 8.627 | 0.117 |
 
 The C++ training time includes its rejection-sampled initialization. In a
