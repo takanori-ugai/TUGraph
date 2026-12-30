@@ -265,10 +265,13 @@ raise `InterruptedException`. Sequential preparation has no interrupt check.
 
 <a id="transe-transd-and-transr-cpu-and-gpu-benchmark"></a>
 
-## TransE, TransD, TransR, and TransH CPU and GPU benchmark
+<a id="transe-transd-transr-and-transh-cpu-and-gpu-benchmark"></a>
+
+## Embedding CPU and GPU benchmark
 
 All configurations trained from scratch for **20 epochs with 200-dimensional
-FP32 embeddings**, using the same FB15k subset and a margin of 1. The subset
+FP32 embeddings**, using the same FB15k subset. The margin-based objectives used
+a margin of 1. The subset
 was sampled independently from the original train and test splits with
 `random.Random(42).sample` and contains 20,000 training triples and 256 test
 triples. Filtered ranking uses the sampled train and test triples as known
@@ -293,6 +296,10 @@ the same 14,943 entity IDs.
 | TransH TUGraph `main` (`6538850`), GPU | 1.759 | 0.323 | 0.09388 | 5.47% | 15.82% | 25.59% |
 | TransH TUGraph `FastTransX` (`55581a4`), CPU | 3.356 | 9.608 | 0.10769 | 5.47% | 21.09% | 41.60% |
 | TransH [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transH) | 13.015 | 0.384 | 0.11917 | 6.64% | 20.70% | 43.16% |
+| RESCAL TUGraph `main` (`6538850`), CPU | Running | — | — | — | — | — |
+| RESCAL TUGraph `main` (`6538850`), GPU | 47.288 | 0.149 | 0.11001 | 7.03% | 18.75% | 37.30% |
+| RESCAL TUGraph `FastTransX` (`6f1a9e1`), CPU | 100.899 | 0.198 | 0.11295 | 7.23% | 17.58% | 37.89% |
+| RESCAL TUGraph `FastTransX` (`6f1a9e1`), GPU | 7.206 | 0.138 | 0.11001 | 7.03% | 18.75% | 37.30% |
 
 Each row reports one run with seed 42. CPU runs used eight physical cores of an Intel Xeon
 w5-3535X. The Kotlin and C++ benchmark processes used disjoint sets of cores
@@ -336,6 +343,15 @@ projection matrices.
 All TransH runs used learning rate 0.001. The `main` runs kept their
 squared-L2 scorer and soft constraints. FastTransX Kotlin and C++ used the
 L1 scorer, eight workers, 100 batches per epoch, and unit hyperplane normals.
+
+### RESCAL benchmark setup
+
+Both RESCAL variants use the same bilinear scorer, initial distribution,
+full-vocabulary head and tail cross-entropy, and AdaGrad with learning rate
+0.1. The memory cap sets the effective batch size to 66 examples for both.
+Fast RESCAL gathers the relation matrices in each batch and updates only
+those rows and their AdaGrad state. Both versions use the existing RESCAL
+filtered rank evaluator.
 
 ## FB15k benchmark
 

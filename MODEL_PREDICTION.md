@@ -123,7 +123,7 @@ checkpoint format for TransD warm starts.
 ### CPU benchmark
 
 The README compares the main, FastTransX, and C++ TransE implementations on the
-same FB15k subset at 200 dimensions and 20 epochs. [CPU and GPU results](README.md#transe-transd-transr-and-transh-cpu-and-gpu-benchmark)
+same FB15k subset at 200 dimensions and 20 epochs. [CPU and GPU results](README.md#embedding-cpu-and-gpu-benchmark)
 
 ## DistMult
 
@@ -566,3 +566,5 @@ Their defaults are 100 dimensions, a requested batch size of 1000, and
 learning rate 0.1. Use `EmbeddingRunOptions.rescal` to configure training in
 Kotlin. A Fast RESCAL checkpoint can be loaded with `--model fast-rescal`
 and the matching embedding dimension.
+
+[RESCAL CPU and GPU benchmark](README.md#rescal-benchmark-setup)
