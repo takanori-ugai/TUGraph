@@ -9,12 +9,14 @@ import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
 import jp.live.ugai.tugraph.demo.LineaRERunOptions
+import jp.live.ugai.tugraph.demo.LinkPredictionResult
 import jp.live.ugai.tugraph.demo.PTransERunOptions
 import jp.live.ugai.tugraph.demo.RelationProjectionRunOptions
 import jp.live.ugai.tugraph.demo.RescalRunOptions
 import jp.live.ugai.tugraph.demo.TripleRERunOptions
 import jp.live.ugai.tugraph.demo.TuckERRunOptions
 import jp.live.ugai.tugraph.demo.runEmbedding
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -187,12 +189,49 @@ class SharedEmbeddingCliTest {
                     hitter = HittERRunOptions.wn18rr().copy(dimension = 8, heads = 2, entityLayers = 1, contextLayers = 1, batchSize = 2),
                 ),
             )
+        val trainingEpoch = Regex("(?i)epoch [0-9]+")
         for (options in cases) {
             val path = directory.resolve("${options.model}.params")
             val trained = runEmbedding(options.copy(modelOutput = path))
-            val restored = runEmbedding(options.copy(modelInput = path))
+            val restored = mutableListOf<LinkPredictionResult>()
+            val log = capture { restored.addAll(runEmbedding(options.copy(modelInput = path))) }
+            assertTrue(log.contains("Loaded model from "), "${options.model}: $log")
+            assertTrue(!trainingEpoch.containsMatchIn(log), "${options.model}: $log")
             assertEquals(trained, restored, options.model)
         }
+    }
+
+    @Test
+    fun hitterRestoresNeighborhoodsWithDifferentSeedAndReorderedTrainingRows(
+        @TempDir directory: Path,
+    ) {
+        val rows = listOf("0\t0\t1", "0\t1\t1", "0\t1\t2", "0\t0\t3", "3\t0\t0")
+        val train = Files.writeString(directory.resolve("train.tsv"), rows.joinToString("\n"))
+        val reordered = Files.writeString(directory.resolve("reordered.tsv"), rows.reversed().joinToString("\n"))
+        val test = Files.writeString(directory.resolve("test.tsv"), "0\t0\t2\n1\t1\t3\n")
+        val path = directory.resolve("hitter.params")
+        val settings = HittERRunOptions().copy(dimension = 8, heads = 2, entityLayers = 1, contextLayers = 1, neighbors = 1, batchSize = 2)
+        val options =
+            EmbeddingRunOptions(
+                "hitter",
+                train.toString(),
+                test = test.toString(),
+                epochs = 1,
+                device = Device.cpu(),
+                seed = 7,
+                hitter = settings,
+            )
+        val trained = runEmbedding(options.copy(modelOutput = path))
+        val restored =
+            runEmbedding(
+                options.copy(
+                    train = reordered.toString(),
+                    seed = 333,
+                    hitter = settings.copy(neighbors = 2),
+                    modelInput = path,
+                ),
+            )
+        assertEquals(trained, restored)
     }
 
     @Test
@@ -218,7 +257,23 @@ class SharedEmbeddingCliTest {
                 "--seed",
                 "42",
             )
-        capture { RunEmbedding.main(args + arrayOf("--model-output", checkpoint)) }
+        val options = parseEmbeddingOptions(args)
+
+        fun tables(run: EmbeddingRunOptions): List<FloatArray> {
+            val weights = mutableListOf<FloatArray>()
+            capture {
+                runEmbedding(run, afterTraining = { block, _ ->
+                    val transe = block as TransE
+                    weights.add(transe.getEntities().toFloatArray())
+                    weights.add(transe.getEdges().toFloatArray())
+                })
+            }
+            return weights
+        }
+        val trained = tables(options.copy(modelOutput = Path.of(checkpoint)))
+        val restored = tables(options.copy(modelInput = Path.of(checkpoint), seed = 7))
+        assertArrayEquals(trained[0], restored[0], 0f)
+        assertArrayEquals(trained[1], restored[1], 0f)
         val loaded = capture { RunXkeTrue.main(args + arrayOf("--teacher-input", checkpoint)) }
         assertTrue(loaded.contains("Loaded XKE teacher from "), loaded)
         assertTrue(loaded.contains("XKE-TRUE test XkeMetrics"), loaded)
@@ -448,6 +503,29 @@ class SharedEmbeddingCliTest {
                 RunEmbedding.main(changedDecoderArgs + arrayOf("--model-input", output.toString()))
             }
         assertTrue(incompatibleDecoder.message.orEmpty().contains("descriptions, decoder files or prefix length differ"))
+        val indexedBundle = directory.resolve("indexed-backbones")
+        val indexedDecoder = Files.createDirectories(indexedBundle.resolve("decoder"))
+        val indexedEncoder = Files.createDirectories(indexedBundle.resolve("encoder"))
+        for ((source, target) in listOf(bundle.resolve("encoder") to indexedEncoder, bundle.resolve("decoder") to indexedDecoder)) {
+            Files.list(source).use { paths -> paths.forEach { path -> Files.copy(path, target.resolve(path.fileName)) } }
+        }
+        val shard = Files.move(indexedDecoder.resolve("model.safetensors"), indexedDecoder.resolve("decoder.weights"))
+        Files.writeString(
+            indexedDecoder.resolve("model.safetensors.index.json"),
+            """{"weight_map":{"model.embed_tokens.weight":"decoder.weights"}}""",
+        )
+        val indexedArgs = args.copyOf().also { it[it.indexOf("--bundle") + 1] = indexedBundle.toString() }
+        val indexedOutput = directory.resolve("indexed.params").toString()
+        capture { RunEmbedding.main(indexedArgs + arrayOf("--model-output", indexedOutput)) }
+        capture { RunEmbedding.main(indexedArgs + arrayOf("--model-input", indexedOutput)) }
+        val shardBytes = Files.readAllBytes(shard)
+        shardBytes[shardBytes.lastIndex] = (shardBytes.last().toInt() xor 1).toByte()
+        Files.write(shard, shardBytes)
+        val incompatibleShard =
+            assertThrows(IllegalArgumentException::class.java) {
+                RunEmbedding.main(indexedArgs + arrayOf("--model-input", indexedOutput))
+            }
+        assertTrue(incompatibleShard.message.orEmpty().contains("descriptions, decoder files or prefix length differ"))
         assertTrue(raw.contains("valid raw head {MRR="), raw)
         assertTrue(raw.contains("test raw tail {MRR="), raw)
         assertTrue(Files.size(output) > "previous export".length)

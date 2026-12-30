@@ -206,6 +206,11 @@ when changing the evaluation split. The training split also supplies known facts
 filtered ranking and the graph for graph-based models. In Kotlin, use
 `EmbeddingRunOptions.modelInput`.
 
+New HittER checkpoints store the neighborhood seed and limit. The runner restores
+both settings and reconstructs neighborhoods from a canonical training row order.
+With an older checkpoint, supply the original training row order, seed, and
+neighborhood settings.
+
 KGaP also requires the matching entity and relation descriptions, decoder bundle, and
 prefix length. It restores the projector and graph embeddings from the checkpoint
 and skips both graph and prompt training.

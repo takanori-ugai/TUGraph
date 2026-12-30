@@ -9,6 +9,7 @@ import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.kgap.KGaPBert
 import jp.live.ugai.tugraph.kgap.KGaPGraph
 import jp.live.ugai.tugraph.kgap.KGaPPrompt
+import jp.live.ugai.tugraph.kgap.kgapWeightShards
 import jp.live.ugai.tugraph.train.TripleKey
 import java.io.DataOutputStream
 import java.io.OutputStream
@@ -226,13 +227,14 @@ private fun kgapAssetsFingerprint(
                 output.write(bytes)
             }
         }
+        val shards = kgapWeightShards(decoder).toSet()
         val files =
             Files.list(decoder).use { paths ->
                 paths
                     .filter { path ->
                         val name = path.fileName.toString()
                         name in setOf("config.json", "tokenizer.json", "tokenizer_config.json", "model.safetensors.index.json") ||
-                            name.endsWith(".safetensors")
+                            (name.endsWith(".safetensors") || path.normalize() in shards)
                     }.sorted()
                     .toList()
             }

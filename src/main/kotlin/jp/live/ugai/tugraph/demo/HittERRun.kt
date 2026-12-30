@@ -107,11 +107,11 @@ internal fun runHittER(
 ): List<LinkPredictionResult> {
     val settings = options.hitter ?: HittERRunOptions()
     val entityCount = Math.toIntExact(data.numEntities)
-    val seed = options.seed ?: 333
+    var seed = options.seed ?: 333
+    var neighborLimit = settings.neighbors
     manager.engine.setRandomSeed(options.seed ?: 339)
     val random = Random(seed)
     val train = data.train.keys()
-    val graph = HittERNeighborhoods(train, entityCount, data.numRelations, seed)
     val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
     val block =
         HittER(
@@ -123,6 +123,35 @@ internal fun runHittER(
             settings.contextLayers,
             settings.replacementProbability > 0f,
         )
+    val modelInput = options.modelInput
+    var canonicalOrder = true
+    if (modelInput != null) {
+        readEmbeddingCheckpoint(modelInput, "hitter", data) { input ->
+            block.loadParameters(manager, input)
+            when (input.read()) {
+                -1 -> {
+                    canonicalOrder = false
+                    println(
+                        "HittER checkpoint has no neighborhood metadata. " +
+                            "Use its original training row order, seed, and neighborhood settings.",
+                    )
+                }
+
+                1 -> {
+                    seed = input.readInt()
+                    neighborLimit = input.readInt()
+                    require(neighborLimit >= 0) { "Invalid HittER checkpoint neighborhood limit." }
+                }
+
+                else -> {
+                    error("Unsupported HittER checkpoint neighborhood metadata.")
+                }
+            }
+        }
+        println("Loaded model from $modelInput")
+    }
+    val graphRows = if (canonicalOrder) train.sortedWith(compareBy({ it.head }, { it.rel }, { it.tail })) else train
+    val graph = HittERNeighborhoods(graphRows, entityCount, data.numRelations, seed)
     val batchSize = settings.batchSize
     val shape = Shape(batchSize.toLong(), settings.neighbors.toLong() + 1)
 
@@ -135,7 +164,7 @@ internal fun runHittER(
     ): NDList {
         val neighbors =
             rows.map { row ->
-                graph.sample(row.head, settings.neighbors, random.takeIf { training }).filter { edge ->
+                graph.sample(row.head, neighborLimit, random.takeIf { training }).filter { edge ->
                     (!excludeTarget || edge != graph.targetEdge(row)) && (!training || random.nextFloat() >= settings.contextDropout)
                 }
             }
@@ -197,7 +226,6 @@ internal fun runHittER(
 
     Model.newInstance("hitter", manager.device).use { model ->
         model.block = block
-        val loaded = loadModelInput(manager, options, data, block)
 
         fun evaluate(
             split: EvaluationSplit,
@@ -231,7 +259,7 @@ internal fun runHittER(
 
             return LinkPredictionResult(split, options.filtered, metrics(true), metrics(false))
         }
-        if (!loaded) {
+        if (modelInput == null) {
             block.initialize(manager, DataType.FLOAT32, shape)
             val totalSteps = Math.multiplyExact(options.epochs, (train.size - 1) / batchSize + 1)
             val config =
@@ -312,7 +340,16 @@ internal fun runHittER(
                 if (bestMrr.isFinite()) bestParameters?.zip(parameters)?.forEach { (best, value) -> best.copyTo(value) }
             }
         }
-        saveModelOutput(options, data, block)
+        options.modelOutput?.let { output ->
+            writeEmbeddingCheckpoint(output, "hitter", data) { stream ->
+                block.saveParameters(stream)
+                if (canonicalOrder) {
+                    stream.writeByte(1)
+                    stream.writeInt(seed)
+                    stream.writeInt(neighborLimit)
+                }
+            }
+        }
         return data.evaluationSplits().map { (split, triplets) -> evaluate(split, triplets) }
     }
 }

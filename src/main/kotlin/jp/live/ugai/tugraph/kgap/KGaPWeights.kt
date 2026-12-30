@@ -16,6 +16,25 @@ import java.nio.file.Path
 
 internal fun kgapJson(path: Path): JsonObject = Files.newBufferedReader(path).use { JsonParser.parseReader(it).asJsonObject }
 
+internal fun kgapWeightShards(directory: Path): List<Path> {
+    val index = directory.resolve("model.safetensors.index.json")
+    val shards =
+        if (Files.exists(index)) {
+            kgapJson(index)
+                .getAsJsonObject("weight_map")
+                .entrySet()
+                .map { it.value.asString }
+                .distinct()
+        } else {
+            listOf("model.safetensors")
+        }
+    return shards.map { shard ->
+        val path = directory.resolve(shard).normalize()
+        require(path.parent == directory.normalize()) { "Invalid safetensors shard path: $shard" }
+        path
+    }
+}
+
 internal class KGaPWeights(
     manager: NDManager,
     directory: Path,
@@ -23,21 +42,8 @@ internal class KGaPWeights(
     private val tensors = mutableMapOf<String, NDArray>()
 
     init {
-        val index = directory.resolve("model.safetensors.index.json")
-        val shards =
-            if (Files.exists(index)) {
-                kgapJson(index)
-                    .getAsJsonObject("weight_map")
-                    .entrySet()
-                    .map { it.value.asString }
-                    .distinct()
-            } else {
-                listOf("model.safetensors")
-            }
         val reader = TensorReader(manager)
-        for (shard in shards) {
-            val path = directory.resolve(shard).normalize()
-            require(path.parent == directory.normalize()) { "Invalid safetensors shard path: $shard" }
+        for (path in kgapWeightShards(directory)) {
             FileChannel.open(path).use { channel ->
                 val size = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
                 channelRead(channel, size)
