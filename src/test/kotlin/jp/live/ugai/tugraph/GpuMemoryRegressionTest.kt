@@ -148,7 +148,7 @@ class GpuMemoryRegressionTest {
         assumeTrue(CudaUtils.hasCuda() && CudaUtils.getGpuCount() > 0, "No visible CUDA hardware.")
         val engine = Engine.getEngine("PyTorch")
         val hasGpu = engine.getGpuCount() > 0
-        if (flavor == "cu124") {
+        if (flavor?.startsWith("cu") == true) {
             assertTrue(hasGpu, "CUDA was requested but the loaded PyTorch runtime has no CUDA devices.")
         }
         assumeTrue(hasGpu, "The loaded PyTorch runtime has no CUDA devices.")

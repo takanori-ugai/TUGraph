@@ -47,9 +47,45 @@ Additional deep learning examples include `TestTransformerKt`, `TransformerEncod
 - Gradle 9.9.4, provided through the Gradle wrapper.
 - Kotlin 2.5.0 and DJL 0.41.0, managed by Gradle.
 
-The [Gradle build](build.gradle.kts) uses PyTorch JNI `2.5.1-0.41.0` and the matching Linux x86-64 native runtime `2.5.1`. Gradle selects CUDA 12.4 when NVIDIA GPUs are available and CPU otherwise. Override the selection with `-PpytorchFlavor=cpu` or `-PpytorchFlavor=cu124`. GPU execution requires a compatible NVIDIA driver. Other platforms may require changing the native runtime dependency.
+### PyTorch runtime
 
-When launching a JAR directly, set `-DPYTORCH_VERSION=2.5.1` and `-DPYTORCH_FLAVOR=cpu` or `-DPYTORCH_FLAVOR=cu124` to match its bundled runtime.
+On Linux x86-64, the [Gradle build](build.gradle.kts) uses DJL 0.41.0
+and defaults to PyTorch 2.5.1. Set `-PpytorchVersion=2.7.1` to use
+PyTorch 2.7.1 with the matching DJL JNI. Gradle selects the build for
+visible NVIDIA devices when available, and the CPU build otherwise.
+Use `-PpytorchFlavor` to select a build explicitly.
+
+| PyTorch | CPU | NVIDIA GPU |
+| --- | --- | --- |
+| 2.5.1 (default) | `cpu` | `cu124` (CUDA 12.4) |
+| 2.7.1 | `cpu` | `cu128` (CUDA 12.8) |
+
+Run a sample on PyTorch 2.7.1 with CPU execution.
+
+```sh
+CUDA_VISIBLE_DEVICES="" ./gradlew -PpytorchVersion=2.7.1 -PpytorchFlavor=cpu execute \
+  -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model distmult --epochs 1 --device cpu"
+```
+
+For GPU execution, check that `nvidia-smi` lists the target GPU and that
+its NVIDIA driver supports CUDA 12.8. The command below exposes physical
+GPU 0 and selects it as `gpu:0` inside the process.
+
+```sh
+nvidia-smi
+CUDA_VISIBLE_DEVICES=0 ./gradlew -PpytorchVersion=2.7.1 -PpytorchFlavor=cu128 execute \
+  -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model lineare --epochs 1 --device gpu:0"
+```
+
+DJL downloads the Linux CUDA 12.8 libraries on first use and caches them
+under `~/.djl.ai/pytorch/`. Set `ENGINE_CACHE_DIR` to relocate the engine
+cache. Gradle applies the selected runtime to `run`, `execute`, `test`,
+and the generated application launcher. When running a JAR directly,
+set `-DPYTORCH_VERSION=2.7.1` and the matching `-DPYTORCH_FLAVOR=cpu`
+or `-DPYTORCH_FLAVOR=cu128` for the build you are running.
+[DJL PyTorch engine documentation](https://docs.djl.ai/master/engines/pytorch/pytorch-engine/index.html)
 
 ## Quick start
 
