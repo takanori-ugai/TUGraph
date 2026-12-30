@@ -10,6 +10,30 @@ runner. The default uses L2 distance, uniform corruption that excludes known
 training triples, 16 negatives, and Adam. The `BoxE` Kotlin constructor also
 supports L1 distance and self-adversarial weighting through a positive temperature.
 
+## TransD
+
+The common runner uses [Fast-TransX TransD](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transD).
+Training uses CPU workers. The DJL device selected by `--device` handles link prediction.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model transd --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --device cpu"
+```
+
+The CLI defaults to 100 dimensions in both spaces, eight workers, 100 batches
+per epoch, 1000 epochs, learning rate 0.001, and margin 1. Workers sample with
+replacement, corrupt the head or tail uniformly, and exclude known training
+positives. They compute L1 hinge updates using the batch's fixed weights
+and publish the shared updates after all workers finish. The training
+constraints adjust the entity, relation, and projection parameters. Link
+prediction scores the resulting projections directly with L1 distance.
+
+The initializer uses truncated normal draws. Use `--transd-init-transe PATH`
+for a TUGraph TransE or Fast TransE warm start with identity projections.
+The checkpoint must match the training split and both embedding dimensions.
+With this flag, the default width is 200 for existing checkpoints. Use
+`--embedding-dim` to match a different width.
+
 ## TransR
 
 The common runner uses [Fast-TransX TransR](https://github.com/thunlp/Fast-TransX/tree/master/transR).

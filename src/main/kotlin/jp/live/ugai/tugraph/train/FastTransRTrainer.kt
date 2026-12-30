@@ -1,14 +1,7 @@
 package jp.live.ugai.tugraph.train
 
 import jp.live.ugai.tugraph.demo.FastTransRRunOptions
-import jp.live.ugai.tugraph.demo.TripleLinks
-import java.util.IdentityHashMap
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
-import java.util.concurrent.locks.ReentrantLock
 import kotlin.math.abs
-import kotlin.math.sqrt
-import kotlin.random.Random
 
 /** Fast-TransX TransR SGD with frozen reads for each batch and shared, synchronized writes. */
 internal class FastTransRTrainer(
@@ -19,26 +12,18 @@ internal class FastTransRTrainer(
     private val seed: Int,
     warmStart: Pair<FloatArray, FloatArray>? = null,
 ) {
-    private data class Sample(
-        val head: Int,
-        val relation: Int,
-        val tail: Int,
-        val heads: IntArray,
-        val tails: IntArray,
-    )
-
     private val width = settings.dimension
     private val relationWidth = settings.relationDimension
     private val matrixSize = Math.multiplyExact(width, relationWidth)
     private val initialization = java.util.Random(seed.toLong())
-    val relations = warmStart?.second?.copyOf() ?: initialize(relationCount, relationWidth)
+    val relations = warmStart?.second?.copyOf() ?: truncatedNormalTable(initialization, relationCount, relationWidth)
     val entities =
-        (warmStart?.first?.copyOf() ?: initialize(entityCount, width)).also {
-            for (offset in it.indices step width) clip(it, offset, width)
+        (warmStart?.first?.copyOf() ?: truncatedNormalTable(initialization, entityCount, width)).also {
+            for (offset in it.indices step width) clipFastTransXRow(it, offset, width)
         }
     val matrices =
         if (warmStart == null) {
-            initialize(Math.multiplyExact(relationCount, relationWidth), width)
+            truncatedNormalTable(initialization, Math.multiplyExact(relationCount, relationWidth), width)
         } else {
             FloatArray(Math.multiplyExact(relationCount, matrixSize)).also {
                 for (offset in it.indices step matrixSize) {
@@ -49,122 +34,53 @@ internal class FastTransRTrainer(
     private val readEntities = entities.copyOf()
     private val readRelations = relations.copyOf()
     private val readMatrices = matrices.copyOf()
-    private val locks = Array(4096) { ReentrantLock() }
-    private val updatesPerWorker = triples.size / settings.batchesPerEpoch / settings.threads + 1
-    private val samples: List<Sample>
-
-    init {
-        val links = TripleLinks(triples)
-        val sorted = IdentityHashMap<Set<Long>, IntArray>()
-
-        fun ids(known: Set<Long>): IntArray = sorted.getOrPut(known) { known.map(Long::toInt).toIntArray().apply { sort() } }
-        samples =
-            triples.sortedBy { maxOf(it.head, it.tail) }.mapNotNull {
-                val heads = links.known(it, true)
-                val tails = links.known(it, false)
-                if (heads.size == entityCount && tails.size == entityCount) {
-                    null
-                } else {
-                    Sample(it.head.toInt(), it.rel.toInt(), it.tail.toInt(), ids(heads), ids(tails))
-                }
-            }
-        require(samples.isNotEmpty()) { "Fast TransR needs at least one training triple with an eligible corruption." }
-    }
-
-    private fun initialize(
-        rows: Int,
-        columns: Int,
-    ): FloatArray {
-        val bound = 6.0 / sqrt(columns.toDouble())
-        return FloatArray(Math.multiplyExact(rows, columns)) {
-            var value: Double
-            do {
-                value = initialization.nextGaussian() / columns
-            } while (abs(value) > bound)
-            value.toFloat()
-        }
-    }
+    private val batches = FastTransXBatchLoop(triples, entityCount, settings.threads, settings.batchesPerEpoch, seed, "Fast TransR")
 
     fun train(epochs: Int) {
-        val executor = Executors.newFixedThreadPool(settings.threads)
-        val random = Random(seed)
-        val seeds = LongArray(settings.threads)
-        val workers =
-            List(settings.threads) { worker ->
-                val stripes = IntArray(4)
-                val projections = FloatArray(Math.multiplyExact(4, relationWidth))
-                Callable {
-                    val generator = Random(seeds[worker])
-                    var loss = 0.0
-                    repeat(updatesPerWorker) {
-                        loss += update(samples[generator.nextInt(samples.size)], generator, stripes, projections)
-                    }
-                    loss
-                }
-            }
-        val updates = settings.batchesPerEpoch.toLong() * settings.threads * updatesPerWorker
-        try {
-            repeat(epochs) { epoch ->
-                var loss = 0.0
-                repeat(settings.batchesPerEpoch) {
-                    for (worker in seeds.indices) seeds[worker] = random.nextLong()
-                    loss += executor.invokeAll(workers).sumOf { it.get() }
-                    entities.copyInto(readEntities)
-                    relations.copyInto(readRelations)
-                    matrices.copyInto(readMatrices)
-                }
-                check(loss.isFinite()) { "Non-finite Fast TransR loss at epoch ${epoch + 1}." }
-                println("Fast TransR epoch ${epoch + 1}: loss=${loss / updates}, updates=$updates")
-            }
-        } finally {
-            executor.shutdownNow()
+        batches.train(epochs, Math.multiplyExact(4, relationWidth), ::lossFor, ::update) {
+            entities.copyInto(readEntities)
+            relations.copyInto(readRelations)
+            matrices.copyInto(readMatrices)
         }
         check(entities.all(Float::isFinite) && relations.all(Float::isFinite) && matrices.all(Float::isFinite)) {
             "Non-finite Fast TransR parameters."
         }
     }
 
-    private fun update(
-        row: Sample,
-        random: Random,
-        stripes: IntArray,
+    private fun lossFor(
+        head: Int,
+        tail: Int,
+        relation: Int,
+        negativeHead: Int,
+        negativeTail: Int,
         projections: FloatArray,
     ): Float {
-        val corruptHead = (random.nextBoolean() && row.heads.size < entityCount) || row.tails.size == entityCount
-        val blocked = if (corruptHead) row.heads else row.tails
-        val replacement = complementEntity(blocked, random.nextInt(entityCount - blocked.size))
-        val negativeHead = if (corruptHead) replacement else row.head
-        val negativeTail = if (corruptHead) row.tail else replacement
-        val positive = distance(row.head, row.tail, row.relation, projections, 0)
-        val negative = distance(negativeHead, negativeTail, row.relation, projections, 2 * relationWidth)
-        val loss = settings.margin + positive - negative
+        val positive = distance(head, tail, relation, projections, 0)
+        val negative = distance(negativeHead, negativeTail, relation, projections, 2 * relationWidth)
+        return settings.margin + positive - negative
+    }
 
-        stripes[0] = row.head and locks.lastIndex
-        stripes[1] = row.tail and locks.lastIndex
-        stripes[2] = replacement and locks.lastIndex
-        stripes[3] = (row.relation + entityCount) and locks.lastIndex
-        stripes.sort()
-        for (i in stripes.indices) {
-            if (i == 0 || stripes[i] != stripes[i - 1]) locks[stripes[i]].lock()
+    private fun update(
+        head: Int,
+        tail: Int,
+        relation: Int,
+        negativeHead: Int,
+        negativeTail: Int,
+        projections: FloatArray,
+        loss: Float,
+    ) {
+        val replacement = if (head != negativeHead) negativeHead else negativeTail
+        if (loss > 0f) {
+            gradient(head, tail, relation, projections, 0, settings.learningRate)
+            gradient(negativeHead, negativeTail, relation, projections, 2 * relationWidth, -settings.learningRate)
         }
-        try {
-            if (loss > 0f) {
-                gradient(row.head, row.tail, row.relation, projections, 0, settings.learningRate)
-                gradient(negativeHead, negativeTail, row.relation, projections, 2 * relationWidth, -settings.learningRate)
-            }
-            clip(relations, row.relation * relationWidth, relationWidth)
-            clip(entities, row.head * width, width)
-            clip(entities, row.tail * width, width)
-            clip(entities, replacement * width, width)
-            constrainProjection(row.head, row.relation)
-            constrainProjection(row.tail, row.relation)
-            constrainProjection(replacement, row.relation)
-            return loss.coerceAtLeast(0f)
-        } finally {
-            for (i in stripes.indices.reversed()) {
-                if (i == 0 || stripes[i] != stripes[i - 1]) locks[stripes[i]].unlock()
-            }
-        }
+        clipFastTransXRow(relations, relation * relationWidth, relationWidth)
+        clipFastTransXRow(entities, head * width, width)
+        clipFastTransXRow(entities, tail * width, width)
+        clipFastTransXRow(entities, replacement * width, width)
+        constrainProjection(head, relation)
+        constrainProjection(tail, relation)
+        constrainProjection(replacement, relation)
     }
 
     private fun distance(
@@ -237,19 +153,6 @@ internal class FastTransRTrainer(
                 matrices[row + j] -= step * entities[vector + j]
                 entities[vector + j] -= step * matrices[row + j]
             }
-        }
-    }
-
-    private fun clip(
-        table: FloatArray,
-        offset: Int,
-        length: Int,
-    ) {
-        var squared = 0f
-        for (i in offset until offset + length) squared += table[i] * table[i]
-        if (squared > 1f) {
-            val norm = sqrt(squared)
-            for (i in offset until offset + length) table[i] /= norm
         }
     }
 }

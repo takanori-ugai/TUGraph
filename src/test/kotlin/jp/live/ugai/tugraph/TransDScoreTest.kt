@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
-import kotlin.math.sqrt
 
 class TransDScoreTest {
     @Test
@@ -66,7 +65,7 @@ class TransDScoreTest {
     }
 
     @Test
-    fun boundsOriginalAndProjectedVectorsWithDifferentDimensions() {
+    fun scoresUnclippedProjectionsWithDifferentDimensions() {
         NDManager.newBaseManager(Device.cpu()).use { manager ->
             val block = TransD(2, 1, dimension = 1, relationDimension = 2)
             val input = manager.create(longArrayOf(0, 0, 1)).reshape(1, 3)
@@ -88,7 +87,7 @@ class TransDScoreTest {
                 .array
                 .set(floatArrayOf(0f, 2f))
             block.forward(ParameterStore(manager, false), NDList(input), false).use { scores ->
-                assertEquals(2f + 4f / sqrt(5f), scores.head().getFloat(0), 1e-5f)
+                assertEquals(12f, scores.head().getFloat(0), 1e-5f)
             }
         }
     }
@@ -116,7 +115,7 @@ class TransDScoreTest {
                 .array
                 .set(floatArrayOf(0.5f))
             block.forward(ParameterStore(manager, false), NDList(input), false).use { scores ->
-                assertEquals(0.36f, scores.head().getFloat(0), 1e-5f)
+                assertEquals(0.6f, scores.head().getFloat(0), 1e-5f)
             }
         }
     }

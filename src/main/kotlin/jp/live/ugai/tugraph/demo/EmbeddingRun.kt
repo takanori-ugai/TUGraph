@@ -71,6 +71,7 @@ data class EmbeddingRunOptions(
     val modelInput: Path? = null,
     val fastTransE: FastTransERunOptions? = null,
     val fastTransR: FastTransRRunOptions? = null,
+    val fastTransD: FastTransDRunOptions? = null,
 )
 
 /** Settings that control LineaRE model size and negative batches. */
@@ -160,7 +161,7 @@ internal fun runEmbedding(
     afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
 ): List<LinkPredictionResult> {
     require(options.modelInput == null || teacherInput == null) { "Specify only one model input path." }
-    require(options.modelInput == null || options.transdInitTransE == null) {
+    require((options.modelInput == null && teacherInput == null) || options.transdInitTransE == null) {
         "--model-input cannot be combined with --transd-init-transe."
     }
     require(options.epochs > 0) { "Epochs must be positive." }
@@ -185,6 +186,7 @@ internal fun runEmbedding(
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
     require(options.lineare == null || modelName == "lineare") { "LineaRE options require model lineare." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
+    require(options.fastTransD == null || modelName == "transd") { "Fast TransD options require model transd." }
     require(options.fastTransR == null || modelName == "transr") { "Fast TransR options require model transr." }
     require(options.fastTransR?.initTransE == null || (options.modelInput == null && teacherInput == null)) {
         "TransR warm start cannot be combined with a model input."
@@ -258,8 +260,16 @@ internal fun runEmbedding(
         }
         val fastTransE = if (modelName in fastTransEModels) options.fastTransE ?: defaultFastTransEOptions(modelName) else null
         val fastTransR = if (modelName == "transr") options.fastTransR ?: FastTransRRunOptions() else null
+        val fastTransD =
+            if (modelName == "transd") {
+                options.fastTransD ?: FastTransDRunOptions(dimension = if (options.transdInitTransE != null) DIMENSION.toInt() else 100)
+            } else {
+                null
+            }
         val block =
-            if (fastTransR != null) {
+            if (fastTransD != null) {
+                TransD(data.numEntities, data.numRelations, fastTransD.dimension.toLong(), fastTransD.relationDimension.toLong())
+            } else if (fastTransR != null) {
                 TransR(data.numEntities, data.numRelations, fastTransR.dimension.toLong(), fastTransR.relationDimension.toLong())
             } else if (fastTransE != null) {
                 TransE(data.numEntities, data.numRelations, fastTransE.dimension.toLong())
@@ -292,6 +302,8 @@ internal fun runEmbedding(
                 loadTeacherCheckpoint(manager, modelInput, modelName, data, block)
                 val description = if (teacherInput == null) "model" else "XKE teacher"
                 println("Loaded $description from $modelInput")
+            } else if (block is TransD && fastTransD != null) {
+                trainFastTransD(manager, data, options, block, fastTransD)
             } else if (block is TransR && fastTransR != null) {
                 trainFastTransR(manager, data, options, block, fastTransR)
             } else if (block is TransE && fastTransE != null) {
@@ -315,7 +327,6 @@ internal fun runEmbedding(
                     rotateSettings?.let { Optimizer.adam().optLearningRateTracker(Tracker.fixed(it.learningRate)).build() }
                         ?: embeddingOptimizer(block)
                 block.initialize(manager, DataType.FLOAT32, shape)
-                if (block is TransD) options.transdInitTransE?.let { loadTransECheckpoint(manager, block, it, data.train.inputList) }
                 val config =
                     DefaultTrainingConfig(Loss.l1Loss())
                         .optOptimizer(optimizer)

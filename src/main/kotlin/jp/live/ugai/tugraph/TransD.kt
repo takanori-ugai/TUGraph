@@ -1,6 +1,7 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.ndarray.NDArray
+import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
@@ -38,6 +39,19 @@ class TransD(
         relationProjection.array.muli(0f)
     }
 
+    internal fun loadFastTransXWeights(
+        manager: NDManager,
+        entityValues: FloatArray,
+        relationValues: FloatArray,
+        entityDirections: FloatArray,
+        relationDirections: FloatArray,
+    ) {
+        manager.create(entityValues, entities.array.shape).use { it.copyTo(entities.array) }
+        manager.create(relationValues, relations.array.shape).use { it.copyTo(relations.array) }
+        manager.create(entityDirections, entityProjection.array.shape).use { it.copyTo(entityProjection.array) }
+        manager.create(relationDirections, relationProjection.array.shape).use { it.copyTo(relationProjection.array) }
+    }
+
     override fun score(
         parameterStore: ParameterStore,
         training: Boolean,
@@ -58,9 +72,9 @@ class TransD(
         val projectedHead = project(head, headProjection, direction)
         val projectedTail = project(tail, tailProjection, direction)
         return projectedHead
-            .add(boundToUnitBall(relation))
+            .add(relation)
             .sub(projectedTail)
-            .square()
+            .abs()
             .sum(featureAxis)
     }
 
@@ -69,33 +83,23 @@ class TransD(
         projection: NDArray,
         direction: NDArray,
     ): NDArray {
-        val bounded = boundToUnitBall(embedding)
         val identityMapped =
             when {
                 relationDimension < dimension -> {
-                    bounded.get(NDIndex(":, 0:$relationDimension"))
+                    embedding.get(NDIndex(":, 0:$relationDimension"))
                 }
 
                 relationDimension > dimension -> {
-                    bounded.concat(
-                        bounded.manager.zeros(Shape(bounded.shape[0], relationDimension - dimension), bounded.dataType),
+                    embedding.concat(
+                        embedding.manager.zeros(Shape(embedding.shape[0], relationDimension - dimension), embedding.dataType),
                         1,
                     )
                 }
 
                 else -> {
-                    bounded
+                    embedding
                 }
             }
-        return boundToUnitBall(identityMapped.add(bounded.mul(projection).sum(featureAxis, true).mul(direction)))
+        return identityMapped.add(embedding.mul(projection).sum(featureAxis, true).mul(direction))
     }
-
-    private fun boundToUnitBall(embedding: NDArray): NDArray =
-        embedding.div(
-            embedding
-                .square()
-                .sum(featureAxis, true)
-                .maximum(1f)
-                .sqrt(),
-        )
 }
