@@ -9,8 +9,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | Model | Scoring method | Example main class | Model ID |
 | --- | --- | --- | --- |
 | [Fast TransE](MODEL_PREDICTION.md#fast-transe) | L1 translation distance with sparse CPU updates | `fast-transe` |
-| [TransD](MODEL_PREDICTION.md#transd) | L1 distance with dynamic relation-space projection | `TestTransDKt` | `rescal`, `fast-rescal` | `--embedding-dim`, `--batch-size`, `--learning-rate` | Rank, requested batch size, and AdaGrad learning rate. |
-| `transd` |
+| [TransD](MODEL_PREDICTION.md#transd) | L1 distance with dynamic relation-space projection | `TestTransDKt` | `transd` |
 | [TransR](MODEL_PREDICTION.md#transr) | Translation in relation-specific spaces | `TestTransRKt` | `transr` |
 | [TransH](MODEL_PREDICTION.md#transh) | Relation-hyperplane translation distance | `TestTransHKt` | `transh` |
 | [ComplEx](MODEL_PREDICTION.md#complex) | Complex-valued similarity | `TestComplExKt` | `complex` |
@@ -122,6 +121,7 @@ callers can explicitly opt in to mixed-precision scoring.
 | Model ID | Option | Value or default |
 | --- | --- | --- |
 | `lineare`, `fast-lineare` | `--embedding-dim`, `--negatives`, `--batch-size` | Defaults to 200 dimensions, 128 negatives, and 128 triples per batch. |
+| `rescal`, `fast-rescal` | `--embedding-dim`, `--batch-size`, `--learning-rate` | Rank, requested batch size, and AdaGrad learning rate. |
 | `transd` | `--embedding-dim`, `--relation-dim`, `--threads`, `--batches-per-epoch`, `--learning-rate`, `--margin`, `--transd-init-transe` | Fast TransD dimensions, CPU training settings, and optional TransE checkpoint for a new training run. |
 | [`fast-transe`](MODEL_PREDICTION.md#fast-transe) | `--threads`, `--embedding-dim` | CPU worker count and embedding width. Defaults to 8 and 100. |
 | [`fast-transe`](MODEL_PREDICTION.md#fast-transe) | `--batches-per-epoch` | Number of worker synchronization points per epoch. Defaults to 1. |
@@ -284,18 +284,22 @@ the same 14,943 entity IDs.
 | TransE TUGraph `main` (`6538850`), CPU | 3.702 | 1.469 | 0.02690 | 0.78% | 6.05% | 17.77% |
 | TransE TUGraph `main` (`6538850`), GPU | 1.000 | 0.115 | 0.03001 | 0.78% | 6.05% | 16.99% |
 | TransE TUGraph `FastTransX` (`55581a4`), CPU | 0.742 | 1.433 | 0.13433 | 8.40% | 21.88% | 43.55% |
+| TransE TUGraph `FastTransX` (`897bb48`), CPU train / GPU prediction | 0.805 | 0.200 | 0.12955 | 7.03% | 25.00% | 42.38% |
 | TransE [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transE) | 8.709 | 0.144 | 0.11775 | 6.25% | 22.66% | 43.95% |
 | TransD TUGraph `main` (`6538850`), CPU | 7.637 | 17.906 | 0.08289 | 3.71% | 14.84% | 23.63% |
 | TransD TUGraph `main` (`6538850`), GPU | 2.118 | 0.476 | 0.08465 | 4.49% | 15.43% | 24.61% |
 | TransD TUGraph `FastTransX` (`55581a4`), CPU | 5.928 | 11.378 | 0.11389 | 6.64% | 20.51% | 42.19% |
+| TransD TUGraph `FastTransX` (`897bb48`), CPU train / GPU prediction | 6.234 | 0.433 | 0.11389 | 6.64% | 20.51% | 42.19% |
 | TransD [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transD) | 21.763 | 0.284 | 0.10994 | 6.25% | 19.14% | 42.38% |
 | TransR TUGraph `main` (`6538850`), CPU | 151.653 | 1.988 | 0.02752 | 0.39% | 6.84% | 15.04% |
 | TransR TUGraph `main` (`6538850`), GPU | 5.870 | 0.606 | 0.03443 | 0.39% | 7.81% | 16.41% |
 | TransR TUGraph `FastTransX` (`55581a4`), CPU | 93.675 | 1.870 | 0.10938 | 6.45% | 20.70% | 39.26% |
+| TransR TUGraph `FastTransX` (`897bb48`), CPU train / GPU prediction | 85.155 | 0.675 | 0.10938 | 6.45% | 20.70% | 39.26% |
 | TransR [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transR) | 222.255 | 119.320 | 0.12001 | 7.81% | 20.90% | 38.48% |
 | TransH TUGraph `main` (`6538850`), CPU | 5.438 | 11.035 | 0.09537 | 5.66% | 16.02% | 25.39% |
 | TransH TUGraph `main` (`6538850`), GPU | 1.759 | 0.323 | 0.09388 | 5.47% | 15.82% | 25.59% |
 | TransH TUGraph `FastTransX` (`55581a4`), CPU | 3.356 | 9.608 | 0.10769 | 5.47% | 21.09% | 41.60% |
+| TransH TUGraph `FastTransX` (`897bb48`), CPU train / GPU prediction | 3.446 | 0.399 | 0.10700 | 5.27% | 21.09% | 41.60% |
 | TransH [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transH) | 13.015 | 0.384 | 0.11917 | 6.64% | 20.70% | 43.16% |
 | RESCAL TUGraph `main` (`6538850`), CPU | 1388.968 | 0.146 | 0.11305 | 6.64% | 20.12% | 35.35% |
 | RESCAL TUGraph `main` (`6538850`), GPU | 47.288 | 0.149 | 0.11001 | 7.03% | 18.75% | 37.30% |
@@ -309,8 +313,12 @@ Each row reports one run with seed 42. CPU runs used eight physical cores of an 
 w5-3535X. The Kotlin and C++ benchmark processes used disjoint sets of cores
 and could overlap. Kotlin used JDK 21 with DJL and PyTorch 2.7.1 on CPU.
 The GPU runs used `--device gpu:0` on an NVIDIA RTX 6000 Ada with
-PyTorch 2.5.1 and CUDA 12.4. The Fast-TransX C++ sources were built with GCC
-11.4 using `-O3 -march=native -pthread`.
+PyTorch 2.5.1 and CUDA 12.4. Fast TransE, TransD, TransR, and TransH
+train with CPU workers and transfer weights to the GPU for link prediction
+when that device is selected. Each hybrid row is an independent run.
+Fast RESCAL and Fast LineaRE use the selected device for both phases.
+The Fast-TransX C++ sources were built with GCC 11.4 using
+`-O3 -march=native -pthread`.
 
 Kotlin training time includes parameter initialization and training setup
 after reading the TSVs. C++ training time includes input preparation and
@@ -365,6 +373,11 @@ All LineaRE runs used Adam with learning rate 0.001, a margin of 15,
 128 negatives per positive, and 128 positives per batch. Fast LineaRE
 shares fixed entity and relation calculations across directional corruptions
 while using the same loss, regularization, and filtered rank evaluator.
+
+A separate full-split check used 483,142 training triples, 59,071 test triples,
+and known positives from train, validation, and test. At 200 dimensions and
+20 epochs, the GPU runs returned filtered MRR of 0.60120 for `main` and
+0.59818 for Fast LineaRE.
 
 ## FB15k benchmark
 
