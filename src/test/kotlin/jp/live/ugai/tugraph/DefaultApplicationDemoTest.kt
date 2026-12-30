@@ -17,15 +17,15 @@ class DefaultApplicationDemoTest {
             try {
                 System.setOut(captured)
                 Class
-                    .forName("jp.live.ugai.tugraph.Test6Kt")
+                    .forName("jp.live.ugai.tugraph.RunEmbedding")
                     .getMethod("main", Array<String>::class.java)
-                    .invoke(null, emptyArray<String>())
+                    .invoke(null, arrayOf("--model", "fast-transe", "--epochs", "1", "--device", "cpu"))
             } finally {
                 System.setOut(original)
             }
         }
         val output = buffer.toString(Charsets.UTF_8)
-        assertTrue(output.lineSequence().count { it.startsWith("HIT@10 : ") } == 2, output)
-        assertTrue(output.lineSequence().count { it.startsWith("MRR : ") } == 2, output)
+        assertTrue(output.lineSequence().count { it.startsWith("train filtered ") && "HIT@10" in it } == 2, output)
+        assertTrue(output.lineSequence().count { it.startsWith("train filtered ") && "MRR" in it } == 2, output)
     }
 }

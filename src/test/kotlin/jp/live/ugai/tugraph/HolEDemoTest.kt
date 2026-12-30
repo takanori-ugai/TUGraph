@@ -16,13 +16,13 @@ class HolEDemoTest {
         PrintStream(buffer, true, Charsets.UTF_8).use { captured ->
             try {
                 System.setOut(captured)
-                runHolEDemo()
+                RunEmbedding.main(arrayOf("--model", "hole", "--epochs", "1", "--device", "cpu"))
             } finally {
                 System.setOut(original)
             }
         }
         val output = buffer.toString(Charsets.UTF_8)
-        assertTrue(output.lineSequence().any { it.startsWith("Training-data head ranking ") && it.contains("MRR") }, output)
-        assertTrue(output.lineSequence().any { it.startsWith("Training-data tail ranking ") && it.contains("MRR") }, output)
+        assertTrue(output.lineSequence().any { it.startsWith("train filtered head ") && it.contains("MRR") }, output)
+        assertTrue(output.lineSequence().any { it.startsWith("train filtered tail ") && it.contains("MRR") }, output)
     }
 }

@@ -16,14 +16,14 @@ class ConvEDemoTest {
         PrintStream(buffer, true, Charsets.UTF_8).use { captured ->
             try {
                 System.setOut(captured)
-                runConvEDemo()
+                RunEmbedding.main(arrayOf("--model", "conve", "--epochs", "1", "--device", "cpu"))
             } finally {
                 System.setOut(original)
             }
         }
         val output = buffer.toString(Charsets.UTF_8)
         for (direction in listOf("head", "tail")) {
-            val ranking = output.lineSequence().single { it.startsWith("Training-data $direction ranking ") }
+            val ranking = output.lineSequence().single { it.startsWith("train filtered $direction ") }
             assertTrue(ranking.contains("HIT@10") && ranking.contains("MRR"), ranking)
         }
     }

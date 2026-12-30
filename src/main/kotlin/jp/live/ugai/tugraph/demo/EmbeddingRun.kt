@@ -2,8 +2,8 @@ package jp.live.ugai.tugraph.demo
 
 import ai.djl.Device
 import ai.djl.Model
-import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.nn.Block
@@ -31,6 +31,7 @@ import jp.live.ugai.tugraph.TransR
 import jp.live.ugai.tugraph.TripleRE
 import jp.live.ugai.tugraph.TsvToNdarray
 import jp.live.ugai.tugraph.eval.NonFiniteRankingScore
+import jp.live.ugai.tugraph.eval.ResultEvalComplEx
 import jp.live.ugai.tugraph.eval.ResultEvalRotatE
 import jp.live.ugai.tugraph.eval.TriplePredictor
 import jp.live.ugai.tugraph.train.ComplExTrainer
@@ -74,6 +75,9 @@ data class EmbeddingRunOptions(
     val fastTransR: FastTransRRunOptions? = null,
     val fastTransD: FastTransDRunOptions? = null,
     val fastTransH: FastTransHRunOptions? = null,
+    val rotate: RotatERunSettings? = null,
+    val complexValidationInterval: Int? = null,
+    val kgapTestOnly: Boolean = false,
 )
 
 /** Settings that control LineaRE model size and negative batches. */
@@ -87,14 +91,20 @@ data class LineaRERunOptions(
     }
 }
 
-internal data class RotatERunSettings(
-    val dimensions: Long,
-    val gamma: Float,
-    val temperature: Float,
-    val negatives: Int,
-    val batchSize: Int,
-    val learningRate: Float,
-)
+/** Optional RotatE architecture and optimizer settings. */
+data class RotatERunSettings(
+    val dimensions: Long = DIMENSION,
+    val gamma: Float = 12f,
+    val temperature: Float = 1f,
+    val negatives: Int = 256,
+    val batchSize: Int = 512,
+    val learningRate: Float = 0.0001f,
+) {
+    init {
+        require(dimensions > 0 && negatives > 0 && batchSize > 0)
+        require(listOf(gamma, temperature, learningRate).all { it.isFinite() && it > 0f })
+    }
+}
 
 enum class EvaluationSplit { TRAIN, VALID, TEST }
 
@@ -151,10 +161,7 @@ fun runEmbedding(options: EmbeddingRunOptions): List<LinkPredictionResult> = run
 
 internal fun runEmbedding(
     options: EmbeddingRunOptions,
-    rotateSettings: RotatERunSettings? = null,
     reportTraining: Boolean = false,
-    onExampleScore: ((Float) -> Unit)? = null,
-    kgapTestOnly: Boolean = false,
     onKGaPResult: (LinkPredictionResult) -> Unit = {},
     onCustomizEDimensions: (Map<Int, Int>) -> Unit = {},
     teacherInput: Path? = null,
@@ -186,6 +193,13 @@ internal fun runEmbedding(
     require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
     require(options.fastTransE == null || modelName in fastTransEModels) { "Fast TransE options require model fast-transe." }
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
+    val rotateSettings = options.rotate
+    require(rotateSettings == null || modelName == "rotate") { "RotatE settings require model rotate." }
+    val complexInterval = options.complexValidationInterval
+    require(complexInterval == null || (modelName == "complex" && options.valid != null && complexInterval in 1..options.epochs)) {
+        "ComplEx validation requires a validation split and an interval between 1 and the epoch limit."
+    }
+    require(!options.kgapTestOnly || modelName == "kgap") { "Test-only mode requires model kgap." }
     require(options.lineare == null || modelName in setOf("lineare", "fast-lineare")) { "LineaRE options require a LineaRE model." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
     require(options.fastTransH == null || modelName == "transh") { "Fast TransH options require model transh." }
@@ -205,7 +219,7 @@ internal fun runEmbedding(
             )
         when (modelName) {
             "kgap" -> {
-                return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
+                return@use runKGaP(manager, data, options, options.kgapTestOnly, onKGaPResult)
             }
 
             "customize" -> {
@@ -288,7 +302,6 @@ internal fun runEmbedding(
             } else if (rotateSettings == null) {
                 createEmbeddingBlock(modelName, data.numEntities, data.numRelations)
             } else {
-                require(modelName == "rotate" && rotateSettings.learningRate.isFinite() && rotateSettings.learningRate > 0f)
                 RotatE(
                     data.numEntities,
                     data.numRelations,
@@ -326,7 +339,7 @@ internal fun runEmbedding(
                     )
                 trainConvE(model, block, training, manager, options.epochs, options.seed?.let(::Random) ?: Random.Default)
             } else if (block is ComplEx) {
-                trainComplEx(model, block, data.train, manager, options.epochs)
+                trainComplEx(model, block, data, manager, options.epochs, complexInterval)
             } else {
                 val batchSize = (block as? RotatE)?.batchSize ?: (block as? BoxE)?.batchSize ?: (block as? LineaRE)?.batchSize ?: BATCH_SIZE
                 val shape = Shape(batchSize.toLong(), TRIPLE)
@@ -380,11 +393,6 @@ internal fun runEmbedding(
                             }
                     evaluateTeacher(manager, data, predictor, higherIsBetter, block)
                     return@predict emptyList<LinkPredictionResult>()
-                }
-                onExampleScore?.let { report ->
-                    manager.create(data.train.inputList.first()).use { example ->
-                        predictor.predict(NDList(example)).use { report(it.singletonOrThrow().toFloatArray()[0]) }
-                    }
                 }
                 val splits =
                     if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
@@ -464,11 +472,12 @@ private fun trainRotatE(
 private fun trainComplEx(
     model: Model,
     block: ComplEx,
-    data: TriplesInfo,
+    data: EmbeddingDataset,
     manager: NDManager,
     epochs: Int,
+    validationInterval: Int?,
 ) {
-    val batchSize = maxOf(1, data.numTriples / 100)
+    val batchSize = maxOf(1, data.train.numTriples / 100)
     val shape = Shape(batchSize.toLong(), TRIPLE)
     block.initialize(manager, DataType.FLOAT32, shape)
     val config =
@@ -476,7 +485,58 @@ private fun trainComplEx(
             .optOptimizer(embeddingOptimizer(block))
             .optDevices(arrayOf(manager.device))
     newTrainer(model, config, shape).use { trainer ->
-        val loop = ComplExTrainer(block, trainer, data.inputList, batchSize)
-        repeat(epochs) { loop.trainEpoch(manager) }
+        val loop = ComplExTrainer(block, trainer, data.train.inputList, batchSize)
+        if (validationInterval == null) {
+            repeat(epochs) { loop.trainEpoch(manager) }
+        } else {
+            trainComplExWithValidation(manager, model, block, data, loop, epochs, validationInterval)
+        }
+    }
+}
+
+private fun trainComplExWithValidation(
+    manager: NDManager,
+    model: Model,
+    block: ComplEx,
+    data: EmbeddingDataset,
+    loop: ComplExTrainer,
+    epochs: Int,
+    interval: Int,
+) {
+    val validation = checkNotNull(data.valid)
+    val entities = block.getEntities()
+    val relations = block.getEdges()
+    val allRows = NDIndex(":")
+    manager.newSubManager().use { snapshots ->
+        val bestEntities = entities.duplicate().also { it.attach(snapshots) }
+        val bestRelations = relations.duplicate().also { it.attach(snapshots) }
+        var bestMrr = Double.NEGATIVE_INFINITY
+        var bestEpoch = 0
+        TriplePredictor(model).use { predictor ->
+            for (epoch in 1..epochs) {
+                loop.trainEpoch(manager)
+                if (epoch % interval != 0) continue
+                val mrr =
+                    ResultEvalComplEx(
+                        validation.inputList,
+                        snapshots.newSubManager(),
+                        predictor,
+                        block.numEnt,
+                        block,
+                        filtered = true,
+                        knownTriples = data.knownTriples,
+                        checkFiniteScores = true,
+                    ).use { it.complExMetrics().getValue("MRR") }
+                println("Epoch $epoch filtered validation MRR $mrr")
+                if (mrr <= bestMrr) break
+                bestMrr = mrr
+                bestEpoch = epoch
+                bestEntities.set(allRows, entities)
+                bestRelations.set(allRows, relations)
+            }
+        }
+        entities.set(allRows, bestEntities)
+        relations.set(allRows, bestRelations)
+        println("Restored ComplEx epoch $bestEpoch with filtered validation MRR $bestMrr")
     }
 }

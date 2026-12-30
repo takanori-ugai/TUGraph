@@ -13,42 +13,44 @@ A Kotlin/JVM playground for knowledge graph embeddings and deep learning experim
 
 Use the model ID with `RunEmbedding --model` on the command line or with `EmbeddingRunOptions.model` in Kotlin.
 
-| Model | Scoring method | Example main class | Model ID |
-| --- | --- | --- | --- |
+| Model | Scoring method | Model ID |
+| --- | --- | --- |
 | [Fast TransE](MODEL_PREDICTION.md#fast-transe) | L1 translation distance with sparse CPU updates | `fast-transe` |
-| [TransD](MODEL_PREDICTION.md#transd) | L1 distance with dynamic relation-space projection | `TestTransDKt` | `transd` |
-| [TransR](MODEL_PREDICTION.md#transr) | Translation in relation-specific spaces | `TestTransRKt` | `transr` |
-| [TransH](MODEL_PREDICTION.md#transh) | Relation-hyperplane translation distance | `TestTransHKt` | `transh` |
-| [ComplEx](MODEL_PREDICTION.md#complex) | Complex-valued similarity | `TestComplExKt` | `complex` |
-| HolE | Circular correlation similarity | `TestHolEKt` | `hole` |
-| [BoxE](MODEL_PREDICTION.md#boxe) | Bumped entity points and head/tail relation boxes | `RunEmbedding` | `boxe` |
-| [RESCAL](MODEL_PREDICTION.md#rescal) | Shared entities and full bilinear relation matrices | `RunEmbedding` | `rescal` |
-| [Fast LineaRE](MODEL_PREDICTION.md#fast-lineare) | Directional reuse of entity and relation terms | `RunEmbedding` | `fast-lineare` |
-| [Fast RESCAL](MODEL_PREDICTION.md#fast-rescal) | Bilinear scoring with relation-row updates | `RunEmbedding` | `fast-rescal` |
-| [DistMult](MODEL_PREDICTION.md#distmult) | Bilinear similarity | `TestDistMultKt` | `distmult` |
-| DistMult (128 dimensions) | Bilinear similarity | Shared runner | `distmult-128` |
-| [DistMult with Matryoshka training](MODEL_PREDICTION.md#distmult-with-matryoshka-training) | Nested 16-, 32-, 64-, and 128-dimensional embeddings | Shared runner | `distmult-matryoshka` |
-| ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` | `conve` |
-| [PairRE](MODEL_PREDICTION.md#pairre) | Paired relation projections | `RunEmbedding` | `pairre` |
-| [TripleRE](MODEL_PREDICTION.md#triplere) | Relation projections and translation | `RunEmbedding` | `triplere` |
-| [RotatE](MODEL_PREDICTION.md#rotate-link-prediction) | Complex-valued rotation distance | `TestRotatEKt` | `rotate` |
-| ConvKB | Convolution across head, relation, and tail embeddings | `TestConvKBKt` | `convkb` |
-| QuatE | Quaternion-valued similarity | `TestQuatEKt` | `quate` |
-| HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` | `hypercomplex` |
-| QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` | `quate-matryoshka` |
-| [RotatE with Matryoshka training](MODEL_PREDICTION.md#rotate-with-matryoshka-training) | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` | `rotate-matryoshka` |
-| [CompGCN](MODEL_PREDICTION.md#compgcn) | Compositional graph convolution with a link prediction decoder | `RunEmbedding` | `compgcn` |
-| [HittER](MODEL_PREDICTION.md#hitter) | Hierarchical Transformers over entity–relation pairs and their graph neighborhoods | `RunEmbedding` | `hitter` |
-| [KGaP](MODEL_PREDICTION.md#kgap) | Graph-conditioned language model log likelihood | `TestKGaP` | `kgap` |
-| [CustomizE](MODEL_PREDICTION.md#customize) | ComplEx similarity with adaptive embedding dimensions | `TestCustomizE` | `customize` |
-| [AutoSF](MODEL_PREDICTION.md#autosf) | Dataset-specific searched bilinear score | `RunEmbedding` | `autosf` |
-| [TuckER](MODEL_PREDICTION.md#tucker) | Tucker decomposition with reciprocal relations and 1-N scoring | `RunEmbedding` | `tucker` |
+| [TransD](MODEL_PREDICTION.md#transd) | L1 distance with dynamic relation-space projection | `transd` |
+| [TransR](MODEL_PREDICTION.md#transr) | Translation in relation-specific spaces | `transr` |
+| [TransH](MODEL_PREDICTION.md#transh) | Relation-hyperplane translation distance | `transh` |
+| [ComplEx](MODEL_PREDICTION.md#complex) | Complex-valued similarity | `complex` |
+| HolE | Circular correlation similarity | `hole` |
+| [BoxE](MODEL_PREDICTION.md#boxe) | Bumped entity points and head/tail relation boxes | `boxe` |
+| [RESCAL](MODEL_PREDICTION.md#rescal) | Shared entities and full bilinear relation matrices | `rescal` |
+| [LineaRE](MODEL_PREDICTION.md#lineare-link-prediction) | Linear relation slopes for head and tail embeddings | `lineare` |
+| [Fast LineaRE](MODEL_PREDICTION.md#fast-lineare) | Directional reuse of entity and relation terms | `fast-lineare` |
+| [Fast RESCAL](MODEL_PREDICTION.md#fast-rescal) | Bilinear scoring with relation-row updates | `fast-rescal` |
+| [DistMult](MODEL_PREDICTION.md#distmult) | Bilinear similarity | `distmult` |
+| DistMult (128 dimensions) | Bilinear similarity | `distmult-128` |
+| [DistMult with Matryoshka training](MODEL_PREDICTION.md#distmult-with-matryoshka-training) | Nested 16-, 32-, 64-, and 128-dimensional embeddings | `distmult-matryoshka` |
+| ConvE | 2D convolution of head and relation embeddings | `conve` |
+| [PTransE](MODEL_PREDICTION.md#ptranse-link-prediction) | Translation with relation-path composition | `ptranse` |
+| [CP-N3](MODEL_PREDICTION.md#cp-n3-link-prediction) | Canonical decomposition with N3 regularization | `cp-n3` |
+| [PairRE](MODEL_PREDICTION.md#pairre) | Paired relation projections | `pairre` |
+| [TripleRE](MODEL_PREDICTION.md#triplere) | Relation projections and translation | `triplere` |
+| [RotatE](MODEL_PREDICTION.md#rotate-link-prediction) | Complex-valued rotation distance | `rotate` |
+| ConvKB | Convolution across head, relation, and tail embeddings | `convkb` |
+| QuatE | Quaternion-valued similarity | `quate` |
+| HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `hypercomplex` |
+| QuatE with Matryoshka training | Nested quaternion embedding dimensions | `quate-matryoshka` |
+| [RotatE with Matryoshka training](MODEL_PREDICTION.md#rotate-with-matryoshka-training) | Nested complex embedding dimensions | `rotate-matryoshka` |
+| [CompGCN](MODEL_PREDICTION.md#compgcn) | Compositional graph convolution with a link prediction decoder | `compgcn` |
+| [HittER](MODEL_PREDICTION.md#hitter) | Hierarchical Transformers over entity–relation pairs and their graph neighborhoods | `hitter` |
+| [KGaP](MODEL_PREDICTION.md#kgap) | Graph-conditioned language model log likelihood | `kgap` |
+| [CustomizE](MODEL_PREDICTION.md#customize) | ComplEx similarity with adaptive embedding dimensions | `customize` |
+| [AutoSF](MODEL_PREDICTION.md#autosf) | Dataset-specific searched bilinear score | `autosf` |
+| [TuckER](MODEL_PREDICTION.md#tucker) | Tucker decomposition with reciprocal relations and 1-N scoring | `tucker` |
 
-The example main classes are in the `jp.live.ugai.tugraph` package and can be launched with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`.
-
-See the [model prediction guide](MODEL_PREDICTION.md) for model-specific commands and settings, and [XKE explanations](MODEL_PREDICTION.md#xke-true-explanations) for relation-path explanations.
-
-Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExampleKt`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
+Run `./gradlew execute --args="--help"` or `./gradlew run --args="--help"`
+to list the model IDs and options. See the [model prediction guide](MODEL_PREDICTION.md)
+for model-specific commands and [XKE explanations](MODEL_PREDICTION.md#xke-true-explanations)
+for the separate relation-path explanation workflow.
 
 ## Requirements
 
@@ -73,11 +75,10 @@ Compile the Kotlin sources.
 Train Fast TransE with the common CLI on the bundled `data/sample.csv` dataset.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
-  --args="--model fast-transe --epochs 10 --device cpu"
+./gradlew execute --args="--model fast-transe --epochs 10 --device cpu"
 ```
 
-The [test.sh](test.sh) script runs a series of eight embedding model demos.
+The [test.sh](test.sh) script runs eight embedding configurations through `RunEmbedding`.
 
 ## Common CLI and Kotlin API
 
@@ -127,6 +128,8 @@ callers can explicitly opt in to mixed-precision scoring.
 
 | Model ID | Option | Value or default |
 | --- | --- | --- |
+| `complex` | `--validation-interval` | Select the best filtered validation MRR at the given epoch interval. |
+| `rotate` | `--embedding-dim`, `--gamma`, `--temperature`, `--negatives`, `--batch-size`, `--learning-rate` | RotatE architecture and Adam settings. |
 | `lineare`, `fast-lineare` | `--embedding-dim`, `--negatives`, `--batch-size` | Defaults to 200 dimensions, 128 negatives, and 128 triples per batch. |
 | `rescal`, `fast-rescal` | `--embedding-dim`, `--batch-size`, `--learning-rate` | Rank, requested batch size, and AdaGrad learning rate. |
 | `transd` | `--embedding-dim`, `--relation-dim`, `--threads`, `--batches-per-epoch`, `--learning-rate`, `--margin`, `--transd-init-transe` | Fast TransD dimensions, CPU training settings, and optional TransE checkpoint for a new training run. |

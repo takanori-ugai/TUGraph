@@ -82,10 +82,10 @@ its dimension must match both TransR widths.
 Run ComplEx with the authors' FB15k configuration by passing three TSV splits with a shared entity and relation ID mapping.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestComplExKt --args='train.tsv valid.tsv test.tsv'
+./gradlew execute --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --epochs 1000 --validation-interval 50"
 ```
 
-This configuration uses 200 complex dimensions, standard normal initialization, AdaGrad with initial learning rate 0.5, and roughly 100 randomly sampled minibatches per epoch. Each positive is paired with 10 uniformly generated head or tail corruptions. The objective averages logistic loss across all triples and uses batch-local L2 regularization with weight 0.01. Validation checks filtered MRR every 50 epochs for at most 1,000 epochs and restores the best embeddings after the first check without improvement. Test output includes raw and filtered MRR and Hits@1, Hits@3, and Hits@10.
+This configuration uses 200 complex dimensions, standard normal initialization, AdaGrad with initial learning rate 0.5, and roughly 100 randomly sampled minibatches per epoch. Each positive is paired with 10 uniformly generated head or tail corruptions. The objective averages logistic loss across all triples and uses batch-local L2 regularization with weight 0.01. Validation checks filtered MRR every 50 epochs for at most 1,000 epochs and restores the best embeddings after the first check without improvement. Test output includes filtered MRR and Hits@1, Hits@3, and Hits@10. Select raw ranking with `--rank raw`, or save the trained model and reload it for a separate raw evaluation.
 
 ## Fast TransE
 
@@ -130,10 +130,10 @@ same FB15k subset at 200 dimensions and 20 epochs. [CPU and GPU results](README.
 To run the DistMult FB15k protocol, provide three disjoint TSV splits in head, relation, tail order using the same ID mapping for all splits.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestDistMultKt --args="train.tsv valid.tsv test.tsv"
+./gradlew execute --args="--model distmult --train train.tsv --valid valid.tsv --test test.tsv --epochs 100"
 ```
 
-This run uses 100 dimensions, 100 epochs, 10 mini-batches per epoch and AdaGrad with an initial learning rate of 0.1. It reports raw and filtered test MRR and Hits@10 averaged across head and tail prediction. Filtered evaluation uses known facts from all three splits.
+This run uses 100 dimensions, 100 epochs, 10 mini-batches per epoch and AdaGrad with an initial learning rate of 0.1. It reports head and tail ranking metrics separately. Use `--rank raw` for raw ranking. Filtered evaluation uses known facts from all three splits.
 
 ### DistMult with Matryoshka training
 
@@ -146,16 +146,14 @@ three disjoint TSV files containing `head relation tail` IDs. Use the same
 dense, zero-based entity and relation mappings in all splits.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestRotatEKt \
-  --args="train.tsv valid.tsv test.tsv 30 500 12 1.0 256 512 0.0001"
+./gradlew execute --args="--model rotate --train train.tsv --valid valid.tsv --test test.tsv --epochs 30 --embedding-dim 500 --gamma 12 --temperature 1.0 --negatives 256 --batch-size 512 --learning-rate 0.0001"
 ```
 
 The optional arguments are epochs, complex dimensions, score margin,
 adversarial temperature, negatives per positive, batch size, and Adam
 learning rate. The runner chooses the epoch with the highest filtered
 validation MRR. Test ranks filter alternative true triples from all three
-splits and report MR, MRR, and Hits@1/3/10. The no-argument demo uses the
-bundled sample and labels its results as training-data metrics.
+splits and report MR, MRR, and Hits@1/3/10. Without split arguments, the runner uses the bundled sample and reports training-data metrics.
 
 ### RotatE with Matryoshka training
 
@@ -360,8 +358,7 @@ for graph training and `--epochs` for prompt training. Use `--graph-batch-size`
 to tune DKGL independently. It defaults to `--batch-size`, which also controls
 prompt training, text encoding, and evaluation. Set `KGaPRunOptions.graphBatchSize`
 for the same override from Kotlin. The shared Kotlin API
-takes these settings through `EmbeddingRunOptions.kgap`. The positional
-`TestKGaP` command also calls the shared runner.
+takes these settings through `EmbeddingRunOptions.kgap`. Use `--test-only true` to report only test rankings.
 
 DKGL uses training triples, their inverses, and self-loops. Its loss weights
 observed links and detached top-1% confidence targets equally. Stage two
@@ -470,7 +467,7 @@ val rankings = runEmbedding(
 
 The shared loader accepts zero-based triples in head, relation, tail order.
 The Kotlin API takes dimensions and batch size through `EmbeddingRunOptions.customize`.
-The positional `TestCustomizE` command also calls the shared runner and prints the selected dimension histogram.
+The CLI prints the selected dimension histogram after the ranking results.
 The candidate embedding tables remain dense during optimization. The example uses the repository's DenseAdagrad optimizer.
 
 ## PairRE

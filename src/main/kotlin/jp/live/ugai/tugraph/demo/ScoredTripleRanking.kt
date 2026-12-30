@@ -63,13 +63,6 @@ internal fun rankScoredTriples(
     return LinkPredictionResult(split, known != null, metrics(true), metrics(false))
 }
 
-internal fun LinkPredictionResult.overallMetrics(): Map<String, Double> =
-    (head.keys intersect tail.keys)
-        .filter { it in setOf("MRR", "HIT@1", "HIT@3", "HIT@10") }
-        .associate { key ->
-            key.replace("HIT@", "Hits@") to (head.getValue(key).toDouble() + tail.getValue(key)) / 2
-        }
-
 internal fun rankAllCandidates(
     split: EvaluationSplit,
     queries: List<TripleKey>,
