@@ -75,6 +75,7 @@ val embeddingModels: Set<String> get() =
             "tucker",
             "triplere",
             "rescal",
+            "fast-rescal",
             "hitter",
             "compgcn",
             "autosf",

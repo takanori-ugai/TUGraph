@@ -74,6 +74,7 @@ data class EmbeddingRunOptions(
     val fastTransR: FastTransRRunOptions? = null,
     val fastTransD: FastTransDRunOptions? = null,
     val fastTransH: FastTransHRunOptions? = null,
+    val fastRescal: FastRescalRunOptions? = null,
 )
 
 /** Settings that control LineaRE model size and negative batches. */
@@ -183,6 +184,7 @@ internal fun runEmbedding(
     require(options.compgcn == null || modelName == "compgcn") { "CompGCN options require model compgcn." }
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
+    require(options.fastRescal == null || modelName == "fast-rescal") { "Fast RESCAL options require model fast-rescal." }
     require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
     require(options.fastTransE == null || modelName in fastTransEModels) { "Fast TransE options require model fast-transe." }
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
@@ -237,7 +239,7 @@ internal fun runEmbedding(
                 return@use runRelationProjection(manager, data, options, block, settings, reportTraining, afterTraining)
             }
 
-            "rescal" -> {
+            "rescal", "fast-rescal" -> {
                 return@use runRescal(manager, data, options, reportTraining, afterTraining)
             }
 

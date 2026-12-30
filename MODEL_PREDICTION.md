@@ -547,3 +547,25 @@ conditional targets including relation prediction, or optional F2/N3
 regularization. The runner may reduce the effective batch size to limit
 temporary candidate scores and relation matrices. Evaluation reports head and
 tail MRR and Hits@1/3/10/100, with filtered ranking enabled by default.
+
+### Fast RESCAL
+
+Fast RESCAL uses the standard bilinear score with the FastTransX batch loop.
+CPU workers sample training triples with replacement and generate one head
+or tail corruption outside the known training facts. They optimize a
+pairwise margin loss using batch snapshots. The positive and negative
+scores share a matrix–vector product, and each batch refreshes only the
+relation matrices it updated. The existing RESCAL evaluator computes full
+candidate rankings on the selected DJL device.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model fast-rescal --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42 --device cpu"
+```
+
+The defaults are 100 dimensions, eight workers, 100 batches per epoch,
+learning rate 0.01, and margin 1. Set them with `--embedding-dim`,
+`--threads`, `--batches-per-epoch`, `--learning-rate`, and `--margin`,
+or with `EmbeddingRunOptions.fastRescal` in Kotlin. For `--model-input`,
+use a checkpoint exported by `fast-rescal` and specify the matching
+embedding dimension.

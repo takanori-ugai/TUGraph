@@ -6,6 +6,7 @@ import jp.live.ugai.tugraph.demo.CompGCNRunOptions
 import jp.live.ugai.tugraph.demo.CpN3RunOptions
 import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.FastRescalRunOptions
 import jp.live.ugai.tugraph.demo.FastTransERunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
@@ -183,6 +184,7 @@ class SharedEmbeddingCliTest {
                     triplere = TripleRERunOptions(training = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),
                 ),
                 common.copy(model = "rescal", rescal = RescalRunOptions(rank = 4, batchSize = 2)),
+                common.copy(model = "fast-rescal", fastRescal = FastRescalRunOptions(dimension = 4, threads = 2)),
                 common.copy(model = "compgcn", compgcn = CompGCNRunOptions(dimension = 8, gridHeight = 2, batchSize = 2)),
                 common.copy(model = "tucker", tucker = TuckERRunOptions(batchSize = 2)),
                 common.copy(model = "customize", customize = CustomizERunOptions(listOf(2, 4), batchSize = 2)),
