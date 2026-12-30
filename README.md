@@ -261,83 +261,79 @@ raise `InterruptedException`. Sequential preparation has no interrupt check.
 
 <a id="transe-and-transr-cpu-and-gpu-benchmark"></a>
 
-## TransE, TransD, and TransR CPU and GPU benchmark
+<a id="transe-transd-and-transr-cpu-and-gpu-benchmark"></a>
 
-The benchmarks use the same FB15k subset. Compare implementations within each model.
-TransE used 200 dimensions and two epochs. TransD and TransR used 100 dimensions and 20 epochs.
+## TransE, TransD, TransR, and TransH CPU and GPU benchmark
+
+All configurations trained from scratch for **20 epochs with 200-dimensional
+FP32 embeddings**, using the same FB15k subset and a margin of 1. The subset
+was sampled independently from the original train and test splits with
+`random.Random(42).sample` and contains 20,000 training triples and 256 test
+triples. Filtered ranking uses the sampled train and test triples as known
+positives. Each test triple is ranked for head and tail prediction against
+the same 14,943 entity IDs.
 
 | Implementation | Training and setup (s) | Link prediction (s) | Filtered MRR | Hits@1 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TransE TUGraph `main` (`6538850`), CPU | 0.439 | 1.289 | 0.01301 | 0.39% | 3.12% | 8.59% |
-| TransE TUGraph `main` (`6538850`), GPU | 0.106 | 0.052 | 0.01360 | 0.39% | 3.71% | 9.38% |
-| TransE TUGraph `FastTransX` (`ad95fd1`), 8 workers | 0.362 | 1.261 | 0.10437 | 6.25% | 19.14% | 30.08% |
-| TransE Fast-TransX C++, 8 workers | 8.571 | 0.116 | 0.10288 | 6.05% | 18.36% | 29.30% |
-| TransD TUGraph `main` (`6538850`), CPU | 5.44 | 4.80 | 0.07485 | 4.10% | 13.09% | 18.36% |
-| TransD TUGraph `main` (`6538850`), GPU | 2.07 | 0.29 | 0.07747 | 4.69% | 13.48% | 21.09% |
-| TransD TUGraph `FastTransX` (`9c799ff`) | 3.13 | 3.57 | 0.12280 | 7.23% | 21.48% | 43.36% |
-| TransD [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transD) (`62613dc`) | 8.55 | 0.13 | 0.11610 | 5.86% | 22.07% | 41.41% |
-| TransR TUGraph `main` (`6538850`), CPU | 37.75 | 1.04 | 0.03179 | 0.39% | 7.81% | 14.84% |
-| TransR TUGraph `main` (`6538850`), GPU | 1.91 | 0.55 | 0.02303 | 0.39% | 5.86% | 13.09% |
-| TransR TUGraph `FastTransX` (`661325b`) | 20.21 | 1.18 | 0.11223 | 7.42% | 19.73% | 38.48% |
-| TransR [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transR) (`62613dc`) | 42.81 | 22.62 | 0.11771 | 7.81% | 21.68% | 37.30% |
+| TransE TUGraph `main` (`6538850`), CPU | 3.702 | 1.469 | 0.02690 | 0.78% | 6.05% | 17.77% |
+| TransE TUGraph `main` (`6538850`), GPU | 1.000 | 0.115 | 0.03001 | 0.78% | 6.05% | 16.99% |
+| TransE TUGraph `FastTransX` (`55581a4`), CPU | 0.742 | 1.433 | 0.13433 | 8.40% | 21.88% | 43.55% |
+| TransE [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transE) | 8.709 | 0.144 | 0.11775 | 6.25% | 22.66% | 43.95% |
+| TransD TUGraph `main` (`6538850`), CPU | 7.637 | 17.906 | 0.08289 | 3.71% | 14.84% | 23.63% |
+| TransD TUGraph `main` (`6538850`), GPU | 2.118 | 0.476 | 0.08465 | 4.49% | 15.43% | 24.61% |
+| TransD TUGraph `FastTransX` (`55581a4`), CPU | 5.928 | 11.378 | 0.11389 | 6.64% | 20.51% | 42.19% |
+| TransD [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transD) | 21.763 | 0.284 | 0.10994 | 6.25% | 19.14% | 42.38% |
+| TransR TUGraph `main` (`6538850`), CPU | 151.653 | 1.988 | 0.02752 | 0.39% | 6.84% | 15.04% |
+| TransR TUGraph `main` (`6538850`), GPU | 5.870 | 0.606 | 0.03443 | 0.39% | 7.81% | 16.41% |
+| TransR TUGraph `FastTransX` (`55581a4`), CPU | 93.675 | 1.870 | 0.10938 | 6.45% | 20.70% | 39.26% |
+| TransR [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transR) | 222.255 | 119.320 | 0.12001 | 7.81% | 20.90% | 38.48% |
+| TransH TUGraph `main` (`6538850`), CPU | 5.438 | 11.035 | 0.09537 | 5.66% | 16.02% | 25.39% |
+| TransH TUGraph `main` (`6538850`), GPU | 1.759 | 0.323 | 0.09388 | 5.47% | 15.82% | 25.59% |
+| TransH TUGraph `FastTransX` (`55581a4`), CPU | 3.356 | 9.608 | 0.10769 | 5.47% | 21.09% | 41.60% |
+| TransH [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transH) | 13.015 | 0.384 | 0.11917 | 6.64% | 20.70% | 43.16% |
 
-The `main` GPU runs used an NVIDIA RTX 6000 Ada with DJL, PyTorch 2.5.1
-and CUDA 12.4. Use `--device gpu:0` to select the GPU for both training and
-link prediction. Each GPU run used the same model settings and sample as
-its respective `main` CPU run.
+Each row reports one run with seed 42. CPU runs used eight physical cores of an Intel Xeon
+w5-3535X. The Kotlin and C++ benchmark processes used disjoint sets of cores
+and could overlap. Kotlin used JDK 21 with DJL and PyTorch 2.7.1 on CPU.
+The `main` GPU runs used `--device gpu:0` on an NVIDIA RTX 6000 Ada with
+PyTorch 2.5.1 and CUDA 12.4. The Fast-TransX C++ sources were built with GCC
+11.4 using `-O3 -march=native -pthread`.
+
+Kotlin training time includes parameter initialization and training setup
+after reading the TSVs. C++ training time includes input preparation and
+initialization. The C++ training loops alone took 0.162 s for TransE, 4.664 s for TransD, 73.994 s for TransR, and 2.843 s for TransH. Prediction time excludes
+checkpoint I/O and includes the projection work. C++ timing includes the native
+evaluator's raw and filtered ranking in one pass. The TransR C++ evaluator
+precomputes projections for all entity–relation pairs. MRR and Hits pool
+the 512 filtered head and tail ranks produced by each implementation's
+evaluator.
 
 ### TransE CPU benchmark
 
-The benchmark used an FB15k subset of 20,000 training triples and 256 test
-triples, 200 embedding dimensions, and two epochs on an Intel Xeon w5-3535X.
-Kotlin used JDK 21, four OpenMP threads, and seed 42. The TransE rows report the
-median of three runs after one warm-up. Training time includes data preparation
-and weight initialization.
-
-C++ used the reference truncated-normal initializer, and its update loop took
-0.017 s. The C++ prediction time uses the native evaluator, which collects raw,
-filtered, and type-constrained ranks in one pass. The accuracy columns use
-the same DJL evaluator for all three models and average head and tail ranking
-metrics. [Full TransE benchmark and initialization variants](MODEL_PREDICTION.md#cpu-benchmark)
+`main` used its standard learning rate of 0.005. FastTransX Kotlin and C++
+used learning rate 0.001, eight workers, and one batch per epoch.
 
 ### TransD benchmark setup
 
-TransD used the same data, device settings, and timing boundaries as TransR,
-with one run per configuration and the same 14,943 candidate entity IDs.
-All versions trained from scratch with learning rate 0.001 and margin 1.
-The `main` runs overrode width and learning rate and used their original
-bounded squared-L2 scorer. FastTransX Kotlin and C++ used eight training
-workers, 100 batches per epoch, and the reference L1 scorer. C++ spent
-6.13 s on initialization and input preparation and 2.41 s on updates. The
-native evaluator read the binary projections in the trainer's export order.
+All TransD runs used learning rate 0.001. The `main` runs used their bounded
+squared-L2 scorer. FastTransX Kotlin and C++ used the L1 scorer, eight workers,
+and 100 batches per epoch. The native evaluator read the binary projections
+in the trainer's export order.
 
 ### TransR CPU benchmark
 
-These runs use the same FB15k subset as the [Fast TransE CPU benchmark](MODEL_PREDICTION.md#cpu-benchmark).
-Sample 20,000 training triples and 256 test triples independently using
-`random.Random(42).sample` on each split. Each test triple is ranked in both
-directions against 14,943 candidate entity IDs. Filtering uses the known
-positives in the sampled training and test sets.
+All TransR runs used learning rate 0.001. The `main` runs used batches of
+1,000 examples, Bernoulli corruption, and identity projection matrices at
+initialization. FastTransX Kotlin and C++ used eight workers, 100 batches per
+epoch, uniform corruption, and truncated normal initialization for the
+projection matrices.
 
-Each implementation ran once for 20 epochs. CPU runs used eight physical cores of an
-Intel Xeon w5-3535X. All runs used 100 entity and relation dimensions, FP32 weights,
-learning rate 0.001, margin 1, and random seed 42. Kotlin CPU runs used JDK 21 and DJL
-with PyTorch 2.7.1 CPU and eight intra-op threads. C++ used GCC 11.4 with
-`-O3 -march=native -pthread`. For the `main` benchmark, only the width and
-learning rate were overridden. It used 1,000 examples per optimizer batch,
-Bernoulli corruption, and identity projection initialization. FastTransX
-Kotlin and C++ used 100 batches per epoch, eight training workers, uniform
-corruption, and truncated normal initialization. They sampled 20,800
-examples per epoch with replacement. All runs trained from scratch.
 
-Kotlin training times include parameter initialization and training setup after
-reading the TSVs. C++ spent 28.05 s on its initializer and input preparation and 14.76 s in
-the update loop. Prediction time excludes checkpoint I/O and includes projection
-work. The native evaluator precomputes all entity–relation projections and
-collects raw and filtered ranks in one pass. DJL projects relation groups
-while ranking. MRR and Hits pool the 512 head and tail ranks, using the same
-rule that only strictly better candidate scores increase the rank. Each
-implementation uses its own scorer and training rules.
+### TransH benchmark setup
+
+All TransH runs used learning rate 0.001. The `main` runs kept their
+squared-L2 scorer and soft constraints. FastTransX Kotlin and C++ used the
+L1 scorer, eight workers, 100 batches per epoch, and unit hyperplane normals.
 
 ## FB15k benchmark
 
@@ -367,7 +363,7 @@ Model-specific training settings apply, including the TransE initialization used
 | DistMult | 0.25066 | 15.75% | — | 43.39% | 73.93% |
 | RotatE Matryoshka | 0.24215 | 15.75% | 27.48% | 40.34% | 65.85% |
 | QuatE | 0.22830 | 14.50% | — | 38.68% | 66.55% |
-| TransH | 0.22217 | 12.84% | — | 38.38% | 62.57% |
+| TransH (previous trainer) | 0.22217 | 12.84% | — | 38.38% | 62.57% |
 | HolE | 0.22060 | 13.46% | — | 39.31% | 73.29% |
 | QuatE Matryoshka | 0.21835 | 13.69% | — | 37.69% | 67.13% |
 | AutoSF | 0.21711 | 14.80% | 23.66% | 35.27% | 60.65% |

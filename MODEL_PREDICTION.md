@@ -122,45 +122,8 @@ checkpoint format for TransD warm starts.
 
 ### CPU benchmark
 
-The sample selected 20,000 training triples and 256 test triples independently from
-the FB15k splits, using Python's `random.Random(42).sample`. All runs used 200
-dimensions and two epochs on an Intel Xeon w5-3535X. The Kotlin runs used JDK 21,
-`OMP_NUM_THREADS=4`, and seed 42. The table gives the median of three runs after
-one warm-up. Training time includes data preparation and weight initialization.
-For Kotlin, link prediction starts after training and uses filtered ranking.
-
-| Implementation | Training and setup (s) | Link prediction (s) |
-| --- | ---: | ---: |
-| TUGraph `main` (`6538850`), TransE | 0.439 | 1.289 |
-| Kotlin Fast TransE, 1 worker | 0.504 | 1.331 |
-| Kotlin Fast TransE, 8 workers | 0.362 | 1.261 |
-| Fast-TransX `master` (C++), 8 workers | 8.571 | 0.116 |
-| Fast-TransX C++ with uniform initialization and initial L2 normalization, 8 workers | 0.090 | 0.123 |
-
-The original C++ training time includes its rejection-sampled initialization.
-The separate uniform C++ run uses the previous Kotlin initialization protocol. The C++ update
-loop took 0.017 s with the original initialization and 0.016 s with uniform
-initialization. The native evaluator loads the checkpoint before timing and
-computes raw, filtered, and type-constrained ranks in one pass. The table
-compares runtime at the same workload size, and the native and DJL evaluators
-perform different operations.
-
-### Filtered ranking accuracy
-
-All weights, including the C++ exports, were scored with the same DJL TransE
-evaluator and the same 256 test triples. Each column is the median of three
-training runs. Overall MRR and Hits average head and tail predictions within
-each run. These results measure early training on the benchmark subset.
-
-| Implementation | Head MRR | Tail MRR | Overall MRR | Hits@1 | Hits@10 | Hits@100 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TUGraph `main`, TransE | 0.00797 | 0.01822 | 0.01301 | 0.39% | 3.12% | 8.59% |
-| Kotlin Fast TransE, 1 worker, previous uniform initialization | 0.00723 | 0.01704 | 0.01214 | 0.39% | 2.73% | 7.03% |
-| Kotlin Fast TransE, 8 workers, previous uniform initialization | 0.00749 | 0.01612 | 0.01181 | 0.39% | 2.54% | 7.03% |
-| Kotlin Fast TransE, 1 worker | 0.07521 | 0.13838 | 0.10680 | 6.05% | 18.95% | 30.47% |
-| Kotlin Fast TransE, 8 workers | 0.06821 | 0.13771 | 0.10437 | 6.25% | 19.14% | 30.08% |
-| Fast-TransX C++, original initialization | 0.07632 | 0.12944 | 0.10288 | 6.05% | 18.36% | 29.30% |
-| Fast-TransX C++, uniform initialization and initial L2 normalization | 0.00784 | 0.01702 | 0.01216 | 0.39% | 3.12% | 7.23% |
+The README compares the main, FastTransX, and C++ TransE implementations on the
+same FB15k subset at 200 dimensions and 20 epochs. [CPU and GPU results](README.md#transe-transd-transr-and-transh-cpu-and-gpu-benchmark)
 
 ## DistMult
 
