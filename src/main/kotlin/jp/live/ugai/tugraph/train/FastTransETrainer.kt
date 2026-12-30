@@ -28,8 +28,8 @@ internal class FastTransETrainer(
     private val width = options.dimension
     private val locks = Array(4096) { ReentrantLock() }
     private val initialization = java.util.Random(seed.toLong())
-    val entities = initialize(entityCount)
     val relations = initialize(relationCount)
+    val entities = initialize(entityCount)
     private val samples: List<Sample>
     private val updatesPerEpoch = triples.size
 
@@ -46,17 +46,14 @@ internal class FastTransETrainer(
                 }
             }
         require(samples.isNotEmpty()) { "Fast TransE needs at least one training triple with an eligible corruption." }
-        for (row in 0 until entityCount) project(entities, row * width)
     }
 
     private fun initialize(rows: Int): FloatArray {
         val bound = 6.0 / sqrt(width.toDouble())
         return FloatArray(Math.multiplyExact(rows, width)) {
-            var value: Double
-            do {
-                value = initialization.nextGaussian() / width
-            } while (abs(value) > bound)
-            value.toFloat()
+            ((2.0 * initialization.nextDouble() - 1.0) * bound).toFloat()
+        }.also { table ->
+            for (offset in table.indices step width) project(table, offset, unitNorm = true)
         }
     }
 
@@ -168,10 +165,13 @@ internal class FastTransETrainer(
     private fun project(
         table: FloatArray,
         offset: Int,
+        unitNorm: Boolean = false,
     ) {
         var normSquared = 0f
         for (i in offset until offset + width) normSquared += table[i] * table[i]
-        if (normSquared > 1f) {
+        if (unitNorm && normSquared == 0f) {
+            table[offset] = 1f
+        } else if (unitNorm || normSquared > 1f) {
             val inverseNorm = 1f / sqrt(normSquared)
             for (i in offset until offset + width) table[i] *= inverseNorm
         }

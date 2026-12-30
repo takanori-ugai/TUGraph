@@ -4,11 +4,31 @@ import jp.live.ugai.tugraph.demo.FastTransERunOptions
 import jp.live.ugai.tugraph.train.FastTransETrainer
 import jp.live.ugai.tugraph.train.TripleKey
 import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlin.math.sqrt
 
 class FastTransETrainerTest {
+    @Test
+    fun initializesBothTablesFromUniformRowsAndNormalizesThem() {
+        val rows = listOf(TripleKey(0, 0, 1))
+        val settings = FastTransERunOptions(dimension = 4, threads = 1)
+        val trainer = FastTransETrainer(rows, 2, 1, settings, 42)
+        val random = java.util.Random(42)
+        val bound = 6.0 / sqrt(settings.dimension.toDouble())
+        for (table in listOf(trainer.relations, trainer.entities)) {
+            for (offset in table.indices step settings.dimension) {
+                val uniform = FloatArray(settings.dimension) { ((2.0 * random.nextDouble() - 1.0) * bound).toFloat() }
+                val uniformNorm = sqrt(uniform.sumOf { it.toDouble() * it })
+                val actual = table.copyOfRange(offset, offset + settings.dimension)
+                assertEquals(1.0, actual.sumOf { it.toDouble() * it }, 1e-6)
+                assertArrayEquals(FloatArray(uniform.size) { (uniform[it] / uniformNorm).toFloat() }, actual, 1e-6f)
+            }
+        }
+    }
+
     @Test
     fun updatesSharedRowsAndKeepsTheirNormsBounded() {
         val rows = (0L until 16).map { TripleKey(it, it % 2, (it + 1) % 16) }

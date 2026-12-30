@@ -46,6 +46,10 @@ Fast TransE follows [Fast-TransX](https://github.com/thunlp/Fast-TransX/tree/mas
 with L1 distance, pairwise margin loss, and one filtered head or tail corruption
 per sampled positive. Each epoch draws as many positives as there are training
 rows, with replacement. A training step updates and projects only the affected rows.
+Initialization follows [TransE Algorithm 1](https://proceedings.neurips.cc/paper_files/paper/2013/file/1cecc7a77928ca8133fa24680a88d2f9-Paper.pdf).
+Each coordinate is drawn uniformly from `[-6 / sqrt(d), 6 / sqrt(d)]`.
+Relation rows are L2-normalized at initialization and entity rows are
+L2-normalized before the first training update.
 
 ```sh
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
@@ -73,8 +77,8 @@ For Kotlin, link prediction starts after training and uses filtered ranking.
 | Implementation | Training and setup (s) | Link prediction (s) |
 | --- | ---: | ---: |
 | TUGraph `main` (`6538850`), TransE | 0.476 | 1.242 |
-| Kotlin Fast TransE, 1 worker | 0.493 | 1.271 |
-| Kotlin Fast TransE, 8 workers | 0.385 | 1.266 |
+| Kotlin Fast TransE, 1 worker | 0.306 | 1.269 |
+| Kotlin Fast TransE, 8 workers | 0.192 | 1.275 |
 | Fast-TransX `master` (C++), 8 workers | 8.627 | 0.117 |
 
 The C++ training time includes its rejection-sampled initialization. In a
