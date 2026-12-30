@@ -257,6 +257,26 @@ sequential preparation, or pass `prefetchNegatives = false` when constructing
 `EmbeddingTrainer`. Interrupting the training thread cancels prefetch and can
 raise `InterruptedException`. Sequential preparation has no interrupt check.
 
+## TransE CPU benchmark
+
+The benchmark used an FB15k subset of 20,000 training triples and 256 test
+triples, 200 embedding dimensions, and two epochs on an Intel Xeon w5-3535X.
+Kotlin used JDK 21, four OpenMP threads, and seed 42. The table reports the
+median of three runs after one warm-up. Training time includes data preparation
+and weight initialization.
+
+| Implementation | Training and setup (s) | Link prediction (s) | Filtered MRR | Hits@1 | Hits@10 | Hits@100 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TUGraph `main` (`6538850`) | 0.439 | 1.289 | 0.01301 | 0.39% | 3.12% | 8.59% |
+| TUGraph `FastTransX` (`ad95fd1`), 8 workers | 0.362 | 1.261 | 0.10437 | 6.25% | 19.14% | 30.08% |
+| Fast-TransX C++, 8 workers | 8.571 | 0.116 | 0.10288 | 6.05% | 18.36% | 29.30% |
+
+C++ used the reference truncated-normal initializer, and its update loop took
+0.017 s. The C++ prediction time uses the native evaluator, which collects raw,
+filtered, and type-constrained ranks in one pass. The accuracy columns use
+the same DJL evaluator for all three models and average head and tail ranking
+metrics. [Full TransE benchmark and initialization variants](MODEL_PREDICTION.md#cpu-benchmark)
+
 ## TransR CPU benchmark
 
 These runs use the same FB15k subset as the [Fast TransE CPU benchmark](MODEL_PREDICTION.md#cpu-benchmark).
