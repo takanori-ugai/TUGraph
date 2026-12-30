@@ -23,7 +23,13 @@ plugins {
 group = "jp.live.ugai"
 version = "1.0-SNAPSHOT"
 val v = "0.41.0"
-val pytorchVersion = "2.5.1"
+val pytorchVersion = providers.gradleProperty("pytorchVersion").orElse("2.5.1").get()
+val pytorchCudaFlavor =
+    when (pytorchVersion) {
+        "2.5.1" -> "cu124"
+        "2.16.0" -> "cu132"
+        else -> error("pytorchVersion must be 2.5.1 or 2.16.0.")
+    }
 val visibleDevices = providers.environmentVariable("CUDA_VISIBLE_DEVICES").orNull
 val cudaAvailable by lazy {
     visibleDevices !in listOf("", "-1", "NoDevFiles") &&
@@ -37,8 +43,25 @@ val cudaAvailable by lazy {
                 .contains("GPU ")
         }.getOrDefault(false)
 }
-val pytorchFlavor = providers.gradleProperty("pytorchFlavor").orNull ?: if (cudaAvailable) "cu124" else "cpu"
-require(pytorchFlavor in setOf("cpu", "cu124")) { "pytorchFlavor must be cpu or cu124." }
+val pytorchFlavor = providers.gradleProperty("pytorchFlavor").orNull ?: if (cudaAvailable) pytorchCudaFlavor else "cpu"
+require(pytorchFlavor == "cpu" || pytorchFlavor == pytorchCudaFlavor) {
+    "pytorchFlavor must be cpu or $pytorchCudaFlavor for PyTorch $pytorchVersion."
+}
+
+if (pytorchVersion == "2.16.0") {
+    val libtorchPath = providers.environmentVariable("PYTORCH_LIBRARY_PATH").orNull
+    require(!libtorchPath.isNullOrBlank()) {
+        "Set PYTORCH_LIBRARY_PATH to the LibTorch 2.16.0 lib directory. See README.md."
+    }
+    val libtorch = file(libtorchPath)
+    val buildVersion = libtorch.parentFile.resolve("build-version")
+    require(buildVersion.isFile && buildVersion.readText().trim() == "$pytorchVersion+$pytorchFlavor") {
+        "PYTORCH_LIBRARY_PATH must point to the lib directory from LibTorch $pytorchVersion+$pytorchFlavor."
+    }
+    require(libtorch.resolve("libtorch.so").isFile && libtorch.resolve("$v-libdjl_torch.so").isFile) {
+        "Build the matching DJL JNI with scripts/build-pytorch-2.16-jni.sh. See README.md."
+    }
+}
 
 repositories {
     mavenCentral()
@@ -55,11 +78,10 @@ dependencies {
     implementation("ai.djl.pytorch:pytorch-engine:$v")
     implementation("ai.djl.pytorch:pytorch-model-zoo:$v")
     implementation("ai.djl.huggingface:tokenizers:$v")
-//    runtimeOnly("ai.djl.pytorch:pytorch-native-cpu:2.4.0")
-    //    implementation("ai.djl.pytorch:pytorch-native-cpu:2.4.0:linux-x86_64")
-//    runtimeOnly("ai.djl.pytorch:pytorch-native-cu124:2.4.0:linux-x86_64")
-    runtimeOnly("ai.djl.pytorch:pytorch-jni:$pytorchVersion-$v")
-    runtimeOnly("ai.djl.pytorch:pytorch-native-$pytorchFlavor:$pytorchVersion:linux-x86_64")
+    if (pytorchVersion == "2.5.1") {
+        runtimeOnly("ai.djl.pytorch:pytorch-jni:$pytorchVersion-$v")
+        runtimeOnly("ai.djl.pytorch:pytorch-native-$pytorchFlavor:$pytorchVersion:linux-x86_64")
+    }
     implementation("org.slf4j:slf4j-simple:2.0.20")
 //    implementation(kotlin("stdlib"))
     implementation("com.opencsv:opencsv:5.12.0")

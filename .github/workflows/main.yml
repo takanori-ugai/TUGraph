@@ -46,3 +46,29 @@ jobs:
           files: build/reports/jacoco/test/jacocoTestReport.xml
           disable_search: true
           use_oidc: true
+
+  pytorch-216-cpu:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build DJL JNI for LibTorch 2.16.0
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/libtorch.zip" \
+            https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-2.16.0%2Bcpu.zip
+          unzip -q "$RUNNER_TEMP/libtorch.zip" -d "$RUNNER_TEMP/pytorch-216"
+          libtorch="$RUNNER_TEMP/pytorch-216/libtorch"
+          ./scripts/build-pytorch-2.16-jni.sh cpu "$libtorch"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "PYTORCH_LIBRARY_PATH=$libtorch/lib" >> "$GITHUB_ENV"
+      - name: Run CPU tests and embedding CLI with PyTorch 2.16.0
+        shell: bash
+        env:
+          CUDA_VISIBLE_DEVICES: ''
+        run: |
+          ./gradlew -PpytorchVersion=2.16.0 -PpytorchFlavor=cpu test execute \
+            -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+            --args="--model distmult --epochs 1 --device cpu"
