@@ -1,5 +1,6 @@
 package jp.live.ugai.tugraph.demo
 
+import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import jp.live.ugai.tugraph.TransD
@@ -38,6 +39,13 @@ internal fun loadTransECheckpoint(
     block: TransD,
     path: Path,
     trainingTriples: List<LongArray>,
+) = withTransECheckpoint(manager, path, trainingTriples, block::initializeFromTransE)
+
+internal fun withTransECheckpoint(
+    manager: NDManager,
+    path: Path,
+    trainingTriples: List<LongArray>,
+    useWeights: (NDArray, NDArray) -> Unit,
 ) {
     manager.newSubManager().use { scope ->
         Files.newInputStream(path).use { stream ->
@@ -46,13 +54,13 @@ internal fun loadTransECheckpoint(
                 require(weights[2].toIntArray().contentEquals(trainingFingerprint(trainingTriples))) {
                     "The TransE checkpoint was exported from a different training split or ID mapping."
                 }
-                block.initializeFromTransE(weights[0], weights[1])
+                useWeights(weights[0], weights[1])
             }
         }
     }
 }
 
-private fun trainingFingerprint(triples: List<LongArray>): IntArray {
+internal fun trainingFingerprint(triples: List<LongArray>): IntArray {
     val digest = MessageDigest.getInstance("SHA-256")
     val row = ByteBuffer.allocate(3 * Long.SIZE_BYTES)
     val ordered = triples.sortedWith(compareBy({ it[0] }, { it[1] }, { it[2] }))

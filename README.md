@@ -99,37 +99,123 @@ This mode checks raw mean head/tail rank on the validation file every 5 epochs, 
 
 ## Common CLI and Kotlin API
 
-Use `RunEmbedding` to select a registered model and dataset.
+### Command syntax
+
+Pass the options as one Gradle `--args` string. Inside the string, use space-separated
+`--option value` pairs. Specify `--model` once, using the ID in the
+[model table](#models-and-examples). The option pairs can appear in any order.
 
 ```sh
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
   --args="--model rotate --train train.tsv --valid valid.tsv --test test.tsv --device cpu --epochs 10"
 ```
 
-Use `--help` to list model names and options. The existing main classes
-continue to run their respective bundled examples. The common runner uses
-`data/sample.csv` when no training path is supplied. It infers CSV from the
-`.csv` extension and otherwise reads whitespace-separated triples.
-`--format csv|tsv` overrides inference for all inputs.
+To list the available models and options, run:
 
-Use disjoint splits with a shared zero-based ID mapping. Training reads
-only training triples. The runner reports filtered rankings for each
-supplied validation or test split using known facts from all splits.
-With no held-out split, the results are labeled as training data.
-TransE uses validation for early stopping, and RotatE restores its best validation checkpoint.
-Validation rankings are also reported after training. For TransE and DistMult, head and tail evaluation after training runs concurrently by default on CPU and GPU when a split has at least 16 queries. Use `--parallel-eval false` or `EmbeddingRunOptions(parallelEvaluation = false)` for sequential scoring. Use `--rank raw` to include other known facts among the candidates. `--seed` sets DJL's seed and the run-specific random generator for ConvE, KGaP, and CustomizE. RotatE Matryoshka also uses it for training shuffles and directional negative sampling. Other shared trainer paths retain their own negative-sampling random draws.
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding --args="--help"
+```
 
-The shared runner uses FP32 for model weights and scoring. Direct HyperComplEx
+### Common options
+
+| Option | Value | Default and behavior |
+| --- | --- | --- |
+| `--model` | Model ID, such as `transe`, `complex`, or `rotate` | Required. |
+| `--train` | Training file path | `data/sample.csv`. |
+| `--valid` | Validation file path | Optional. TransE can use this split for early stopping, and RotatE uses it to select the best checkpoint. |
+| `--test` | Test file path | Optional. |
+| `--format` | `csv` or `tsv` | Inferred per file. A `.csv` extension selects CSV, while other extensions select whitespace-separated input. An explicit value applies to all splits. |
+| `--epochs` | Positive integer | 30 by default, 15 prompt epochs for KGaP, 20 for CustomizE, and 300 or 500 for HittER depending on the profile. |
+| `--device` | `cpu` or a zero-based GPU such as `gpu:0` | DJL's default device when omitted. |
+| `--rank` | `filtered` or `raw` | `filtered` excludes other known positives from the candidate rankings. `raw` includes them. |
+| `--parallel-eval` | `true` or `false` | `true`. For TransE and DistMult, head and tail scoring run concurrently on CPU and GPU for splits with at least 16 queries. |
+| `--seed` | Integer | Sets DJL's seed and the run-specific random generator for models such as ConvE, KGaP, and CustomizE. RotatE Matryoshka and LineaRE also use it for training shuffles and directional negative sampling. |
+| `--model-output` | Checkpoint file path | Optional. Saves trained parameters. |
+| `--model-input` | Checkpoint file path | Optional. Loads parameters and skips training. |
+
+Use disjoint splits that share the same zero-based entity and relation IDs.
+Training uses training triples only. Filtered evaluation uses known facts from
+all supplied splits. The runner reports head and tail rankings for each supplied
+validation and test split. If both are omitted, it reports training rankings.
+
+The common runner uses FP32 for model weights and scoring. Direct HyperComplEx
 callers can explicitly opt in to mixed-precision scoring.
 
-To initialize TransD from trained TransE embeddings, run TransE with
-`--transe-output transe.params`, then run TransD with
-`--transd-init-transe transe.params`. Use the same entity and relation ID
-mapping, training triples, and embedding dimensions for both runs. The checkpoint
-verifies the numeric training triples independently of their order in the file.
-From Kotlin, set
-`EmbeddingRunOptions.transeOutput` or `EmbeddingRunOptions.transdInitTransE`
-to the corresponding path.
+### Model-specific options
+
+| Model ID | Option | Value or default |
+| --- | --- | --- |
+| `transd` | `--transd-init-transe` | TransE checkpoint path for initializing a new TransD training run. Use it without `--model-input`. |
+| [`autosf`](#autosf) | `--autosf-profile` | `fb15k` (default), `fb15k-237`, `wn18`, `wn18rr`, or `yago3-10`. |
+| [`autosf`](#autosf) | `--autosf-dimension` | Total embedding width, a positive multiple of four. Defaults to the profile's width. |
+| [`autosf`](#autosf) | `--batch-size` | Positive integer. Defaults to the profile's batch size. |
+| [`rotate-matryoshka`](#rotate-with-matryoshka-training) | `--mrl-reuse-scores`, `--mrl-eval-prefix` | Booleans. Score reuse defaults to `true`, and evaluation at both widths defaults to `false`. |
+| [`ptranse`](#ptranse-link-prediction) | `--ptranse-composition` | `add` (default), `mul`, or `rnn`. |
+| [`ptranse`](#ptranse-link-prediction) | `--embedding-dim`, `--batch-size`, `--learning-rate`, `--ptranse-rerank` | Defaults to 100, 512, 0.001, and 500. |
+| [`lineare`](#lineare-link-prediction) | `--embedding-dim`, `--negatives`, `--batch-size` | Positive dimensions, negatives per positive, and batch size. Defaults to 200, 128, and 128. |
+| [`cp-n3`](#cp-n3-link-prediction) | `--embedding-rank`, `--batch-size` | Positive rank and batch size. Defaults to 200 and 100. |
+| [`cp-n3`](#cp-n3-link-prediction) | `--learning-rate`, `--n3-weight` | Positive learning rate and N3 penalty weight. Defaults to 0.1 and 0.05. |
+| [`pairre`](#pairre) | `--pairre-dimension`, `--batch-size` | Positive embedding width and batch size. `--epochs` sets the optimizer update budget in units of batches per epoch. |
+| [`triplere`](#triplere) | `--triplere-variant` | `v1` (default), `v2`, or `v3`. |
+| [`triplere`](#triplere) | `--triplere-dimension`, `--batch-size` | Positive embedding width and batch size. |
+| [`hitter`](#hitter) | `--hitter-profile` | `fb15k-237` (default, 300 epochs) or `wn18rr` (500 epochs). |
+| [`customize`](#customize) | `--dimensions` | Comma-separated, increasing positive dimensions. Defaults to `64,128,256,512,768`. |
+| [`customize`](#customize) | `--batch-size` | Positive integer. Defaults to 512. |
+| [`kgap`](#kgap) | `--entities`, `--relations`, `--bundle` | Required paths to the entity and relation description files and to the backbone directory. |
+| [`kgap`](#kgap) | `--graph-scorer` | `conve` (default) or `transe`. |
+| [`kgap`](#kgap) | `--graph-epochs`, `--graph-batch-size` | Graph-training epochs (15) and batch size (defaults to `--batch-size`). |
+| [`kgap`](#kgap) | `--batch-size` | Batch size for text encoding, prompt training, and evaluation. Defaults to 8. |
+| [`kgap`](#kgap) | `--clusters`, `--width`, `--prefix-length` | Graph clusters (2), graph embedding width (200), and prompt prefix length (10). |
+
+### Save or load a model
+
+#### Train and save
+
+Use `--model-output <path>` with the common training CLI to save the trained model.
+For example, the following command trains ComplEx and writes its checkpoint.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --model-output build/models/complex.params"
+```
+
+For TransE, use `--model transe --model-output build/models/transe.params`.
+TransD can use that checkpoint via `--transd-init-transe build/models/transe.params`.
+In Kotlin, set `EmbeddingRunOptions.modelOutput` to save or `EmbeddingRunOptions.transdInitTransE`
+to initialize TransD. Use the same numeric training triples and entity and relation ID mapping.
+The training fingerprint is insensitive to row order.
+
+For models supported as XKE teachers, pass the same `--model` and the saved checkpoint
+via `--teacher-input` to either XKE CLI. Loading skips embedding training and still fits the explainer.
+KGaP writes its graph and prompt state in its [model-specific format](#kgap).
+KGaP also accepts its legacy `--output` option. Use one output option per run.
+
+#### Load and evaluate
+
+Pass `--model-input <path>` to the common CLI to skip training and run link prediction
+evaluation with the saved weights.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --model-input build/models/complex.params"
+```
+
+Use the same model, training triples, entity and relation ID mapping, and model settings
+such as the AutoSF profile and dimension. Keep the same entity and relation vocabulary
+when changing the evaluation split. The training split also supplies known facts for
+filtered ranking and the graph for graph-based models. In Kotlin, use
+`EmbeddingRunOptions.modelInput`.
+
+New HittER checkpoints store the neighborhood seed and limit. The runner restores
+both settings and reconstructs neighborhoods from a canonical training row order.
+With an older checkpoint, supply the original training row order, seed, and
+neighborhood settings.
+
+KGaP also requires the matching entity and relation descriptions, decoder bundle, and
+prefix length. It restores the projector and graph embeddings from the checkpoint
+and skips both graph and prompt training.
+
+### Kotlin API
 
 For the same run from Kotlin, pass an `EmbeddingRunOptions` instance to `runEmbedding`.
 
@@ -284,6 +370,78 @@ Head and tail prediction combine the forward and inverse translation scores and 
 Validation and test facts participate in filtered ranking, and path statistics use training facts.
 See the [paper](https://arxiv.org/abs/1506.00379) and the [released implementation](https://github.com/thunlp/KB2E/tree/master/PTransE).
 
+## XKE-TRUE explanations
+
+XKE-TRUE learns a sparse logistic explainer for each relation using grounded training-graph
+paths and binary predictions from a frozen teacher. A path records its relation IDs and edge directions.
+The queried edge and its reverse are excluded from feature extraction. Search uses simple paths of at
+most four hops and bounds partial paths and features per example. Use `--path-workers` to run independent path searches
+concurrently on CPU and report their training and test timings. The default is eight workers. Use `--path-workers 1` for sequential search. The Kotlin API `runXkeTrue`
+accepts a batched scoring function and `XkeTrueOptions` to configure those search limits.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunXkeTrue \
+  --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --seed 42 --explain 0,0,1"
+```
+
+The CLI defaults to ComplEx. Use `--model` to select another scalar triple scorer such as `transe`,
+`distmult`, or `rotate`. Run `--help` for the complete list. The common runner determines whether
+higher or lower scores indicate stronger predictions. Validation examples calibrate
+per-relation score thresholds, with a pooled fallback for relations without both classes.
+The explainer fits class-balanced logistic regression with L1/L2 regularization on training examples.
+The test report includes fidelity to the teacher, accuracy and F1 against sampled labels, path and
+explanation coverage, and explanation length. Up to two distinct head/tail corruptions are sampled
+per positive by default, excluding known positives and duplicate negative examples across splits.
+`--explain` is optional and prints the predicted probability, intercept, and signed path coefficients for one triple.
+See the [XKE paper](https://arxiv.org/abs/1806.09504) and [authors' implementation](https://github.com/arthurcgusmao/XKE/tree/xke-master).
+
+### Reusing a trained teacher
+
+Use `--teacher-output teacher.params` to export the trained teacher and
+`--teacher-input teacher.params` to load it in either XKE CLI without retraining the embedding model.
+Use the same `--model`, training triples, and entity and relation ID mapping for both runs.
+The explainers still calibrate the teacher on validation and fit a new explanation model.
+`--teacher-input` also accepts checkpoints produced by `RunEmbedding --model-output` for supported teachers.
+
+## XKE-PRED explanations
+
+XKE-PRED uses a graph of teacher predictions as the source of relation-path features. For each
+positive training or validation triple, it scores the Cartesian product of the head and tail
+neighborhoods, keeping the original relation. Exact Euclidean search over the entity embedding
+table includes the original entity in each neighborhood. Candidates are deduplicated and only
+those accepted by the calibrated teacher become edges. Test triples are never seeds.
+The resulting graph is used by the same sparse explainer as XKE-TRUE.
+
+```bash
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunXkePred \
+  --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --neighbors 5 --path-workers 8"
+```
+
+The CLI reports the candidate and predicted-edge counts alongside the explanation metrics.
+The Kotlin `runXkePred` API accepts custom nearest-neighbor and teacher-scoring functions.
+
+## XKE evaluation on FB15k
+
+The full XKE-TRUE runs trained each teacher on an RTX 6000 Ada for 20 epochs with seed 42.
+The test set contains 59,071 positive triples and two sampled corruptions per positive. Fidelity
+measures agreement with the teacher, and accuracy uses the positive and sampled-negative labels.
+Path coverage counts examples with at least one extracted path. Rule coverage counts examples with
+at least one path that has a nonzero learned weight.
+
+| Explainer | Teacher | FB15k data | Test examples | Teacher accuracy | Fidelity | Accuracy | Fidelity F1 | Accuracy F1 | Path coverage | Rule coverage |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| XKE-TRUE | ComplEx | Full | 177,213 | 93.19% | 91.38% | 95.09% | 86.92% | 92.73% | 92.55% | 78.51% |
+| XKE-TRUE | TransE | Full | 177,213 | 92.44% | 91.63% | 94.68% | 87.78% | 92.18% | 92.55% | 78.76% |
+| XKE-PRED | ComplEx | Smoke subset | 1,536 | 65.56% | 94.99% | 66.67% | 4.94% | 1.54% | 7.75% | 0.26% |
+
+The XKE-PRED smoke run used two ComplEx training epochs and three nearest neighbors on a subset.
+The teacher accepted 5,176 of 66,353 distinct candidate triples into the explanation graph.
+The smoke metrics reflect this smaller dataset and shorter training budget.
+
+A paired full FB15k XKE-TRUE benchmark used identical ComplEx scores and examples for both runs.
+Eight CPU workers reduced path extraction from 399.09 s to 55.96 s (7.13×) and explainer fitting plus
+test evaluation from 442.15 s to 104.23 s (4.24×). All test metrics matched.
+
 ## FB15k benchmark
 
 These GPU runs used the FB15k train, validation, and test splits with a 20-epoch training budget and seed 42.
@@ -382,7 +540,7 @@ its special tokens there. The runner loads these files directly.
 
 ```sh
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
-  --args="--model kgap --train train.tsv --valid valid.tsv --test test.tsv --entities entities.tsv --relations relations.tsv --bundle backbones --output build/kgap/model.params"
+  --args="--model kgap --train train.tsv --valid valid.tsv --test test.tsv --entities entities.tsv --relations relations.tsv --bundle backbones --model-output build/kgap/model.params"
 ```
 
 The Kotlin API takes the description paths and the backbone directory in `KGaPRunOptions`.
@@ -431,7 +589,9 @@ observed links and detached top-1% confidence targets equally. Stage two
 updates the prompt projector while holding the graph embeddings and Llama
 weights fixed. Evaluation ranks complete dictionary answers by log likelihood
 with known positives filtered across all splits. Head ranking scores the inverse relation.
-With `--output`, the runner saves the projector and graph embeddings as a DJL NDList. The default ConvE scorer and full dictionary
+With `--model-output`, the runner saves the projector and graph embeddings with a fingerprint
+of the descriptions, decoder files, and prefix length. Legacy DJL NDList exports are also
+readable. Their asset compatibility depends on supplying the original inputs. The default ConvE scorer and full dictionary
 evaluation require substantial compute on benchmark-scale graphs.
 
 ## CompGCN

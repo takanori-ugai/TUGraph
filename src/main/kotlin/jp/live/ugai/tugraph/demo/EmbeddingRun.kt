@@ -54,7 +54,6 @@ data class EmbeddingRunOptions(
     val kgap: KGaPRunOptions? = null,
     val customize: CustomizERunOptions? = null,
     val parallelEvaluation: Boolean = true,
-    val transeOutput: Path? = null,
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
     val rotateMatryoshka: RotatEMatryoshkaOptions? = null,
@@ -67,6 +66,8 @@ data class EmbeddingRunOptions(
     val ptranse: PTransERunOptions? = null,
     val lineare: LineaRERunOptions? = null,
     val cpN3: CpN3RunOptions? = null,
+    val modelOutput: Path? = null,
+    val modelInput: Path? = null,
 )
 
 /** Settings that control LineaRE model size and negative batches. */
@@ -150,14 +151,23 @@ internal fun runEmbedding(
     kgapTestOnly: Boolean = false,
     onKGaPResult: (LinkPredictionResult) -> Unit = {},
     onCustomizEDimensions: (Map<Int, Int>) -> Unit = {},
+    teacherInput: Path? = null,
+    teacherOutput: Path? = null,
+    evaluateTeacher: ((NDManager, EmbeddingDataset, TriplePredictor, Boolean, Block) -> Unit)? = null,
     afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
 ): List<LinkPredictionResult> {
+    require(options.modelInput == null || teacherInput == null) { "Specify only one model input path." }
+    require(options.modelInput == null || options.transdInitTransE == null) {
+        "--model-input cannot be combined with --transd-init-transe."
+    }
     require(options.epochs > 0) { "Epochs must be positive." }
     val modelName = options.model.lowercase()
     require(modelName in embeddingModels) { "Unknown model ${options.model}. Available models: ${embeddingModels.joinToString()}." }
     require(options.kgap == null || modelName == "kgap") { "KGaP options require model kgap." }
     require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
-    require(options.transeOutput == null || modelName == "transe") { "TransE checkpoint output requires model transe." }
+    require(listOfNotNull(options.modelOutput, options.kgap?.output, teacherOutput).size <= 1) {
+        "Specify only one model output path."
+    }
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
     require(options.rotateMatryoshka == null || modelName == "rotate-matryoshka") { "Matryoshka options require rotate-matryoshka." }
@@ -168,6 +178,7 @@ internal fun runEmbedding(
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
     require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
+    require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
     require(options.lineare == null || modelName == "lineare") { "LineaRE options require model lineare." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
@@ -262,7 +273,12 @@ internal fun runEmbedding(
         Model.newInstance(modelName, manager.device).use { model ->
             model.block = block
             val trainingStarted = System.nanoTime()
-            if (block is ConvE) {
+            val modelInput = teacherInput ?: options.modelInput
+            if (modelInput != null) {
+                loadTeacherCheckpoint(manager, modelInput, modelName, data, block)
+                val description = if (teacherInput == null) "model" else "XKE teacher"
+                println("Loaded $description from $modelInput")
+            } else if (block is ConvE) {
                 val training =
                     TriplesInfo(
                         data.train.input,
@@ -273,17 +289,7 @@ internal fun runEmbedding(
                     )
                 trainConvE(model, block, training, manager, options.epochs, options.seed?.let(::Random) ?: Random.Default)
             } else if (block is ComplEx) {
-                val batchSize = maxOf(1, data.train.numTriples / 100)
-                val shape = Shape(batchSize.toLong(), TRIPLE)
-                block.initialize(manager, DataType.FLOAT32, shape)
-                val config =
-                    DefaultTrainingConfig(Loss.l1Loss())
-                        .optOptimizer(embeddingOptimizer(block))
-                        .optDevices(arrayOf(manager.device))
-                newTrainer(model, config, shape).use { trainer ->
-                    val loop = ComplExTrainer(block, trainer, data.train.inputList, batchSize)
-                    repeat(options.epochs) { loop.trainEpoch(manager) }
-                }
+                trainComplEx(model, block, data.train, manager, options.epochs)
             } else {
                 val batchSize = (block as? RotatE)?.batchSize ?: (block as? BoxE)?.batchSize ?: (block as? LineaRE)?.batchSize ?: BATCH_SIZE
                 val shape = Shape(batchSize.toLong(), TRIPLE)
@@ -315,12 +321,25 @@ internal fun runEmbedding(
                     }
                 }
             }
-            if (block is RotatE && block.matryoshka?.evaluatePrefix == true) {
+            if (modelInput == null && block is RotatE && block.matryoshka?.evaluatePrefix == true) {
                 println("Matryoshka training seconds=${(System.nanoTime() - trainingStarted) / 1e9}")
             }
-            if (block is TransE) options.transeOutput?.let { saveTransECheckpoint(block, it, data.train.inputList) }
+            saveModelOutput(options, data, block)
+            if (teacherOutput != null) {
+                saveTeacherCheckpoint(teacherOutput, modelName, data, block)
+                println("Saved XKE teacher to $teacherOutput")
+            }
             afterTraining(block, data.train)
-            TriplePredictor(model).use { predictor ->
+            TriplePredictor(model).use predict@{ predictor ->
+                if (evaluateTeacher != null) {
+                    val higherIsBetter =
+                        embeddingEvaluator(emptyList(), manager.newSubManager(), predictor, data.numEntities, block, false, emptyList())
+                            .use {
+                                it.higherIsBetter
+                            }
+                    evaluateTeacher(manager, data, predictor, higherIsBetter, block)
+                    return@predict emptyList<LinkPredictionResult>()
+                }
                 onExampleScore?.let { report ->
                     manager.create(data.train.inputList.first()).use { example ->
                         predictor.predict(NDList(example)).use { report(it.singletonOrThrow().toFloatArray()[0]) }
@@ -393,5 +412,25 @@ private fun trainRotatE(
                 bestRelations.copyTo(block.getEdges())
             }
         }
+    }
+}
+
+private fun trainComplEx(
+    model: Model,
+    block: ComplEx,
+    data: TriplesInfo,
+    manager: NDManager,
+    epochs: Int,
+) {
+    val batchSize = maxOf(1, data.numTriples / 100)
+    val shape = Shape(batchSize.toLong(), TRIPLE)
+    block.initialize(manager, DataType.FLOAT32, shape)
+    val config =
+        DefaultTrainingConfig(Loss.l1Loss())
+            .optOptimizer(embeddingOptimizer(block))
+            .optDevices(arrayOf(manager.device))
+    newTrainer(model, config, shape).use { trainer ->
+        val loop = ComplExTrainer(block, trainer, data.inputList, batchSize)
+        repeat(epochs) { loop.trainEpoch(manager) }
     }
 }

@@ -9,8 +9,14 @@ import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.kgap.KGaPBert
 import jp.live.ugai.tugraph.kgap.KGaPGraph
 import jp.live.ugai.tugraph.kgap.KGaPPrompt
+import jp.live.ugai.tugraph.kgap.kgapWeightShards
 import jp.live.ugai.tugraph.train.TripleKey
+import java.io.DataOutputStream
+import java.io.OutputStream
+import java.nio.file.Files
 import java.nio.file.Path
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import kotlin.random.Random
 
 data class KGaPRunOptions(
@@ -104,50 +110,140 @@ internal fun runKGaP(
     val random = Random(options.seed ?: 42)
 
     fun inverse(row: TripleKey) = TripleKey(row.tail, row.rel + originalRelations.size, row.head)
-    val rawTrain = data.train.keys()
-    val train = rawTrain + rawTrain.map(::inverse)
-    val text = encodeKGaPText(manager, settings.bundle, entities + relations, settings.batchSize)
-    val graph =
-        KGaPGraph(
-            manager,
-            text,
-            entities.size,
-            relations.size,
-            train,
-            settings.width,
-            settings.clusters,
-            2,
-            useConvE = settings.graphScorer == "conve",
-        )
-    repeat(settings.graphEpochs) { epoch ->
-        val loss =
-            train
-                .shuffled(random)
-                .chunked(graphBatchSize)
-                .map(graph::step)
-                .average()
-        println("DKGL epoch ${epoch + 1}: loss=$loss")
-    }
-    return graph.embeddings().use { embeddings ->
-        KGaPPrompt(manager, settings.bundle, embeddings, entities, relations, settings.prefixLength).use { prompt ->
-            repeat(options.epochs) { epoch ->
-                val loss =
-                    train
-                        .shuffled(random)
-                        .chunked(settings.batchSize)
-                        .map(prompt::step)
-                        .average()
-                println("Prompt epoch ${epoch + 1}: loss=$loss")
-            }
-            val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
-            val results =
-                splits.map { (split, queries) ->
-                    rankScoredTriples(split, queries.keys(), known, entities.size, settings.batchSize) { head, rows ->
-                        prompt.scores(if (head) rows.map(::inverse) else rows)
-                    }.also(onResult)
+    val modelInput = options.modelInput
+    val train = if (modelInput == null) data.train.keys().let { it + it.map(::inverse) } else emptyList()
+    val output = options.modelOutput
+    val hasMetadata = modelInput?.let(::isEmbeddingCheckpoint) == true
+    val fingerprint =
+        if (hasMetadata || output != null) {
+            kgapAssetsFingerprint(settings, entities, originalRelations)
+        } else {
+            null
+        }
+    val saved =
+        modelInput?.let { path ->
+            if (hasMetadata) {
+                var weights: NDList? = null
+                readEmbeddingCheckpoint(path, "kgap", data) { input ->
+                    val expected = checkNotNull(fingerprint)
+                    require(input.readNBytes(expected.size).contentEquals(expected)) {
+                        "KGaP checkpoint descriptions, decoder files or prefix length differ from this run."
+                    }
+                    weights = NDList.decode(manager, input)
                 }
-            settings.output?.let(prompt::save)
-            results
+                checkNotNull(weights)
+            } else {
+                println("KGaP checkpoint has no asset metadata. Using the supplied descriptions and decoder.")
+                Files.newInputStream(path).buffered().use { NDList.decode(manager, it) }
+            }
+        }
+    return saved.use { checkpoint ->
+        val embeddings =
+            if (checkpoint != null) {
+                require(checkpoint.size == 6) { "Invalid KGaP checkpoint." }
+                val entityGraph = checkpoint[4]
+                val relationGraph = checkpoint[5]
+                require(
+                    entityGraph.shape.dimension() == 3 && entityGraph.shape[0] == entities.size.toLong() &&
+                        relationGraph.shape == Shape(relations.size.toLong(), entityGraph.shape[2]),
+                ) { "KGaP checkpoint graph shapes differ from this run." }
+                NDList(entityGraph.duplicate(), relationGraph.duplicate())
+            } else {
+                val text = encodeKGaPText(manager, settings.bundle, entities + relations, settings.batchSize)
+                val graph =
+                    KGaPGraph(
+                        manager,
+                        text,
+                        entities.size,
+                        relations.size,
+                        train,
+                        settings.width,
+                        settings.clusters,
+                        2,
+                        useConvE = settings.graphScorer == "conve",
+                    )
+                repeat(settings.graphEpochs) { epoch ->
+                    val loss =
+                        train
+                            .shuffled(random)
+                            .chunked(graphBatchSize)
+                            .map(graph::step)
+                            .average()
+                    println("DKGL epoch ${epoch + 1}: loss=$loss")
+                }
+                graph.embeddings()
+            }
+        embeddings.use {
+            KGaPPrompt(manager, settings.bundle, embeddings, entities, relations, settings.prefixLength).use { prompt ->
+                if (checkpoint != null) {
+                    prompt.loadParameters(checkpoint)
+                    println("Loaded model from $modelInput")
+                } else {
+                    repeat(options.epochs) { epoch ->
+                        val loss =
+                            train
+                                .shuffled(random)
+                                .chunked(settings.batchSize)
+                                .map(prompt::step)
+                                .average()
+                        println("Prompt epoch ${epoch + 1}: loss=$loss")
+                    }
+                }
+                val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
+                val results =
+                    splits.map { (split, queries) ->
+                        rankScoredTriples(split, queries.keys(), known, entities.size, settings.batchSize) { head, rows ->
+                            prompt.scores(if (head) rows.map(::inverse) else rows)
+                        }.also(onResult)
+                    }
+                if (output != null) {
+                    writeEmbeddingCheckpoint(output, "kgap", data) { stream ->
+                        stream.write(checkNotNull(fingerprint))
+                        prompt.saveParameters(stream)
+                    }
+                } else {
+                    settings.output?.let(prompt::save)
+                }
+                results
+            }
         }
     }
+}
+
+private fun kgapAssetsFingerprint(
+    settings: KGaPRunOptions,
+    entities: List<String>,
+    relations: List<String>,
+): ByteArray {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val decoder = settings.bundle.resolve("decoder")
+    DataOutputStream(DigestOutputStream(OutputStream.nullOutputStream(), digest)).use { output ->
+        output.writeLong(settings.prefixLength)
+        for (table in listOf(entities, relations)) {
+            output.writeInt(table.size)
+            for (value in table) {
+                val bytes = value.toByteArray(Charsets.UTF_8)
+                output.writeInt(bytes.size)
+                output.write(bytes)
+            }
+        }
+        val shards = kgapWeightShards(decoder).toSet()
+        val files =
+            Files.list(decoder).use { paths ->
+                paths
+                    .filter { path ->
+                        val name = path.fileName.toString()
+                        name in setOf("config.json", "tokenizer.json", "tokenizer_config.json", "model.safetensors.index.json") ||
+                            (name.endsWith(".safetensors") || path.normalize() in shards)
+                    }.sorted()
+                    .toList()
+            }
+        output.writeInt(files.size)
+        for (path in files) {
+            output.writeUTF(path.fileName.toString())
+            output.writeLong(Files.size(path))
+            Files.newInputStream(path).use { it.copyTo(output) }
+        }
+    }
+    return digest.digest()
 }

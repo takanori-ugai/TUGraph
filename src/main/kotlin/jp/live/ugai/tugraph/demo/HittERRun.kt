@@ -107,11 +107,11 @@ internal fun runHittER(
 ): List<LinkPredictionResult> {
     val settings = options.hitter ?: HittERRunOptions()
     val entityCount = Math.toIntExact(data.numEntities)
-    val seed = options.seed ?: 333
+    var seed = options.seed ?: 333
+    var neighborLimit = settings.neighbors
     manager.engine.setRandomSeed(options.seed ?: 339)
     val random = Random(seed)
     val train = data.train.keys()
-    val graph = HittERNeighborhoods(train, entityCount, data.numRelations, seed)
     val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
     val block =
         HittER(
@@ -123,6 +123,35 @@ internal fun runHittER(
             settings.contextLayers,
             settings.replacementProbability > 0f,
         )
+    val modelInput = options.modelInput
+    var canonicalOrder = true
+    if (modelInput != null) {
+        readEmbeddingCheckpoint(modelInput, "hitter", data) { input ->
+            block.loadParameters(manager, input)
+            when (input.read()) {
+                -1 -> {
+                    canonicalOrder = false
+                    println(
+                        "HittER checkpoint has no neighborhood metadata. " +
+                            "Use its original training row order, seed, and neighborhood settings.",
+                    )
+                }
+
+                1 -> {
+                    seed = input.readInt()
+                    neighborLimit = input.readInt()
+                    require(neighborLimit >= 0) { "Invalid HittER checkpoint neighborhood limit." }
+                }
+
+                else -> {
+                    error("Unsupported HittER checkpoint neighborhood metadata.")
+                }
+            }
+        }
+        println("Loaded model from $modelInput")
+    }
+    val graphRows = if (canonicalOrder) train.sortedWith(compareBy({ it.head }, { it.rel }, { it.tail })) else train
+    val graph = HittERNeighborhoods(graphRows, entityCount, data.numRelations, seed)
     val batchSize = settings.batchSize
     val shape = Shape(batchSize.toLong(), settings.neighbors.toLong() + 1)
 
@@ -135,7 +164,7 @@ internal fun runHittER(
     ): NDList {
         val neighbors =
             rows.map { row ->
-                graph.sample(row.head, settings.neighbors, random.takeIf { training }).filter { edge ->
+                graph.sample(row.head, neighborLimit, random.takeIf { training }).filter { edge ->
                     (!excludeTarget || edge != graph.targetEdge(row)) && (!training || random.nextFloat() >= settings.contextDropout)
                 }
             }
@@ -197,7 +226,6 @@ internal fun runHittER(
 
     Model.newInstance("hitter", manager.device).use { model ->
         model.block = block
-        block.initialize(manager, DataType.FLOAT32, shape)
 
         fun evaluate(
             split: EvaluationSplit,
@@ -231,79 +259,96 @@ internal fun runHittER(
 
             return LinkPredictionResult(split, options.filtered, metrics(true), metrics(false))
         }
-        val totalSteps = Math.multiplyExact(options.epochs, (train.size - 1) / batchSize + 1)
-        val config =
-            DefaultTrainingConfig(Loss.l1Loss())
-                .optOptimizer(HittERAdamax(totalSteps, settings.learningRate))
-                .optDevices(arrayOf(manager.device))
-        manager.newSubManager().use { checkpoint ->
-            val parameters = block.parameters.values().map { it.array }
-            val bestParameters = data.valid?.let { parameters.map { parameter -> parameter.duplicate().also { it.attach(checkpoint) } } }
-            var bestMrr = Float.NEGATIVE_INFINITY
-            var sinceBest = 0
-            newTrainer(model, config, shape).use { trainer ->
-                for (epoch in 1..options.epochs) {
-                    var lossSum = 0.0
-                    for (batch in train.shuffled(random).chunked(batchSize)) {
-                        // Both prediction directions contribute to one optimizer update.
-                        for (rows in listOf(batch, batch.map(graph::inverse))) {
-                            manager.newSubManager().use { scope ->
-                                val masked =
-                                    BooleanArray(rows.size) { settings.neighbors > 0 && random.nextFloat() < settings.sourceDropout }
-                                val input = inputs(scope, rows, masked, training = true, excludeTarget = true)
-                                val recoveryRows =
-                                    if (settings.recoverMaskedEntities) masked.indices.filter { masked[it] } else emptyList()
-                                if (recoveryRows.isNotEmpty()) {
-                                    input
-                                        .add(
-                                            scope
-                                                .create(
-                                                    recoveryRows.map { it.toLong() }.toLongArray(),
-                                                    Shape(recoveryRows.size.toLong(), 1),
-                                                ),
-                                        )
-                                }
-                                val targets = scope.create(rows.map { it.tail }.toLongArray()).reshape(-1, 1)
-                                trainer.newGradientCollector().use { collector ->
-                                    trainer.forward(input).use { logits ->
-                                        val linkLoss = hitterCrossEntropy(logits[0], targets, settings.labelSmoothing).mean()
-                                        val total =
-                                            if (recoveryRows.isNotEmpty()) {
-                                                val sources = scope.create(recoveryRows.map { rows[it].head }.toLongArray()).reshape(-1, 1)
-                                                val recovered = hitterCrossEntropy(logits[1], sources).mean()
-                                                linkLoss.add(recovered.mul(settings.sourceDropout / (1f + settings.sourceDropout)))
-                                            } else {
-                                                linkLoss
-                                            }
-                                        val batchLoss = total.getFloat()
-                                        check(batchLoss.isFinite()) { "Non-finite HittER training loss in epoch $epoch." }
-                                        collector.backward(total)
-                                        lossSum += batchLoss * rows.size
+        if (modelInput == null) {
+            block.initialize(manager, DataType.FLOAT32, shape)
+            val totalSteps = Math.multiplyExact(options.epochs, (train.size - 1) / batchSize + 1)
+            val config =
+                DefaultTrainingConfig(Loss.l1Loss())
+                    .optOptimizer(HittERAdamax(totalSteps, settings.learningRate))
+                    .optDevices(arrayOf(manager.device))
+            manager.newSubManager().use { checkpoint ->
+                val parameters = block.parameters.values().map { it.array }
+                val bestParameters =
+                    data.valid?.let {
+                        parameters.map { parameter -> parameter.duplicate().also { it.attach(checkpoint) } }
+                    }
+                var bestMrr = Float.NEGATIVE_INFINITY
+                var sinceBest = 0
+                newTrainer(model, config, shape).use { trainer ->
+                    for (epoch in 1..options.epochs) {
+                        var lossSum = 0.0
+                        for (batch in train.shuffled(random).chunked(batchSize)) {
+                            // Both prediction directions contribute to one optimizer update.
+                            for (rows in listOf(batch, batch.map(graph::inverse))) {
+                                manager.newSubManager().use { scope ->
+                                    val masked =
+                                        BooleanArray(rows.size) { settings.neighbors > 0 && random.nextFloat() < settings.sourceDropout }
+                                    val input = inputs(scope, rows, masked, training = true, excludeTarget = true)
+                                    val recoveryRows =
+                                        if (settings.recoverMaskedEntities) masked.indices.filter { masked[it] } else emptyList()
+                                    if (recoveryRows.isNotEmpty()) {
+                                        input
+                                            .add(
+                                                scope
+                                                    .create(
+                                                        recoveryRows.map { it.toLong() }.toLongArray(),
+                                                        Shape(recoveryRows.size.toLong(), 1),
+                                                    ),
+                                            )
+                                    }
+                                    val targets = scope.create(rows.map { it.tail }.toLongArray()).reshape(-1, 1)
+                                    trainer.newGradientCollector().use { collector ->
+                                        trainer.forward(input).use { logits ->
+                                            val linkLoss = hitterCrossEntropy(logits[0], targets, settings.labelSmoothing).mean()
+                                            val total =
+                                                if (recoveryRows.isNotEmpty()) {
+                                                    val sourceIds = recoveryRows.map { rows[it].head }.toLongArray()
+                                                    val sources = scope.create(sourceIds).reshape(-1, 1)
+                                                    val recovered = hitterCrossEntropy(logits[1], sources).mean()
+                                                    linkLoss.add(recovered.mul(settings.sourceDropout / (1f + settings.sourceDropout)))
+                                                } else {
+                                                    linkLoss
+                                                }
+                                            val batchLoss = total.getFloat()
+                                            check(batchLoss.isFinite()) { "Non-finite HittER training loss in epoch $epoch." }
+                                            collector.backward(total)
+                                            lossSum += batchLoss * rows.size
+                                        }
                                     }
                                 }
                             }
+                            trainer.step()
+                            // DJL leaves the accumulated gradients on the weights after each step.
+                            parameters.forEach { parameter -> parameter.gradient.use { it.muli(0f) } }
                         }
-                        trainer.step()
-                        // DJL leaves the accumulated gradients on the weights after each step.
-                        parameters.forEach { parameter -> parameter.gradient.use { it.muli(0f) } }
-                    }
-                    println("HittER epoch $epoch: loss per direction=${lossSum / (2 * train.size)}")
-                    if (epoch % 5 == 0 && data.valid != null && bestParameters != null) {
-                        val validation = evaluate(EvaluationSplit.VALID, data.valid)
-                        val mrr = (validation.head.getValue("MRR") + validation.tail.getValue("MRR")) / 2
-                        println("HittER validation epoch $epoch: MRR=$mrr")
-                        if (mrr > bestMrr) {
-                            bestMrr = mrr
-                            sinceBest = 0
-                            parameters.zip(bestParameters).forEach { (value, best) -> value.copyTo(best) }
-                        } else {
-                            sinceBest++
+                        println("HittER epoch $epoch: loss per direction=${lossSum / (2 * train.size)}")
+                        if (epoch % 5 == 0 && data.valid != null && bestParameters != null) {
+                            val validation = evaluate(EvaluationSplit.VALID, data.valid)
+                            val mrr = (validation.head.getValue("MRR") + validation.tail.getValue("MRR")) / 2
+                            println("HittER validation epoch $epoch: MRR=$mrr")
+                            if (mrr > bestMrr) {
+                                bestMrr = mrr
+                                sinceBest = 0
+                                parameters.zip(bestParameters).forEach { (value, best) -> value.copyTo(best) }
+                            } else {
+                                sinceBest++
+                            }
+                            if (sinceBest >= 10 || (epoch > 50 && bestMrr < 0.05f)) break
                         }
-                        if (sinceBest >= 10 || (epoch > 50 && bestMrr < 0.05f)) break
                     }
                 }
+                if (bestMrr.isFinite()) bestParameters?.zip(parameters)?.forEach { (best, value) -> best.copyTo(value) }
             }
-            if (bestMrr.isFinite()) bestParameters?.zip(parameters)?.forEach { (best, value) -> best.copyTo(value) }
+        }
+        options.modelOutput?.let { output ->
+            writeEmbeddingCheckpoint(output, "hitter", data) { stream ->
+                block.saveParameters(stream)
+                if (canonicalOrder) {
+                    stream.writeByte(1)
+                    stream.writeInt(seed)
+                    stream.writeInt(neighborLimit)
+                }
+            }
         }
         return data.evaluationSplits().map { (split, triplets) -> evaluate(split, triplets) }
     }

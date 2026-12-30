@@ -1,9 +1,22 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.Device
+import jp.live.ugai.tugraph.demo.AutoSFRunOptions
+import jp.live.ugai.tugraph.demo.CompGCNRunOptions
+import jp.live.ugai.tugraph.demo.CpN3RunOptions
+import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
+import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
+import jp.live.ugai.tugraph.demo.LineaRERunOptions
+import jp.live.ugai.tugraph.demo.LinkPredictionResult
+import jp.live.ugai.tugraph.demo.PTransERunOptions
+import jp.live.ugai.tugraph.demo.RelationProjectionRunOptions
+import jp.live.ugai.tugraph.demo.RescalRunOptions
+import jp.live.ugai.tugraph.demo.TripleRERunOptions
+import jp.live.ugai.tugraph.demo.TuckERRunOptions
 import jp.live.ugai.tugraph.demo.runEmbedding
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -63,6 +76,272 @@ class SharedEmbeddingCliTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             runEmbedding(EmbeddingRunOptions("distmult", lineare = settings))
+        }
+    }
+
+    @Test
+    fun xkeTeacherCheckpointRoundTripsAndChecksModel(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val checkpoint = directory.resolve("teacher.params").toString()
+        val args =
+            arrayOf(
+                "--train",
+                train,
+                "--valid",
+                valid,
+                "--test",
+                test,
+                "--epochs",
+                "1",
+                "--device",
+                "cpu",
+                "--seed",
+                "42",
+                "--explain",
+                "0,0,1",
+            )
+        val trained = capture { RunXkeTrue.main(args + arrayOf("--teacher-output", checkpoint)) }
+        val loaded = capture { RunXkeTrue.main(args + arrayOf("--teacher-input", checkpoint)) }
+        assertTrue(loaded.contains("Loaded XKE teacher from "), loaded)
+        val outputs = listOf("XKE-TRUE test ", "XKE-TRUE explanation ")
+        for (prefix in outputs) {
+            assertEquals(
+                trained.lineSequence().single { it.startsWith(prefix) },
+                loaded.lineSequence().single { it.startsWith(prefix) },
+            )
+        }
+        val error =
+            assertThrows(IllegalArgumentException::class.java) {
+                RunXkeTrue.main(args + arrayOf("--model", "distmult", "--teacher-input", checkpoint))
+            }
+        assertTrue(error.message.orEmpty().contains("does not match --model"))
+        val predicted = capture { RunXkePred.main(args + arrayOf("--teacher-input", checkpoint, "--neighbors", "2")) }
+        assertTrue(predicted.contains("XKE-PRED graph candidates="), predicted)
+    }
+
+    @Test
+    fun xkeLoadsComplExFromSharedModelOutput(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val checkpoint = directory.resolve("models/complex.params")
+        val args =
+            arrayOf(
+                "--model",
+                "complex",
+                "--train",
+                train,
+                "--valid",
+                valid,
+                "--test",
+                test,
+                "--epochs",
+                "1",
+                "--device",
+                "cpu",
+                "--seed",
+                "42",
+            )
+        val trained = capture { RunEmbedding.main(args + arrayOf("--model-output", checkpoint.toString())) }
+        val restored = capture { RunEmbedding.main(args + arrayOf("--model-input", checkpoint.toString())) }
+        assertTrue(restored.contains("Loaded model from "), restored)
+        assertEquals(
+            trained.lineSequence().filter { "filtered" in it }.toList(),
+            restored.lineSequence().filter { "filtered" in it }.toList(),
+        )
+        assertTrue(Files.size(checkpoint) > 0)
+        val loaded = capture { RunXkeTrue.main(args + arrayOf("--teacher-input", checkpoint.toString())) }
+        assertTrue(loaded.contains("Loaded XKE teacher from "), loaded)
+        assertTrue(loaded.contains("XKE-TRUE test XkeMetrics"), loaded)
+    }
+
+    @Test
+    fun modelInputRestoresRankingsForSpecializedRunners(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val common = EmbeddingRunOptions("transe", train, valid, test, epochs = 1, device = Device.cpu(), seed = 42)
+        val cases =
+            listOf(
+                common,
+                common.copy(model = "distmult-matryoshka"),
+                common.copy(model = "rotate-matryoshka", rotateMatryoshka = RotatEMatryoshkaOptions(evaluatePrefix = true)),
+                common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),
+                common.copy(model = "cp-n3", cpN3 = CpN3RunOptions(rank = 8, batchSize = 2)),
+                common.copy(model = "lineare", lineare = LineaRERunOptions(dimension = 8, numNegatives = 2, batchSize = 2)),
+                common.copy(
+                    model = "ptranse",
+                    ptranse = PTransERunOptions(dimension = 8, batchSize = 2, composition = PTransEComposition.RNN),
+                ),
+                common.copy(model = "pairre", pairre = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),
+                common.copy(
+                    model = "triplere",
+                    triplere = TripleRERunOptions(training = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),
+                ),
+                common.copy(model = "rescal", rescal = RescalRunOptions(rank = 4, batchSize = 2)),
+                common.copy(model = "compgcn", compgcn = CompGCNRunOptions(dimension = 8, gridHeight = 2, batchSize = 2)),
+                common.copy(model = "tucker", tucker = TuckERRunOptions(batchSize = 2)),
+                common.copy(model = "customize", customize = CustomizERunOptions(listOf(2, 4), batchSize = 2)),
+                common.copy(
+                    model = "hitter",
+                    hitter = HittERRunOptions.wn18rr().copy(dimension = 8, heads = 2, entityLayers = 1, contextLayers = 1, batchSize = 2),
+                ),
+            )
+        val trainingEpoch = Regex("(?i)epoch [0-9]+")
+        for (options in cases) {
+            val path = directory.resolve("${options.model}.params")
+            val trained = runEmbedding(options.copy(modelOutput = path))
+            val restored = mutableListOf<LinkPredictionResult>()
+            val log = capture { restored.addAll(runEmbedding(options.copy(modelInput = path))) }
+            assertTrue(log.contains("Loaded model from "), "${options.model}: $log")
+            assertTrue(!trainingEpoch.containsMatchIn(log), "${options.model}: $log")
+            assertEquals(trained, restored, options.model)
+        }
+    }
+
+    @Test
+    fun hitterRestoresNeighborhoodsWithDifferentSeedAndReorderedTrainingRows(
+        @TempDir directory: Path,
+    ) {
+        val rows = listOf("0\t0\t1", "0\t1\t1", "0\t1\t2", "0\t0\t3", "3\t0\t0")
+        val train = Files.writeString(directory.resolve("train.tsv"), rows.joinToString("\n"))
+        val reordered = Files.writeString(directory.resolve("reordered.tsv"), rows.reversed().joinToString("\n"))
+        val test = Files.writeString(directory.resolve("test.tsv"), "0\t0\t2\n1\t1\t3\n")
+        val path = directory.resolve("hitter.params")
+        val settings = HittERRunOptions().copy(dimension = 8, heads = 2, entityLayers = 1, contextLayers = 1, neighbors = 1, batchSize = 2)
+        val options =
+            EmbeddingRunOptions(
+                "hitter",
+                train.toString(),
+                test = test.toString(),
+                epochs = 1,
+                device = Device.cpu(),
+                seed = 7,
+                hitter = settings,
+            )
+        val trained = runEmbedding(options.copy(modelOutput = path))
+        val restored =
+            runEmbedding(
+                options.copy(
+                    train = reordered.toString(),
+                    seed = 333,
+                    hitter = settings.copy(neighbors = 2),
+                    modelInput = path,
+                ),
+            )
+        assertEquals(trained, restored)
+    }
+
+    @Test
+    fun xkeLoadsTransEFromSharedModelOutput(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val checkpoint = directory.resolve("transe.params").toString()
+        val args =
+            arrayOf(
+                "--model",
+                "transe",
+                "--train",
+                train,
+                "--valid",
+                valid,
+                "--test",
+                test,
+                "--epochs",
+                "1",
+                "--device",
+                "cpu",
+                "--seed",
+                "42",
+            )
+        val options = parseEmbeddingOptions(args)
+
+        fun tables(run: EmbeddingRunOptions): List<FloatArray> {
+            val weights = mutableListOf<FloatArray>()
+            capture {
+                runEmbedding(run, afterTraining = { block, _ ->
+                    val transe = block as TransE
+                    weights.add(transe.getEntities().toFloatArray())
+                    weights.add(transe.getEdges().toFloatArray())
+                })
+            }
+            return weights
+        }
+        val trained = tables(options.copy(modelOutput = Path.of(checkpoint)))
+        val restored = tables(options.copy(modelInput = Path.of(checkpoint), seed = 7))
+        assertArrayEquals(trained[0], restored[0], 0f)
+        assertArrayEquals(trained[1], restored[1], 0f)
+        val loaded = capture { RunXkeTrue.main(args + arrayOf("--teacher-input", checkpoint)) }
+        assertTrue(loaded.contains("Loaded XKE teacher from "), loaded)
+        assertTrue(loaded.contains("XKE-TRUE test XkeMetrics"), loaded)
+    }
+
+    @Test
+    fun xkePredCliBuildsGraphAndReportsTestMetrics(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val output =
+            capture {
+                RunXkePred.main(
+                    arrayOf(
+                        "--model",
+                        "complex",
+                        "--train",
+                        train,
+                        "--valid",
+                        valid,
+                        "--test",
+                        test,
+                        "--epochs",
+                        "1",
+                        "--device",
+                        "cpu",
+                        "--seed",
+                        "42",
+                        "--neighbors",
+                        "2",
+                    ),
+                )
+            }
+        assertTrue(output.contains("XKE-PRED graph candidates="), output)
+        assertTrue(output.contains("XKE-PRED test XkeMetrics"), output)
+        assertTrue(output.contains("XKE-PRED timing workers=8"), output)
+    }
+
+    @Test
+    fun xkeCliRunsWithDefaultAndDistanceBasedTeachers(
+        @TempDir directory: Path,
+    ) {
+        val (train, valid, test) = splits(directory)
+        val args =
+            arrayOf(
+                "--train",
+                train,
+                "--valid",
+                valid,
+                "--test",
+                test,
+                "--epochs",
+                "1",
+                "--device",
+                "cpu",
+                "--seed",
+                "42",
+            )
+        val defaultOutput = capture { RunXkeTrue.main(args) }
+        assertTrue(defaultOutput.contains("XKE-TRUE teacher complex"), defaultOutput)
+        assertTrue(defaultOutput.contains("XKE-TRUE test XkeMetrics"), defaultOutput)
+        assertTrue(defaultOutput.contains("XKE-TRUE timing workers=8"), defaultOutput)
+        val transeOutput = capture { RunXkeTrue.main(args + arrayOf("--model", "transe", "--path-workers", "1")) }
+        assertTrue(transeOutput.contains("XKE-TRUE teacher transe"), transeOutput)
+        assertTrue(transeOutput.contains("XKE-TRUE test XkeMetrics"), transeOutput)
+        assertTrue(transeOutput.contains("XKE-TRUE timing workers=1"), transeOutput)
+        assertThrows(IllegalArgumentException::class.java) {
+            RunXkeTrue.main(args + arrayOf("--model", "hitter"))
         }
     }
 
@@ -135,7 +414,7 @@ class SharedEmbeddingCliTest {
             option: String,
         ) = arrayOf("--model", model, "--train", path.toString(), "--epochs", "1", "--device", "cpu", option, checkpoint.toString())
 
-        capture { RunEmbedding.main(arguments("transe", train, "--transe-output")) }
+        capture { RunEmbedding.main(arguments("transe", train, "--model-output")) }
         val result = capture { RunEmbedding.main(arguments("transd", train, "--transd-init-transe")) }
         assertTrue(result.contains("train filtered head") && result.contains("train filtered tail"), result)
         val failure =
@@ -155,49 +434,98 @@ class SharedEmbeddingCliTest {
         val bundle = Path.of(requireNotNull(javaClass.getResource("/kgap-tiny/encoder/config.json")).toURI()).parent.parent
         val output = Files.writeString(directory.resolve("graph.params"), "previous export")
 
-        val raw =
-            capture {
-                RunEmbedding.main(
-                    arrayOf(
-                        "--model",
-                        "kgap",
-                        "--train",
-                        splits[0],
-                        "--valid",
-                        splits[1],
-                        "--test",
-                        splits[2],
-                        "--entities",
-                        entities.toString(),
-                        "--relations",
-                        relations.toString(),
-                        "--bundle",
-                        bundle.toString(),
-                        "--output",
-                        output.toString(),
-                        "--graph-epochs",
-                        "1",
-                        "--epochs",
-                        "1",
-                        "--batch-size",
-                        "2",
-                        "--graph-batch-size",
-                        "3",
-                        "--width",
-                        "4",
-                        "--prefix-length",
-                        "1",
-                        "--graph-scorer",
-                        "transe",
-                        "--device",
-                        "cpu",
-                        "--rank",
-                        "raw",
-                        "--seed",
-                        "42",
-                    ),
-                )
+        val args =
+            arrayOf(
+                "--model",
+                "kgap",
+                "--train",
+                splits[0],
+                "--valid",
+                splits[1],
+                "--test",
+                splits[2],
+                "--entities",
+                entities.toString(),
+                "--relations",
+                relations.toString(),
+                "--bundle",
+                bundle.toString(),
+                "--graph-epochs",
+                "1",
+                "--epochs",
+                "1",
+                "--batch-size",
+                "2",
+                "--graph-batch-size",
+                "3",
+                "--width",
+                "4",
+                "--prefix-length",
+                "1",
+                "--graph-scorer",
+                "transe",
+                "--device",
+                "cpu",
+                "--rank",
+                "raw",
+                "--seed",
+                "42",
+            )
+        val raw = capture { RunEmbedding.main(args + arrayOf("--model-output", output.toString())) }
+        val restored = capture { RunEmbedding.main(args + arrayOf("--model-input", output.toString())) }
+        assertTrue(restored.contains("Loaded model from "), restored)
+        assertTrue(!restored.contains("DKGL epoch") && !restored.contains("Prompt epoch"), restored)
+        assertEquals(
+            raw.lineSequence().filter { " raw " in it }.toList(),
+            restored.lineSequence().filter { " raw " in it }.toList(),
+        )
+        val originalDescriptions = Files.readString(entities)
+        Files.writeString(entities, originalDescriptions.replace("alpha", "epsilon"))
+        try {
+            val incompatible =
+                assertThrows(IllegalArgumentException::class.java) {
+                    RunEmbedding.main(args + arrayOf("--model-input", output.toString()))
+                }
+            assertTrue(incompatible.message.orEmpty().contains("descriptions, decoder files or prefix length differ"))
+        } finally {
+            Files.writeString(entities, originalDescriptions)
+        }
+        val changedBundle = directory.resolve("changed-backbones")
+        val changedDecoder = Files.createDirectories(changedBundle.resolve("decoder"))
+        Files.list(bundle.resolve("decoder")).use { paths ->
+            paths.forEach { path -> Files.copy(path, changedDecoder.resolve(path.fileName)) }
+        }
+        val decoderConfig = changedDecoder.resolve("config.json")
+        Files.writeString(decoderConfig, Files.readString(decoderConfig) + "\n")
+        val changedDecoderArgs = args.copyOf().also { it[it.indexOf("--bundle") + 1] = changedBundle.toString() }
+        val incompatibleDecoder =
+            assertThrows(IllegalArgumentException::class.java) {
+                RunEmbedding.main(changedDecoderArgs + arrayOf("--model-input", output.toString()))
             }
+        assertTrue(incompatibleDecoder.message.orEmpty().contains("descriptions, decoder files or prefix length differ"))
+        val indexedBundle = directory.resolve("indexed-backbones")
+        val indexedDecoder = Files.createDirectories(indexedBundle.resolve("decoder"))
+        val indexedEncoder = Files.createDirectories(indexedBundle.resolve("encoder"))
+        for ((source, target) in listOf(bundle.resolve("encoder") to indexedEncoder, bundle.resolve("decoder") to indexedDecoder)) {
+            Files.list(source).use { paths -> paths.forEach { path -> Files.copy(path, target.resolve(path.fileName)) } }
+        }
+        val shard = Files.move(indexedDecoder.resolve("model.safetensors"), indexedDecoder.resolve("decoder.weights"))
+        Files.writeString(
+            indexedDecoder.resolve("model.safetensors.index.json"),
+            """{"weight_map":{"model.embed_tokens.weight":"decoder.weights"}}""",
+        )
+        val indexedArgs = args.copyOf().also { it[it.indexOf("--bundle") + 1] = indexedBundle.toString() }
+        val indexedOutput = directory.resolve("indexed.params").toString()
+        capture { RunEmbedding.main(indexedArgs + arrayOf("--model-output", indexedOutput)) }
+        capture { RunEmbedding.main(indexedArgs + arrayOf("--model-input", indexedOutput)) }
+        val shardBytes = Files.readAllBytes(shard)
+        shardBytes[shardBytes.lastIndex] = (shardBytes.last().toInt() xor 1).toByte()
+        Files.write(shard, shardBytes)
+        val incompatibleShard =
+            assertThrows(IllegalArgumentException::class.java) {
+                RunEmbedding.main(indexedArgs + arrayOf("--model-input", indexedOutput))
+            }
+        assertTrue(incompatibleShard.message.orEmpty().contains("descriptions, decoder files or prefix length differ"))
         assertTrue(raw.contains("valid raw head {MRR="), raw)
         assertTrue(raw.contains("test raw tail {MRR="), raw)
         assertTrue(Files.size(output) > "previous export".length)

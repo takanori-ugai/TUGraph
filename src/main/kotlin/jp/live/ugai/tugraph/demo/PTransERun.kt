@@ -49,127 +49,132 @@ internal fun runPTransE(
     val settings = options.ptranse ?: PTransERunOptions()
     val train = data.train.keys()
     val paths = PTransEPaths(train, data.numRelations)
-    val rows = train + train.map(paths::inverse)
-    val links = TripleLinks(rows)
-    val relationIds = rows.map { it.rel }.distinct().sorted()
-    val relationIndex = relationIds.withIndex().associate { it.value to it.index.toLong() }
-    val knownRelationIndices =
-        rows.groupBy { EntityPair(it.head, it.tail) }.mapValues { (_, facts) -> facts.map { relationIndex.getValue(it.rel) }.toSet() }
-    val random = options.seed?.let(::Random) ?: Random.Default
     val block = PTransE(data.numEntities, data.numRelations, settings.dimension, settings.composition)
-    val optimizer = Optimizer.sgd().setLearningRateTracker(Tracker.fixed(settings.learningRate)).build()
-    val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
 
     Model.newInstance("ptranse", manager.device).use { model ->
         model.block = block
-        newTrainer(model, config, Shape(settings.batchSize.toLong(), TRIPLE)).use { trainer ->
-            block.initializeWeights()
-            repeat(options.epochs) { epoch ->
-                var total = 0.0
-                for (batch in rows.shuffled(random).chunked(settings.batchSize)) {
-                    manager.newSubManager().use { scope ->
-                        val positives = ArrayList<TripleKey>(batch.size)
-                        val negatives = ArrayList<TripleKey>(batch.size)
-                        val updates = ArrayList<PathUpdate>()
-                        for (row in batch) {
-                            val pair = EntityPair(row.head, row.tail)
-                            val negativeRelation =
-                                samplePTransEId(relationIds.size.toLong(), knownRelationIndices.getValue(pair), random)
-                                    ?.let { relationIds[it.toInt()] }
-                            val preferRelation = random.nextBoolean()
-                            val negative =
-                                if (preferRelation && negativeRelation != null) {
-                                    row.copy(rel = negativeRelation)
-                                } else {
-                                    val head = random.nextBoolean()
-                                    val entity = samplePTransEId(data.numEntities, links.known(row, head), random)
-                                    val other =
-                                        if (entity ==
-                                            null
-                                        ) {
-                                            samplePTransEId(data.numEntities, links.known(row, !head), random)
-                                        } else {
-                                            null
-                                        }
-                                    when {
-                                        entity != null -> if (head) row.copy(head = entity) else row.copy(tail = entity)
-                                        other != null -> if (head) row.copy(tail = other) else row.copy(head = other)
-                                        negativeRelation != null -> row.copy(rel = negativeRelation)
-                                        else -> null
-                                    }
-                                }
-                            if (negative != null) {
-                                positives.add(row)
-                                negatives.add(negative)
-                            }
-                            val pathNegative =
-                                if (negativeRelation ==
-                                    null
-                                ) {
-                                    null
-                                } else {
+        if (!loadModelInput(manager, options, data, block)) {
+            val rows = train + train.map(paths::inverse)
+            val links = TripleLinks(rows)
+            val relationIds = rows.map { it.rel }.distinct().sorted()
+            val relationIndex = relationIds.withIndex().associate { it.value to it.index.toLong() }
+            val knownRelationIndices =
+                rows
+                    .groupBy { EntityPair(it.head, it.tail) }
+                    .mapValues { (_, facts) -> facts.map { relationIndex.getValue(it.rel) }.toSet() }
+            val random = options.seed?.let(::Random) ?: Random.Default
+            val optimizer = Optimizer.sgd().setLearningRateTracker(Tracker.fixed(settings.learningRate)).build()
+            val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
+            newTrainer(model, config, Shape(settings.batchSize.toLong(), TRIPLE)).use { trainer ->
+                block.initializeWeights()
+                repeat(options.epochs) { epoch ->
+                    var total = 0.0
+                    for (batch in rows.shuffled(random).chunked(settings.batchSize)) {
+                        manager.newSubManager().use { scope ->
+                            val positives = ArrayList<TripleKey>(batch.size)
+                            val negatives = ArrayList<TripleKey>(batch.size)
+                            val updates = ArrayList<PathUpdate>()
+                            for (row in batch) {
+                                val pair = EntityPair(row.head, row.tail)
+                                val negativeRelation =
                                     samplePTransEId(relationIds.size.toLong(), knownRelationIndices.getValue(pair), random)
                                         ?.let { relationIds[it.toInt()] }
-                                }
-                            if (pathNegative != null) {
-                                for (evidence in paths.trainingPaths.getValue(pair)) {
-                                    val confidence = paths.confidence(evidence.path, row.rel)
-                                    updates
-                                        .add(
-                                            PathUpdate(
-                                                row.rel,
-                                                pathNegative,
-                                                evidence,
-                                                (evidence.reliability * (0.01 + 0.99 * confidence)).toFloat(),
-                                            ),
-                                        )
-                                }
-                            }
-                        }
-                        if (positives.isNotEmpty()) {
-                            val hasLoss =
-                                trainer.newGradientCollector().use { collector ->
-                                    val pos = tripleTensor(scope, positives)
-                                    val neg = tripleTensor(scope, negatives)
-                                    trainer.forward(NDList(pos, neg)).use { scored ->
-                                        var loss =
-                                            scored[0]
-                                                .sub(scored[1])
-                                                .add(1f)
-                                                .maximum(0f)
-                                                .sum()
-                                        val store = ParameterStore(scope, true)
-                                        for ((twoSteps, group) in updates.groupBy { it.evidence.path.second >= 0 }) {
-                                            val width = if (twoSteps) 4 else 3
-                                            val ids = LongArray(group.size * width)
-                                            group.forEachIndexed { i, update ->
-                                                ids[i * width] = update.positive
-                                                ids[i * width + 1] = update.negative
-                                                ids[i * width + 2] = update.evidence.path.first
-                                                if (twoSteps) ids[i * width + 3] = update.evidence.path.second
+                                val preferRelation = random.nextBoolean()
+                                val negative =
+                                    if (preferRelation && negativeRelation != null) {
+                                        row.copy(rel = negativeRelation)
+                                    } else {
+                                        val head = random.nextBoolean()
+                                        val entity = samplePTransEId(data.numEntities, links.known(row, head), random)
+                                        val other =
+                                            if (entity ==
+                                                null
+                                            ) {
+                                                samplePTransEId(data.numEntities, links.known(row, !head), random)
+                                            } else {
+                                                null
                                             }
-                                            val input = scope.create(ids, Shape(group.size.toLong(), width.toLong()))
-                                            val weights = scope.create(FloatArray(group.size) { group[it].weight })
-                                            loss = loss.add(block.pathLoss(store, input, weights, 2f, twoSteps))
+                                        when {
+                                            entity != null -> if (head) row.copy(head = entity) else row.copy(tail = entity)
+                                            other != null -> if (head) row.copy(tail = other) else row.copy(head = other)
+                                            negativeRelation != null -> row.copy(rel = negativeRelation)
+                                            else -> null
                                         }
-                                        val scalar = loss.getFloat()
-                                        check(scalar.isFinite()) { "Non-finite PTransE loss." }
-                                        total += scalar
-                                        if (scalar > 0f) collector.backward(loss)
-                                        scalar > 0f
+                                    }
+                                if (negative != null) {
+                                    positives.add(row)
+                                    negatives.add(negative)
+                                }
+                                val pathNegative =
+                                    if (negativeRelation ==
+                                        null
+                                    ) {
+                                        null
+                                    } else {
+                                        samplePTransEId(relationIds.size.toLong(), knownRelationIndices.getValue(pair), random)
+                                            ?.let { relationIds[it.toInt()] }
+                                    }
+                                if (pathNegative != null) {
+                                    for (evidence in paths.trainingPaths.getValue(pair)) {
+                                        val confidence = paths.confidence(evidence.path, row.rel)
+                                        updates
+                                            .add(
+                                                PathUpdate(
+                                                    row.rel,
+                                                    pathNegative,
+                                                    evidence,
+                                                    (evidence.reliability * (0.01 + 0.99 * confidence)).toFloat(),
+                                                ),
+                                            )
                                     }
                                 }
-                            if (hasLoss) {
-                                trainer.step()
-                                block.clearGradients()
-                                block.project()
+                            }
+                            if (positives.isNotEmpty()) {
+                                val hasLoss =
+                                    trainer.newGradientCollector().use { collector ->
+                                        val pos = tripleTensor(scope, positives)
+                                        val neg = tripleTensor(scope, negatives)
+                                        trainer.forward(NDList(pos, neg)).use { scored ->
+                                            var loss =
+                                                scored[0]
+                                                    .sub(scored[1])
+                                                    .add(1f)
+                                                    .maximum(0f)
+                                                    .sum()
+                                            val store = ParameterStore(scope, true)
+                                            for ((twoSteps, group) in updates.groupBy { it.evidence.path.second >= 0 }) {
+                                                val width = if (twoSteps) 4 else 3
+                                                val ids = LongArray(group.size * width)
+                                                group.forEachIndexed { i, update ->
+                                                    ids[i * width] = update.positive
+                                                    ids[i * width + 1] = update.negative
+                                                    ids[i * width + 2] = update.evidence.path.first
+                                                    if (twoSteps) ids[i * width + 3] = update.evidence.path.second
+                                                }
+                                                val input = scope.create(ids, Shape(group.size.toLong(), width.toLong()))
+                                                val weights = scope.create(FloatArray(group.size) { group[it].weight })
+                                                loss = loss.add(block.pathLoss(store, input, weights, 2f, twoSteps))
+                                            }
+                                            val scalar = loss.getFloat()
+                                            check(scalar.isFinite()) { "Non-finite PTransE loss." }
+                                            total += scalar
+                                            if (scalar > 0f) collector.backward(loss)
+                                            scalar > 0f
+                                        }
+                                    }
+                                if (hasLoss) {
+                                    trainer.step()
+                                    block.clearGradients()
+                                    block.project()
+                                }
                             }
                         }
                     }
+                    println("PTransE epoch ${epoch + 1}: loss=${total / rows.size}")
                 }
-                println("PTransE epoch ${epoch + 1}: loss=${total / rows.size}")
             }
         }
+        saveModelOutput(options, data, block)
 
         val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
         afterTraining(block, data.train)
