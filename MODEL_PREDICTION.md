@@ -84,13 +84,17 @@ For Kotlin, link prediction starts after training and uses filtered ranking.
 | TUGraph `main` (`6538850`), TransE | 0.439 | 1.289 |
 | Kotlin Fast TransE, 1 worker | 0.315 | 1.317 |
 | Kotlin Fast TransE, 8 workers | 0.199 | 1.275 |
-| Fast-TransX `master` (C++), 8 workers | 8.627 | 0.117 |
+| Fast-TransX `master` (C++), 8 workers | 8.571 | 0.116 |
+| Fast-TransX C++ with uniform initialization and initial L2 normalization, 8 workers | 0.090 | 0.123 |
 
-The C++ training time includes its rejection-sampled initialization. In a
-separately timed C++ run, the update loop took 0.017 s. Its evaluator loads
-the checkpoint before timing and computes raw, filtered, and type-constrained
-ranks in one pass. The implementations use different update schedules and
-initializers, so these timings compare runtime for the same workload size.
+The original C++ training time includes its rejection-sampled initialization.
+For the second C++ run, only initialization was changed to the same uniform
+distribution and initial L2 normalization as Kotlin Fast TransE. The C++ update
+loop took 0.017 s with the original initialization and 0.016 s with uniform
+initialization. The native evaluator loads the checkpoint before timing and
+computes raw, filtered, and type-constrained ranks in one pass. The table
+compares runtime at the same workload size, and the native and DJL evaluators
+perform different operations.
 
 ## DistMult
 
