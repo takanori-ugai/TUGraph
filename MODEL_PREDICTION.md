@@ -12,13 +12,27 @@ supports L1 distance and self-adversarial weighting through a positive temperatu
 
 ## TransR
 
-Run the TransR FB15k link-prediction configuration with three TSV splits sharing the same entity and relation IDs.
+The common runner uses [Fast-TransX TransR](https://github.com/thunlp/Fast-TransX/tree/master/transR).
+Training uses CPU workers. Use `--device` to select the DJL device for link prediction.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestTransRKt --args='train.tsv valid.tsv test.tsv'
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model transr --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --device cpu"
 ```
 
-TransR starts from TransE embeddings selected on the validation split and initializes its relation matrices as identities. It trains for 500 epochs with 50 dimensions, learning rate 0.001, batch size 4,800, L1 distance, margin 1, and Bernoulli corruption. Entity, relation, and projected entity vectors are constrained to the unit L2 ball. Test output includes raw and filtered mean rank and Hits@10, with filtering based on all three splits.
+The common CLI defaults to 1000 epochs, 100 dimensions in each space, 8 threads,
+100 batches per epoch, learning rate 0.001, and margin 1. Use `--embedding-dim` and
+`--relation-dim` to set the two widths. Workers sample triples with replacement
+and uniformly choose which side to corrupt while excluding training positives.
+Each batch uses fixed weights for scoring and gradients and publishes its
+updated weights after all workers finish. Link prediction uses the L1 distance
+between the projected head plus the relation and the projected tail.
+
+By default, TransR initializes the embeddings and projection matrices from a
+truncated normal distribution. Pass `--transr-init-transe PATH` to initialize
+from a TUGraph TransE or Fast TransE checkpoint and use identity projection
+matrices. The checkpoint must use the same training data and ID mapping, and
+its dimension must match both TransR widths.
 
 ## ComplEx
 

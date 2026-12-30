@@ -7,7 +7,6 @@ import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import jp.live.ugai.tugraph.TransR
-import jp.live.ugai.tugraph.clipEmbeddingRows
 
 class ResultEvalTransR(
     inputList: List<LongArray>,
@@ -96,20 +95,17 @@ class ResultEvalTransR(
                                 val matrixRel =
                                     matrix.get(relIdNd).reshape(r.shape[1], h.shape[1]).also { it.attach(relManager) }
                                 val mT = matrixRel.transpose().also { it.attach(relManager) }
-                                val hP = h.matMul(mT).use { clipEmbeddingRows(it) }.also { it.attach(relManager) }
-                                val tP = t.matMul(mT).use { clipEmbeddingRows(it) }.also { it.attach(relManager) }
-                                val base =
-                                    if (mode == EvalMode.TAIL) {
-                                        hP.add(r)
-                                    } else {
-                                        r.sub(tP)
-                                    }.also { it.attach(relManager) }
+                                val hP = h.matMul(mT).also { it.attach(relManager) }
+                                val tP = t.matMul(mT).also { it.attach(relManager) }
+                                val headPlusRelation = hP.add(r).also { it.attach(relManager) }
                                 val ts2d =
-                                    if (mode == EvalMode.TAIL) {
-                                        base.sub(tP).abs().sum(intArrayOf(1))
-                                    } else {
-                                        base.add(hP).abs().sum(intArrayOf(1))
-                                    }.reshape(idxArr.size.toLong(), 1).also { it.attach(relManager) }
+                                    headPlusRelation
+                                        .sub(tP)
+                                        .use { residual ->
+                                            residual.abs().use { it.sum(intArrayOf(1)) }
+                                        }.use {
+                                            it.reshape(idxArr.size.toLong(), 1)
+                                        }.also { it.attach(relManager) }
 
                                 val targetIds = if (mode == EvalMode.TAIL) tIds else hIds
                                 val hostTargetIds = IntArray(idxArr.size) { batch.trueIds[idxArr[it]] }
@@ -128,16 +124,17 @@ class ResultEvalTransR(
                                         .use { entityChunk ->
                                             relManager.newSubManager().use { chunkManager ->
                                                 val projChunk =
-                                                    entityChunk.matMul(mT).use { clipEmbeddingRows(it) }.also {
+                                                    entityChunk.matMul(mT).also {
                                                         it.attach(chunkManager)
                                                     }
-                                                val baseExp = base.expandDims(1).also { it.attach(chunkManager) }
                                                 val projExp = projChunk.expandDims(0).also { it.attach(chunkManager) }
                                                 val diff =
                                                     if (mode == EvalMode.TAIL) {
-                                                        baseExp.sub(projExp)
+                                                        val base = headPlusRelation.expandDims(1).also { it.attach(chunkManager) }
+                                                        base.sub(projExp)
                                                     } else {
-                                                        baseExp.add(projExp)
+                                                        val tail = tP.expandDims(1).also { it.attach(chunkManager) }
+                                                        projExp.add(r).use { it.sub(tail) }
                                                     }.also { it.attach(chunkManager) }
                                                 val scores = diff.abs().sum(intArrayOf(2)).also { it.attach(chunkManager) }
                                                 requireFiniteScores(scores)

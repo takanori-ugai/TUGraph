@@ -26,6 +26,7 @@ import jp.live.ugai.tugraph.RotatEMatryoshkaOptions
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransD
 import jp.live.ugai.tugraph.TransE
+import jp.live.ugai.tugraph.TransR
 import jp.live.ugai.tugraph.TripleRE
 import jp.live.ugai.tugraph.TsvToNdarray
 import jp.live.ugai.tugraph.eval.NonFiniteRankingScore
@@ -69,6 +70,7 @@ data class EmbeddingRunOptions(
     val modelOutput: Path? = null,
     val modelInput: Path? = null,
     val fastTransE: FastTransERunOptions? = null,
+    val fastTransR: FastTransRRunOptions? = null,
 )
 
 /** Settings that control LineaRE model size and negative batches. */
@@ -183,6 +185,10 @@ internal fun runEmbedding(
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
     require(options.lineare == null || modelName == "lineare") { "LineaRE options require model lineare." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
+    require(options.fastTransR == null || modelName == "transr") { "Fast TransR options require model transr." }
+    require(options.fastTransR?.initTransE == null || (options.modelInput == null && teacherInput == null)) {
+        "TransR warm start cannot be combined with a model input."
+    }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
         (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
@@ -251,8 +257,11 @@ internal fun runEmbedding(
             }
         }
         val fastTransE = if (modelName in fastTransEModels) options.fastTransE ?: defaultFastTransEOptions(modelName) else null
+        val fastTransR = if (modelName == "transr") options.fastTransR ?: FastTransRRunOptions() else null
         val block =
-            if (fastTransE != null) {
+            if (fastTransR != null) {
+                TransR(data.numEntities, data.numRelations, fastTransR.dimension.toLong(), fastTransR.relationDimension.toLong())
+            } else if (fastTransE != null) {
                 TransE(data.numEntities, data.numRelations, fastTransE.dimension.toLong())
             } else if (modelName == "rotate-matryoshka") {
                 RotatE(data.numEntities, data.numRelations, DIMENSION, matryoshka = options.rotateMatryoshka ?: RotatEMatryoshkaOptions())
@@ -283,6 +292,8 @@ internal fun runEmbedding(
                 loadTeacherCheckpoint(manager, modelInput, modelName, data, block)
                 val description = if (teacherInput == null) "model" else "XKE teacher"
                 println("Loaded $description from $modelInput")
+            } else if (block is TransR && fastTransR != null) {
+                trainFastTransR(manager, data, options, block, fastTransR)
             } else if (block is TransE && fastTransE != null) {
                 trainFastTransE(manager, data, options, block, fastTransE)
             } else if (block is ConvE) {

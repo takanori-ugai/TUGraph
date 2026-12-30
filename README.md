@@ -98,7 +98,7 @@ To list the available models and options, run:
 | `--valid` | Validation file path | Optional. RotatE uses it to select the best checkpoint. |
 | `--test` | Test file path | Optional. |
 | `--format` | `csv` or `tsv` | Inferred per file. A `.csv` extension selects CSV, while other extensions select whitespace-separated input. An explicit value applies to all splits. |
-| `--epochs` | Positive integer | 30 by default, 15 prompt epochs for KGaP, 20 for CustomizE, and 300 or 500 for HittER depending on the profile. |
+| `--epochs` | Positive integer | 30 by default, 15 prompt epochs for KGaP, 20 for CustomizE, 1000 for TransR on the CLI, and 300 or 500 for HittER depending on the profile. |
 | `--device` | `cpu` or a zero-based GPU such as `gpu:0` | DJL's default device when omitted. |
 | `--rank` | `filtered` or `raw` | `filtered` excludes other known positives from the candidate rankings. `raw` includes them. |
 | `--parallel-eval` | `true` or `false` | `true`. For TransE and DistMult, head and tail scoring run concurrently on CPU and GPU for splits with at least 16 queries. |
@@ -243,7 +243,7 @@ The demos derive entity and relation counts from the maximum IDs plus one. By de
 
 ## Training and evaluation
 
-- `train/EmbeddingTrainer` handles batched training, negative sampling and periodic loss evaluation. Fast TransE uses a separate sparse online trainer. TransR uses relation-specific Bernoulli corruption.
+- `train/EmbeddingTrainer` handles batched training, negative sampling and periodic loss evaluation. Fast TransE uses a separate sparse online trainer. Fast TransR uses CPU workers with batch snapshots and uniform corruption.
 - TransE, TransR and QuatE use margin ranking loss. RotatE uses the paper’s logistic loss with self-adversarial negative weighting. ComplEx uses logistic loss with L2 regularization and optional self-adversarial negative weighting.
 - DistMult uses margin ranking loss with one head and one tail corruption per positive, relation-only L2 regularization and entity normalization after each update.
 - HyperComplEx combines ranking, cross-space consistency and regularization losses, with adaptive dimension allocation, sharded embedding parameters and mixed-precision support.
@@ -290,7 +290,7 @@ Model-specific training settings apply, including the TransE initialization used
 | QuatE Matryoshka | 0.21835 | 13.69% | — | 37.69% | 67.13% |
 | AutoSF | 0.21711 | 14.80% | 23.66% | 35.27% | 60.65% |
 | TransE (FP16 run) | 0.19845 | 10.39% | — | 37.54% | 67.77% |
-| TransR | 0.16252 | 2.59% | — | 39.54% | 67.22% |
+| TransR (previous trainer) | 0.16252 | 2.59% | — | 39.54% | 67.22% |
 | CustomizE | 0.12275 | 7.40% | 12.66% | 21.45% | 49.13% |
 
 TripleRE v3 uses standalone 600-dimensional entity embeddings. The v1 and v2 runs use 200 dimensions.

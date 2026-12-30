@@ -154,15 +154,10 @@ class TransR(
             tailsProjLocalRaw = matrices.batchMatMul(tailsExp)
             tailsProj = tailsProjLocalRaw.reshape(Shape(numTriples, relDim))
 
-            // TransR energy: d(h_r + r, t_r) with L1 distance
-            clipEmbeddingRows(headsProj).use { head ->
-                clipEmbeddingRows(tailsProj).use { tail ->
-                    sum = head.add(relations)
-                    diff = sum.sub(tail)
-                    abs = diff.abs()
-                    return abs.sum(intArrayOf(1))
-                }
-            }
+            sum = headsProj.add(relations)
+            diff = sum.sub(tailsProj)
+            abs = diff.abs()
+            return abs.sum(intArrayOf(1))
         } finally {
             abs?.close()
             diff?.close()
