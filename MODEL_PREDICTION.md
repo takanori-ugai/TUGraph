@@ -96,6 +96,21 @@ computes raw, filtered, and type-constrained ranks in one pass. The table
 compares runtime at the same workload size, and the native and DJL evaluators
 perform different operations.
 
+### Filtered ranking accuracy
+
+All weights, including the C++ exports, were scored with the same DJL TransE
+evaluator and the same 256 test triples. Each column is the median of three
+training runs. Overall MRR and Hits average head and tail predictions within
+each run. These results measure early training on the benchmark subset.
+
+| Implementation | Head MRR | Tail MRR | Overall MRR | Hits@1 | Hits@10 | Hits@100 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TUGraph `main`, TransE | 0.00797 | 0.01822 | 0.01301 | 0.39% | 3.12% | 8.59% |
+| Kotlin Fast TransE, 1 worker | 0.00723 | 0.01704 | 0.01214 | 0.39% | 2.73% | 7.03% |
+| Kotlin Fast TransE, 8 workers | 0.00749 | 0.01612 | 0.01181 | 0.39% | 2.54% | 7.03% |
+| Fast-TransX C++, original initialization | 0.07632 | 0.12944 | 0.10288 | 6.05% | 18.36% | 29.30% |
+| Fast-TransX C++, uniform initialization and initial L2 normalization | 0.00784 | 0.01702 | 0.01216 | 0.39% | 3.12% | 7.23% |
+
 ## DistMult
 
 To run the DistMult FB15k protocol, provide three disjoint TSV splits in head, relation, tail order using the same ID mapping for all splits.
