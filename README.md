@@ -121,6 +121,7 @@ callers can explicitly opt in to mixed-precision scoring.
 
 | Model ID | Option | Value or default |
 | --- | --- | --- |
+| `lineare`, `fast-lineare` | `--embedding-dim`, `--negatives`, `--batch-size` | Defaults to 200 dimensions, 128 negatives, and 128 triples per batch. |
 | `transd` | `--embedding-dim`, `--relation-dim`, `--threads`, `--batches-per-epoch`, `--learning-rate`, `--margin`, `--transd-init-transe` | Fast TransD dimensions, CPU training settings, and optional TransE checkpoint for a new training run. |
 | [`fast-transe`](MODEL_PREDICTION.md#fast-transe) | `--threads`, `--embedding-dim` | CPU worker count and embedding width. Defaults to 8 and 100. |
 | [`fast-transe`](MODEL_PREDICTION.md#fast-transe) | `--batches-per-epoch` | Number of worker synchronization points per epoch. Defaults to 1. |
@@ -271,9 +272,8 @@ raise `InterruptedException`. Sequential preparation has no interrupt check.
 ## Embedding CPU and GPU benchmark
 
 All configurations trained from scratch for **20 epochs with 200-dimensional
-FP32 embeddings**, using the same FB15k subset. The margin-based objectives used
-a margin of 1. The subset
-was sampled independently from the original train and test splits with
+FP32 embeddings**, using the same FB15k subset. The hinge-loss models used
+a margin of 1. The subset was sampled independently from the original train and test splits with
 `random.Random(42).sample` and contains 20,000 training triples and 256 test
 triples. Filtered ranking uses the sampled train and test triples as known
 positives. Each test triple is ranked for head and tail prediction against
@@ -301,6 +301,9 @@ the same 14,943 entity IDs.
 | RESCAL TUGraph `main` (`6538850`), GPU | 47.288 | 0.149 | 0.11001 | 7.03% | 18.75% | 37.30% |
 | RESCAL TUGraph `FastTransX` (`6f1a9e1`), CPU | 100.899 | 0.198 | 0.11295 | 7.23% | 17.58% | 37.89% |
 | RESCAL TUGraph `FastTransX` (`6f1a9e1`), GPU | 7.206 | 0.138 | 0.11001 | 7.03% | 18.75% | 37.30% |
+| LineaRE TUGraph `main` (`6538850`), GPU | 11.480 | 0.232 | 0.11741 | 7.03% | 20.51% | 46.48% |
+| LineaRE TUGraph `FastTransX` (`a24206d`), CPU | 67.388 | 7.225 | 0.12145 | 7.23% | 21.48% | 47.27% |
+| LineaRE TUGraph `FastTransX` (`a24206d`), GPU | 11.022 | 0.277 | 0.12112 | 7.62% | 21.29% | 46.09% |
 
 Each row reports one run with seed 42. CPU runs used eight physical cores of an Intel Xeon
 w5-3535X. The Kotlin and C++ benchmark processes used disjoint sets of cores
@@ -355,6 +358,13 @@ those rows and their AdaGrad state. Both versions use the existing RESCAL
 filtered rank evaluator. In this run, Fast RESCAL trained 13.77× faster on
 CPU and 6.56× faster on GPU. The two GPU runs reported identical epoch
 losses and filtered ranking metrics.
+
+### LineaRE benchmark setup
+
+All LineaRE runs used Adam with learning rate 0.001, a margin of 15,
+128 negatives per positive, and 128 positives per batch. Fast LineaRE
+shares fixed entity and relation calculations across directional corruptions
+while using the same loss, regularization, and filtered rank evaluator.
 
 ## FB15k benchmark
 
