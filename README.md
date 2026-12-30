@@ -1,5 +1,12 @@
 # TUGraph
 
+The `FastTransX` branch ports the TransE, TransD, TransR, and TransH training
+algorithms from the [Fast-TransX C++ implementation](https://github.com/thunlp/Fast-TransX)
+to Kotlin. Fast RESCAL and Fast LineaRE apply the same efficiency-oriented
+approach to their own algorithms. Fast RESCAL updates only the relation
+matrices used in each batch, and Fast LineaRE reuses computations shared by
+positive and negative triples.
+
 A Kotlin/JVM playground for knowledge graph embeddings and deep learning experiments using [Deep Java Library (DJL)](https://djl.ai/) with the PyTorch engine. Train entity and relation embeddings, score triples, and evaluate head and tail link prediction using the included datasets.
 
 ## Models and examples
