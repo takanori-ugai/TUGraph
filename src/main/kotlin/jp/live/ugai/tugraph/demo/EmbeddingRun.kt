@@ -26,6 +26,7 @@ import jp.live.ugai.tugraph.RotatEMatryoshkaOptions
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransD
 import jp.live.ugai.tugraph.TransE
+import jp.live.ugai.tugraph.TransH
 import jp.live.ugai.tugraph.TransR
 import jp.live.ugai.tugraph.TripleRE
 import jp.live.ugai.tugraph.TsvToNdarray
@@ -72,6 +73,7 @@ data class EmbeddingRunOptions(
     val fastTransE: FastTransERunOptions? = null,
     val fastTransR: FastTransRRunOptions? = null,
     val fastTransD: FastTransDRunOptions? = null,
+    val fastTransH: FastTransHRunOptions? = null,
 )
 
 /** Settings that control LineaRE model size and negative batches. */
@@ -186,6 +188,7 @@ internal fun runEmbedding(
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
     require(options.lineare == null || modelName == "lineare") { "LineaRE options require model lineare." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
+    require(options.fastTransH == null || modelName == "transh") { "Fast TransH options require model transh." }
     require(options.fastTransD == null || modelName == "transd") { "Fast TransD options require model transd." }
     require(options.fastTransR == null || modelName == "transr") { "Fast TransR options require model transr." }
     require(options.fastTransR?.initTransE == null || (options.modelInput == null && teacherInput == null)) {
@@ -266,8 +269,11 @@ internal fun runEmbedding(
             } else {
                 null
             }
+        val fastTransH = if (modelName == "transh") options.fastTransH ?: FastTransHRunOptions() else null
         val block =
-            if (fastTransD != null) {
+            if (fastTransH != null) {
+                TransH(data.numEntities, data.numRelations, fastTransH.dimension.toLong())
+            } else if (fastTransD != null) {
                 TransD(data.numEntities, data.numRelations, fastTransD.dimension.toLong(), fastTransD.relationDimension.toLong())
             } else if (fastTransR != null) {
                 TransR(data.numEntities, data.numRelations, fastTransR.dimension.toLong(), fastTransR.relationDimension.toLong())
@@ -302,6 +308,8 @@ internal fun runEmbedding(
                 loadTeacherCheckpoint(manager, modelInput, modelName, data, block)
                 val description = if (teacherInput == null) "model" else "XKE teacher"
                 println("Loaded $description from $modelInput")
+            } else if (block is TransH && fastTransH != null) {
+                trainFastTransH(manager, data, options, block, fastTransH)
             } else if (block is TransD && fastTransD != null) {
                 trainFastTransD(manager, data, options, block, fastTransD)
             } else if (block is TransR && fastTransR != null) {

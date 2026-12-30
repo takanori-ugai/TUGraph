@@ -7,6 +7,7 @@ import jp.live.ugai.tugraph.demo.CustomizERunOptions
 import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.FastTransDRunOptions
 import jp.live.ugai.tugraph.demo.FastTransERunOptions
+import jp.live.ugai.tugraph.demo.FastTransHRunOptions
 import jp.live.ugai.tugraph.demo.FastTransRRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
@@ -34,6 +35,9 @@ object RunEmbedding {
             println(
                 "TransR: [--threads 8] [--embedding-dim 100] [--relation-dim 100] [--learning-rate 0.001] " +
                     "[--margin 1] [--batches-per-epoch 100] [--transr-init-transe PATH]",
+            )
+            println(
+                "TransH: [--threads 16] [--embedding-dim 100] [--learning-rate 0.001] [--margin 1] [--batches-per-epoch 100]",
             )
             println("Fast TransE: [--threads 8] [--embedding-dim 100] [--learning-rate 0.001] [--margin 1] [--batches-per-epoch 1]")
             println(
@@ -129,7 +133,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val modelName = model.lowercase()
     val modelOptions =
         when (modelName) {
-            "fast-transe", "transe" -> fastTransEOnly
+            "fast-transe", "transe", "transh" -> fastTransEOnly
             "transr" -> fastTransEOnly + fastTransROnly
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
@@ -255,7 +259,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                 "kgap" -> 15;
                 "customize" -> 20;
                 "hitter" -> checkNotNull(hitter).defaultEpochs
-                "transr", "transd" -> 1000
+                "transr", "transd", "transh" -> 1000
                 else -> NEPOCH
             },
         device = values["--device"]?.let(::parseEmbeddingDevice),
@@ -320,6 +324,19 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                 FastTransDRunOptions(
                     dimension = dimension,
                     relationDimension = values["--relation-dim"]?.toInt() ?: dimension,
+                    threads = values["--threads"]?.toInt() ?: defaults.threads,
+                    learningRate = values["--learning-rate"]?.toFloat() ?: defaults.learningRate,
+                    margin = values["--margin"]?.toFloat() ?: defaults.margin,
+                    batchesPerEpoch = values["--batches-per-epoch"]?.toInt() ?: defaults.batchesPerEpoch,
+                )
+            } else {
+                null
+            },
+        fastTransH =
+            if (modelName == "transh") {
+                val defaults = FastTransHRunOptions()
+                FastTransHRunOptions(
+                    dimension = values["--embedding-dim"]?.toInt() ?: defaults.dimension,
                     threads = values["--threads"]?.toInt() ?: defaults.threads,
                     learningRate = values["--learning-rate"]?.toFloat() ?: defaults.learningRate,
                     margin = values["--margin"]?.toFloat() ?: defaults.margin,

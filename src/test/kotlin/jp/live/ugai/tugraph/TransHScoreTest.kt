@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlin.math.sqrt
 
 class TransHScoreTest {
     @Test
@@ -28,9 +29,9 @@ class TransHScoreTest {
             block.parameters
                 .get("normals")
                 .array
-                .set(floatArrayOf(2f, 0f))
+                .set(floatArrayOf(1f, 0f))
             val score = block.forward(ParameterStore(manager, false), NDList(input), false).singletonOrThrow()
-            assertEquals(9f, score.getFloat(0), 1e-5f)
+            assertEquals(3f, score.getFloat(0), 1e-5f)
         }
     }
 
@@ -43,7 +44,7 @@ class TransHScoreTest {
             block.parameters
                 .get("normals")
                 .array
-                .set(floatArrayOf(2f, 2f))
+                .set(floatArrayOf(1f / sqrt(2f), 1f / sqrt(2f)))
             block.parameters
                 .get("relations")
                 .array
@@ -55,7 +56,7 @@ class TransHScoreTest {
 
             entities.set(floatArrayOf(3f, 1f, 1f, 3f))
             val original = score()
-            assertEquals(10f, original, 1e-5f)
+            assertEquals(4f, original, 1e-5f)
             entities.set(floatArrayOf(6f, 4f, 1f, 3f))
             assertEquals(original, score(), 1e-5f)
             entities.set(floatArrayOf(3f, 1f, -2f, 0f))

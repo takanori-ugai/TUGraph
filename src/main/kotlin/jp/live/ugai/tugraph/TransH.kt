@@ -2,6 +2,9 @@ package jp.live.ugai.tugraph
 
 import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.index.NDIndex
+import ai.djl.ndarray.types.DataType
+import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
 
 /** TransH scores translations on relation-specific hyperplanes. */
@@ -23,6 +26,19 @@ class TransH(
     override val useBernoulliSampling: Boolean = true
 
     private val normals = weight("normals", numRelations, dimension)
+
+    override fun initialize(
+        manager: NDManager,
+        dataType: DataType,
+        vararg inputShapes: Shape,
+    ) {
+        val initialized = isInitialized
+        super.initialize(manager, dataType, *inputShapes)
+        if (initialized) return
+        manager.newSubManager().use { scope ->
+            normals.array.set(NDIndex(":"), normalized(normals.array, scope))
+        }
+    }
 
     override fun trainingPenalty(): NDArray =
         entities.array.manager.newSubManager().use { scope ->
@@ -51,6 +67,17 @@ class TransH(
             scalePenalty.add(orthogonalityPenalty).mul(constraintWeight).also { it.attach(entities.array.manager) }
         }
 
+    internal fun loadFastTransXWeights(
+        manager: NDManager,
+        entityValues: FloatArray,
+        relationValues: FloatArray,
+        normalValues: FloatArray,
+    ) {
+        manager.create(entityValues, entities.array.shape).use { it.copyTo(entities.array) }
+        manager.create(relationValues, relations.array.shape).use { it.copyTo(relations.array) }
+        manager.create(normalValues, normals.array.shape).use { it.copyTo(normals.array) }
+    }
+
     override fun score(
         parameterStore: ParameterStore,
         training: Boolean,
@@ -63,11 +90,10 @@ class TransH(
     ): NDArray {
         val normalTable = parameterStore.getValue(normals, head.device, training)
         val normal = normalTable.get(relationIds).also { it.attach(head.manager) }
-        val unitNormal = normalized(normal, head.manager)
-        return project(head, unitNormal)
-            .add(relation)
-            .sub(project(tail, unitNormal))
-            .square()
+        return project(tail, normal)
+            .sub(project(head, normal))
+            .sub(relation)
+            .abs()
             .sum(featureAxis)
     }
 

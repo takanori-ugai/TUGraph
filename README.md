@@ -11,7 +11,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | [Fast TransE](MODEL_PREDICTION.md#fast-transe) | L1 translation distance with sparse CPU updates | `fast-transe` |
 | [TransD](MODEL_PREDICTION.md#transd) | L1 distance with dynamic relation-space projection | `TestTransDKt` | `transd` |
 | [TransR](MODEL_PREDICTION.md#transr) | Translation in relation-specific spaces | `TestTransRKt` | `transr` |
-| TransH | Relation-hyperplane translation distance | `TestTransHKt` | `transh` |
+| [TransH](MODEL_PREDICTION.md#transh) | Relation-hyperplane translation distance | `TestTransHKt` | `transh` |
 | [ComplEx](MODEL_PREDICTION.md#complex) | Complex-valued similarity | `TestComplExKt` | `complex` |
 | HolE | Circular correlation similarity | `TestHolEKt` | `hole` |
 | [BoxE](MODEL_PREDICTION.md#boxe) | Bumped entity points and head/tail relation boxes | `RunEmbedding` | `boxe` |
@@ -98,7 +98,7 @@ To list the available models and options, run:
 | `--valid` | Validation file path | Optional. RotatE uses it to select the best checkpoint. |
 | `--test` | Test file path | Optional. |
 | `--format` | `csv` or `tsv` | Inferred per file. A `.csv` extension selects CSV, while other extensions select whitespace-separated input. An explicit value applies to all splits. |
-| `--epochs` | Positive integer | 30 by default, 15 prompt epochs for KGaP, 20 for CustomizE, 1000 for TransD and TransR on the CLI, and 300 or 500 for HittER depending on the profile. |
+| `--epochs` | Positive integer | 30 by default, 15 prompt epochs for KGaP, 20 for CustomizE, 1000 for TransD, TransH, and TransR on the CLI, and 300 or 500 for HittER depending on the profile. |
 | `--device` | `cpu` or a zero-based GPU such as `gpu:0` | DJL's default device when omitted. |
 | `--rank` | `filtered` or `raw` | `filtered` excludes other known positives from the candidate rankings. `raw` includes them. |
 | `--parallel-eval` | `true` or `false` | `true`. For TransE and DistMult, head and tail scoring run concurrently on CPU and GPU for splits with at least 16 queries. |
@@ -259,10 +259,12 @@ raise `InterruptedException`. Sequential preparation has no interrupt check.
 
 <a id="transe-and-transr-cpu-benchmark"></a>
 
-## TransE and TransR CPU and GPU benchmark
+<a id="transe-and-transr-cpu-and-gpu-benchmark"></a>
 
-Both benchmarks use the same FB15k subset. Compare implementations within each model.
-TransE used 200 dimensions and two epochs. TransR used 100 dimensions and 20 epochs.
+## TransE, TransD, and TransR CPU and GPU benchmark
+
+The benchmarks use the same FB15k subset. Compare implementations within each model.
+TransE used 200 dimensions and two epochs. TransD and TransR used 100 dimensions and 20 epochs.
 
 | Implementation | Training and setup (s) | Link prediction (s) | Filtered MRR | Hits@1 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -270,6 +272,10 @@ TransE used 200 dimensions and two epochs. TransR used 100 dimensions and 20 epo
 | TransE TUGraph `main` (`6538850`), GPU | 0.106 | 0.052 | 0.01360 | 0.39% | 3.71% | 9.38% |
 | TransE TUGraph `FastTransX` (`ad95fd1`), 8 workers | 0.362 | 1.261 | 0.10437 | 6.25% | 19.14% | 30.08% |
 | TransE Fast-TransX C++, 8 workers | 8.571 | 0.116 | 0.10288 | 6.05% | 18.36% | 29.30% |
+| TransD TUGraph `main` (`6538850`), CPU | 5.44 | 4.80 | 0.07485 | 4.10% | 13.09% | 18.36% |
+| TransD TUGraph `main` (`6538850`), GPU | 2.07 | 0.29 | 0.07747 | 4.69% | 13.48% | 21.09% |
+| TransD TUGraph `FastTransX` (`9c799ff`) | 3.13 | 3.57 | 0.12280 | 7.23% | 21.48% | 43.36% |
+| TransD [Fast-TransX C++](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transD) (`62613dc`) | 8.55 | 0.13 | 0.11610 | 5.86% | 22.07% | 41.41% |
 | TransR TUGraph `main` (`6538850`), CPU | 37.75 | 1.04 | 0.03179 | 0.39% | 7.81% | 14.84% |
 | TransR TUGraph `main` (`6538850`), GPU | 1.91 | 0.55 | 0.02303 | 0.39% | 5.86% | 13.09% |
 | TransR TUGraph `FastTransX` (`661325b`) | 20.21 | 1.18 | 0.11223 | 7.42% | 19.73% | 38.48% |
@@ -293,6 +299,17 @@ C++ used the reference truncated-normal initializer, and its update loop took
 filtered, and type-constrained ranks in one pass. The accuracy columns use
 the same DJL evaluator for all three models and average head and tail ranking
 metrics. [Full TransE benchmark and initialization variants](MODEL_PREDICTION.md#cpu-benchmark)
+
+### TransD benchmark setup
+
+TransD used the same data, device settings, and timing boundaries as TransR,
+with one run per configuration and the same 14,943 candidate entity IDs.
+All versions trained from scratch with learning rate 0.001 and margin 1.
+The `main` runs overrode width and learning rate and used their original
+bounded squared-L2 scorer. FastTransX Kotlin and C++ used eight training
+workers, 100 batches per epoch, and the reference L1 scorer. C++ spent
+6.13 s on initialization and input preparation and 2.41 s on updates. The
+native evaluator read the binary projections in the trainer's export order.
 
 ### TransR CPU benchmark
 

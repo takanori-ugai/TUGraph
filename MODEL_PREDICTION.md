@@ -34,6 +34,25 @@ The checkpoint must match the training split and both embedding dimensions.
 With this flag, the default width is 200 for existing checkpoints. Use
 `--embedding-dim` to match a different width.
 
+## TransH
+
+The common runner uses [Fast-TransX TransH](https://github.com/thunlp/Fast-TransX/tree/62613dcd93ff7b0951824190673af073b2a5a988/transH).
+CPU workers use fixed weights within each batch and publish the shared
+updates at the batch barrier. They sample triples with replacement and
+uniformly choose a corruption side while excluding known training positives.
+After each update, the trainer constrains the touched entity and relation
+embeddings to the unit ball and normalizes the relation's hyperplane normal
+to unit length. Link prediction uses the L1 distance in that hyperplane.
+
+```sh
+./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+  --args="--model transh --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --device cpu"
+```
+
+The CLI defaults to 100 dimensions, 16 workers, 100 batches per epoch, 1000
+epochs, learning rate 0.001, and margin 1. Use `--embedding-dim`, `--threads`,
+`--batches-per-epoch`, `--learning-rate`, and `--margin` to change those settings.
+
 ## TransR
 
 The common runner uses [Fast-TransX TransR](https://github.com/thunlp/Fast-TransX/tree/master/transR).

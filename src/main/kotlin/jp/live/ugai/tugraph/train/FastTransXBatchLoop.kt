@@ -125,16 +125,15 @@ internal fun truncatedNormalTable(
     initialization: java.util.Random,
     rows: Int,
     columns: Int,
-): FloatArray {
-    val bound = 6.0 / sqrt(columns.toDouble())
-    return FloatArray(Math.multiplyExact(rows, columns)) {
+    bound: Double = 6.0 / sqrt(columns.toDouble()),
+): FloatArray =
+    FloatArray(Math.multiplyExact(rows, columns)) {
         var value: Double
         do {
             value = initialization.nextGaussian() / columns
         } while (abs(value) > bound)
         value.toFloat()
     }
-}
 
 internal fun clipFastTransXRow(
     table: FloatArray,
