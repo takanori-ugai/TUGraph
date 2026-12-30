@@ -35,42 +35,45 @@ internal fun runAutoSF(
 
     Model.newInstance("autosf", manager.device).use { model ->
         model.block = block
-        block.initialize(manager, DataType.FLOAT32, shape)
-        val weights = block.parameters.values().map { it.array }
-        var rate = settings.learningRate
-        val optimizer =
-            DenseAdagrad
-                .builder()
-                .optLearningRateTracker(Tracker { rate })
-                .optEpsilon(1e-10f)
-                .build()
-        val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
-        newTrainer(model, config, shape).use { trainer ->
-            repeat(options.epochs) { epoch ->
-                var lossSum = 0.0
-                for (batch in train.shuffled(random).chunked(batchSize)) {
-                    manager.newSubManager().use { scope ->
-                        val triples = scope.autoSFTriples(batch)
-                        trainer.newGradientCollector().use { collector ->
-                            trainer.forward(NDList(triples)).use { scores ->
-                                val headLoss = autoSFCrossEntropy(scores[0], triples, 0)
-                                val tailLoss = autoSFCrossEntropy(scores[1], triples, 2)
-                                val loss = headLoss.add(tailLoss).add(scores[2].mul(settings.regularization))
-                                val value = loss.getFloat()
-                                check(value.isFinite()) { "Non-finite AutoSF loss in epoch ${epoch + 1}." }
-                                collector.backward(loss)
-                                lossSum += value
+        if (!loadModelInput(manager, options, data, block)) {
+            block.initialize(manager, DataType.FLOAT32, shape)
+            val weights = block.parameters.values().map { it.array }
+            var rate = settings.learningRate
+            val optimizer =
+                DenseAdagrad
+                    .builder()
+                    .optLearningRateTracker(Tracker { rate })
+                    .optEpsilon(1e-10f)
+                    .build()
+            val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
+            newTrainer(model, config, shape).use { trainer ->
+                repeat(options.epochs) { epoch ->
+                    var lossSum = 0.0
+                    for (batch in train.shuffled(random).chunked(batchSize)) {
+                        manager.newSubManager().use { scope ->
+                            val triples = scope.autoSFTriples(batch)
+                            trainer.newGradientCollector().use { collector ->
+                                trainer.forward(NDList(triples)).use { scores ->
+                                    val headLoss = autoSFCrossEntropy(scores[0], triples, 0)
+                                    val tailLoss = autoSFCrossEntropy(scores[1], triples, 2)
+                                    val loss = headLoss.add(tailLoss).add(scores[2].mul(settings.regularization))
+                                    val value = loss.getFloat()
+                                    check(value.isFinite()) { "Non-finite AutoSF loss in epoch ${epoch + 1}." }
+                                    collector.backward(loss)
+                                    lossSum += value
+                                }
                             }
+                            trainer.step()
+                            weights.forEach { weight -> weight.gradient.use { it.muli(0f) } }
+                            block.projectEntities()
                         }
-                        trainer.step()
-                        weights.forEach { weight -> weight.gradient.use { it.muli(0f) } }
-                        block.projectEntities()
                     }
+                    println("AutoSF epoch ${epoch + 1}: loss=${lossSum / train.size}")
+                    rate *= settings.decay
                 }
-                println("AutoSF epoch ${epoch + 1}: loss=${lossSum / train.size}")
-                rate *= settings.decay
             }
         }
+        saveModelOutput(options, data, block)
         afterTraining(block, data.train)
         val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
         val splits = if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()

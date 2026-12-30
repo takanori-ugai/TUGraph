@@ -48,71 +48,77 @@ internal fun runRelationProjection(
     var corruptHead = false
     Model.newInstance(modelName, manager.device).use { model ->
         model.block = block
-        block.initialize(manager, DataType.FLOAT32, shape)
-        val optimizer = Optimizer.adam().optLearningRateTracker(Tracker.fixed(settings.learningRate)).build()
-        val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
-        val parameters = block.parameters.values().map { it.array }
-        newTrainer(model, config, shape).use { trainer ->
-            repeat(options.epochs) { epoch ->
-                var lossSum = 0.0
-                var rowCount = 0
-                repeat(batchesPerEpoch) {
-                    val batch = if (corruptHead) headBatches.next() else tailBatches.next()
-                    manager.newSubManager().use { scope ->
-                        val rows = batch.map(train::get)
-                        val positive = scope.relationProjectionBatch(rows)
-                        // The OGB reference samples uniformly with replacement from all entities.
-                        val input =
-                            if (block is PairRE) {
-                                NDList(positive)
-                            } else {
-                                val negative =
-                                    scope.relationProjectionBatch(rows, settings.negatives) { row ->
-                                        val candidate = random.nextLong(data.numEntities)
-                                        if (corruptHead) row.copy(head = candidate) else row.copy(tail = candidate)
-                                    }
-                                NDList(positive, negative)
+        if (!loadModelInput(manager, options, data, block)) {
+            block.initialize(manager, DataType.FLOAT32, shape)
+            val optimizer = Optimizer.adam().optLearningRateTracker(Tracker.fixed(settings.learningRate)).build()
+            val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
+            val parameters = block.parameters.values().map { it.array }
+            newTrainer(model, config, shape).use { trainer ->
+                repeat(options.epochs) { epoch ->
+                    var lossSum = 0.0
+                    var rowCount = 0
+                    repeat(batchesPerEpoch) {
+                        val batch = if (corruptHead) headBatches.next() else tailBatches.next()
+                        manager.newSubManager().use { scope ->
+                            val rows = batch.map(train::get)
+                            val positive = scope.relationProjectionBatch(rows)
+                            // The OGB reference samples uniformly with replacement from all entities.
+                            val input =
+                                if (block is PairRE) {
+                                    NDList(positive)
+                                } else {
+                                    val negative =
+                                        scope.relationProjectionBatch(rows, settings.negatives) { row ->
+                                            val candidate = random.nextLong(data.numEntities)
+                                            if (corruptHead) row.copy(head = candidate) else row.copy(tail = candidate)
+                                        }
+                                    NDList(positive, negative)
+                                }
+                            val candidateIds =
+                                if (block is PairRE) {
+                                    scope.create(
+                                        LongArray(Math.multiplyExact(batch.size, settings.negatives)) {
+                                            random.nextLong(data.numEntities)
+                                        },
+                                        Shape(batch.size.toLong(), settings.negatives.toLong()),
+                                    )
+                                } else {
+                                    null
+                                }
+                            val importance = scope.create(FloatArray(batch.size) { weights[batch[it]] })
+                            trainer.newGradientCollector().use { collector ->
+                                trainer.forward(input).use { scores ->
+                                    val negativeScores =
+                                        if (block is PairRE && candidateIds != null) {
+                                            block.scoreCorruptions(ParameterStore(scope, false), positive, candidateIds, corruptHead)
+                                        } else {
+                                            scores[1].reshape(batch.size.toLong(), settings.negatives.toLong())
+                                        }
+                                    val rowLoss =
+                                        distanceNegativeSamplingLoss(0f, settings.temperature, scores[0].neg(), negativeScores.neg())
+                                    val loss =
+                                        rowLoss
+                                            .mul(importance)
+                                            .sum()
+                                            .div(importance.sum())
+                                            .mul(0.5f)
+                                    val value = loss.getFloat()
+                                    check(value.isFinite()) { "Non-finite $modelName loss in epoch ${epoch + 1}." }
+                                    collector.backward(loss)
+                                    lossSum += value * batch.size
+                                    rowCount += batch.size
+                                }
                             }
-                        val candidateIds =
-                            if (block is PairRE) {
-                                scope.create(
-                                    LongArray(Math.multiplyExact(batch.size, settings.negatives)) { random.nextLong(data.numEntities) },
-                                    Shape(batch.size.toLong(), settings.negatives.toLong()),
-                                )
-                            } else {
-                                null
-                            }
-                        val importance = scope.create(FloatArray(batch.size) { weights[batch[it]] })
-                        trainer.newGradientCollector().use { collector ->
-                            trainer.forward(input).use { scores ->
-                                val negativeScores =
-                                    if (block is PairRE && candidateIds != null) {
-                                        block.scoreCorruptions(ParameterStore(scope, false), positive, candidateIds, corruptHead)
-                                    } else {
-                                        scores[1].reshape(batch.size.toLong(), settings.negatives.toLong())
-                                    }
-                                val rowLoss = distanceNegativeSamplingLoss(0f, settings.temperature, scores[0].neg(), negativeScores.neg())
-                                val loss =
-                                    rowLoss
-                                        .mul(importance)
-                                        .sum()
-                                        .div(importance.sum())
-                                        .mul(0.5f)
-                                val value = loss.getFloat()
-                                check(value.isFinite()) { "Non-finite $modelName loss in epoch ${epoch + 1}." }
-                                collector.backward(loss)
-                                lossSum += value * batch.size
-                                rowCount += batch.size
-                            }
+                            trainer.step()
+                            parameters.forEach { parameter -> parameter.gradient.use { it.muli(0f) } }
                         }
-                        trainer.step()
-                        parameters.forEach { parameter -> parameter.gradient.use { it.muli(0f) } }
+                        corruptHead = !corruptHead
                     }
-                    corruptHead = !corruptHead
+                    println("$modelName epoch ${epoch + 1}: loss=${lossSum / rowCount}")
                 }
-                println("$modelName epoch ${epoch + 1}: loss=${lossSum / rowCount}")
             }
         }
+        saveModelOutput(options, data, block)
         afterTraining(block, data.train)
         TriplePredictor(model).use { predictor ->
             val splits = if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()

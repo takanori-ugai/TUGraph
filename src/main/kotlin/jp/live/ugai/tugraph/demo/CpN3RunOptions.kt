@@ -44,58 +44,60 @@ internal fun runCpN3(
     // Bound the logits allocation without sampling any candidates.
     val batchSize = minOf(settings.batchSize, (2_000_000 / entities).coerceAtLeast(1))
     println("CP-N3 batch size: requested=${settings.batchSize}, effective=$batchSize")
-    val random = options.seed?.let(::Random) ?: Random.Default
-    val train = data.train.keys()
-    val order = IntArray(Math.multiplyExact(train.size, 2)) { it }
     val block = CpN3(data.numEntities, data.numRelations, settings.rank, settings.initSize, settings.regularization)
 
     Model.newInstance("cp-n3", manager.device).use { model ->
         model.block = block
-        val optimizer =
-            DenseAdagrad
-                .builder()
-                .optLearningRateTracker(Tracker.fixed(settings.learningRate))
-                .optEpsilon(1e-10f)
-                .build()
-        val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
-        newTrainer(model, config, Shape(batchSize.toLong(), TRIPLE)).use { trainer ->
-            val weights = block.parameters.values().map { it.array }
-            repeat(options.epochs) { epoch ->
-                order.shuffle(random)
-                var lossSum = 0.0
-                for (start in order.indices step batchSize) {
-                    val count = minOf(batchSize, order.size - start)
-                    manager.newSubManager().use { scope ->
-                        val triples =
-                            cpBatch(scope, count) { row, ids, offset ->
-                                val index = order[start + row]
-                                val reciprocal = index >= train.size
-                                cpWriteTriple(train[index % train.size], reciprocal, data.numRelations, ids, offset)
+        if (!loadModelInput(manager, options, data, block)) {
+            val random = options.seed?.let(::Random) ?: Random.Default
+            val train = data.train.keys()
+            val order = IntArray(Math.multiplyExact(train.size, 2)) { it }
+            val optimizer =
+                DenseAdagrad
+                    .builder()
+                    .optLearningRateTracker(Tracker.fixed(settings.learningRate))
+                    .optEpsilon(1e-10f)
+                    .build()
+            val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
+            newTrainer(model, config, Shape(batchSize.toLong(), TRIPLE)).use { trainer ->
+                val weights = block.parameters.values().map { it.array }
+                repeat(options.epochs) { epoch ->
+                    order.shuffle(random)
+                    var lossSum = 0.0
+                    for (start in order.indices step batchSize) {
+                        val count = minOf(batchSize, order.size - start)
+                        manager.newSubManager().use { scope ->
+                            val triples =
+                                cpBatch(scope, count) { row, ids, offset ->
+                                    val index = order[start + row]
+                                    val reciprocal = index >= train.size
+                                    cpWriteTriple(train[index % train.size], reciprocal, data.numRelations, ids, offset)
+                                }
+                            trainer.newGradientCollector().use { collector ->
+                                trainer.forward(NDList(triples)).use { output ->
+                                    val labels = triples.get(":, 2").reshape(-1, 1)
+                                    val fit =
+                                        output[0]
+                                            .logSoftmax(1)
+                                            .gather(labels, 1)
+                                            .mean()
+                                            .neg()
+                                    val loss = fit.add(output[1])
+                                    val scalar = loss.getFloat()
+                                    check(scalar.isFinite()) { "Non-finite CP-N3 loss in epoch ${epoch + 1}." }
+                                    collector.backward(loss)
+                                    lossSum += scalar * count
+                                }
                             }
-                        trainer.newGradientCollector().use { collector ->
-                            trainer.forward(NDList(triples)).use { output ->
-                                val labels = triples.get(":, 2").reshape(-1, 1)
-                                val fit =
-                                    output[0]
-                                        .logSoftmax(1)
-                                        .gather(labels, 1)
-                                        .mean()
-                                        .neg()
-                                val loss = fit.add(output[1])
-                                val scalar = loss.getFloat()
-                                check(scalar.isFinite()) { "Non-finite CP-N3 loss in epoch ${epoch + 1}." }
-                                collector.backward(loss)
-                                lossSum += scalar * count
-                            }
+                            trainer.step()
+                            weights.forEach { weight -> weight.gradient.use { it.muli(0f) } }
                         }
-                        trainer.step()
-                        weights.forEach { weight -> weight.gradient.use { it.muli(0f) } }
                     }
+                    println("CP-N3 epoch ${epoch + 1}: loss=${lossSum / order.size}")
                 }
-                println("CP-N3 epoch ${epoch + 1}: loss=${lossSum / order.size}")
             }
         }
-
+        saveModelOutput(options, data, block)
         afterTraining(block, data.train)
         val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
         val splits = if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()

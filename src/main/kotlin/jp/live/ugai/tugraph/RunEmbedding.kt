@@ -24,12 +24,12 @@ object RunEmbedding {
             println(
                 "Usage: RunEmbedding --model <name> [--train <path>] [--valid <path>] [--test <path>] " +
                     "[--format csv|tsv] [--epochs <n>] [--device cpu|gpu:0] [--rank raw|filtered] " +
-                    "[--parallel-eval true|false] [--seed <int>]",
+                    "[--parallel-eval true|false] [--seed <int>] [--model-input <path>] [--model-output <path>]",
             )
-            println("TransE: [--transe-output <path>] / TransD: [--transd-init-transe <path>]")
+            println("TransD: [--transd-init-transe <path>]")
             println("CustomizE: [--dimensions 64,128,256,512,768] [--batch-size 512]")
             println(
-                "KGaP: --entities <path> --relations <path> --bundle <dir> [--output <path>] " +
+                "KGaP: --entities <path> --relations <path> --bundle <dir> " +
                     "[--graph-epochs 15] [--graph-batch-size <n>] [--clusters 2] [--batch-size 8] [--width 200] " +
                     "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
             )
@@ -59,7 +59,21 @@ object RunEmbedding {
 
 internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     require(args.size % 2 == 0) { "Each option requires a value. See --help." }
-    val shared = setOf("--model", "--train", "--valid", "--test", "--format", "--epochs", "--device", "--rank", "--seed", "--parallel-eval")
+    val shared =
+        setOf(
+            "--model",
+            "--train",
+            "--valid",
+            "--test",
+            "--format",
+            "--epochs",
+            "--device",
+            "--rank",
+            "--seed",
+            "--parallel-eval",
+            "--model-input",
+            "--model-output",
+        )
     val kgapOnly =
         setOf(
             "--entities",
@@ -83,7 +97,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
     val specialized =
         kgapOnly + customizEOnly + ptranseOnly + lineareOnly + cpN3Only + mrlOnly + pairREOnly + tripleREOnly + autosfOnly +
-            setOf("--batch-size", "--transe-output", "--transd-init-transe", "--hitter-profile")
+            setOf("--batch-size", "--transd-init-transe", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
     for (index in args.indices step 2) {
@@ -104,7 +118,6 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "pairre" -> pairREOnly
             "triplere" -> tripleREOnly
             "autosf" -> autosfOnly
-            "transe" -> setOf("--transe-output")
             "cp-n3" -> cpN3Only
             "transd" -> setOf("--transd-init-transe")
             "hitter" -> setOf("--hitter-profile")
@@ -113,6 +126,9 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             else -> emptySet()
         }
     require(values.keys.all { it in shared || it in modelOptions }) { "Invalid options for model $model." }
+
+    val modelOutput = values["--model-output"]
+    require(modelOutput == null || values["--output"] == null) { "Specify only one model output path." }
 
     fun requiredPath(key: String): Path = Path.of(requireNotNull(values[key]) { "$key is required for KGaP." })
 
@@ -246,7 +262,8 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         pairre = pairre,
         triplere = triplere,
         autosf = autosf,
-        transeOutput = values["--transe-output"]?.let(Path::of),
+        modelOutput = modelOutput?.let(Path::of),
+        modelInput = values["--model-input"]?.let(Path::of),
         transdInitTransE = values["--transd-init-transe"]?.let(Path::of),
         hitter = hitter,
         ptranse =

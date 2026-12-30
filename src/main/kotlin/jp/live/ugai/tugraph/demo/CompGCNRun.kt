@@ -71,39 +71,41 @@ internal fun runCompGCN(
         )
     Model.newInstance("compgcn", manager.device).use { model ->
         model.block = block
-        block.initialize(manager, DataType.FLOAT32, shape)
-        val optimizer = Optimizer.adam().optLearningRateTracker(Tracker.fixed(settings.learningRate)).build()
-        val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
-        newTrainer(model, config, shape).use { trainer ->
-            repeat(options.epochs) { epoch ->
-                var lossSum = 0.0
-                for (batch in targets.shuffled(random).chunked(batchSize)) {
-                    manager.newSubManager().use { scope ->
-                        val queries = LongArray(batch.size * 2)
-                        val labels = FloatArray(batch.size * entityCount) { 0.1f / entityCount }
-                        for ((index, entry) in batch.withIndex()) {
-                            val (key, tails) = entry
-                            queries[index * 2] = key.first
-                            queries[index * 2 + 1] = key.second
-                            for (tail in tails) labels[index * entityCount + tail] += 0.9f
-                        }
-                        val query = scope.create(queries, Shape(batch.size.toLong(), 2))
-                        val target = scope.create(labels, Shape(batch.size.toLong(), data.numEntities))
-                        trainer.newGradientCollector().use { collector ->
-                            trainer.forward(NDList(query)).use { scores ->
-                                convEBinaryCrossEntropy(scores.head(), target).use { loss ->
-                                    collector.backward(loss)
-                                    lossSum += loss.getFloat() * batch.size
+        if (!loadModelInput(manager, options, data, block)) {
+            block.initialize(manager, DataType.FLOAT32, shape)
+            val optimizer = Optimizer.adam().optLearningRateTracker(Tracker.fixed(settings.learningRate)).build()
+            val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
+            newTrainer(model, config, shape).use { trainer ->
+                repeat(options.epochs) { epoch ->
+                    var lossSum = 0.0
+                    for (batch in targets.shuffled(random).chunked(batchSize)) {
+                        manager.newSubManager().use { scope ->
+                            val queries = LongArray(batch.size * 2)
+                            val labels = FloatArray(batch.size * entityCount) { 0.1f / entityCount }
+                            for ((index, entry) in batch.withIndex()) {
+                                val (key, tails) = entry
+                                queries[index * 2] = key.first
+                                queries[index * 2 + 1] = key.second
+                                for (tail in tails) labels[index * entityCount + tail] += 0.9f
+                            }
+                            val query = scope.create(queries, Shape(batch.size.toLong(), 2))
+                            val target = scope.create(labels, Shape(batch.size.toLong(), data.numEntities))
+                            trainer.newGradientCollector().use { collector ->
+                                trainer.forward(NDList(query)).use { scores ->
+                                    convEBinaryCrossEntropy(scores.head(), target).use { loss ->
+                                        collector.backward(loss)
+                                        lossSum += loss.getFloat() * batch.size
+                                    }
                                 }
                             }
+                            trainer.step()
                         }
-                        trainer.step()
                     }
+                    println("CompGCN epoch ${epoch + 1}: loss=${lossSum / targets.size}")
                 }
-                println("CompGCN epoch ${epoch + 1}: loss=${lossSum / targets.size}")
             }
         }
-
+        saveModelOutput(options, data, block)
         val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
         val splits = if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
         return manager.newSubManager().use { encodingScope ->

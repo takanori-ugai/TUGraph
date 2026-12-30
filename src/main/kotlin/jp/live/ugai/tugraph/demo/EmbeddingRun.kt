@@ -54,7 +54,6 @@ data class EmbeddingRunOptions(
     val kgap: KGaPRunOptions? = null,
     val customize: CustomizERunOptions? = null,
     val parallelEvaluation: Boolean = true,
-    val transeOutput: Path? = null,
     val transdInitTransE: Path? = null,
     val tucker: TuckERRunOptions? = null,
     val rotateMatryoshka: RotatEMatryoshkaOptions? = null,
@@ -67,6 +66,8 @@ data class EmbeddingRunOptions(
     val ptranse: PTransERunOptions? = null,
     val lineare: LineaRERunOptions? = null,
     val cpN3: CpN3RunOptions? = null,
+    val modelOutput: Path? = null,
+    val modelInput: Path? = null,
 )
 
 /** Settings that control LineaRE model size and negative batches. */
@@ -155,12 +156,18 @@ internal fun runEmbedding(
     evaluateTeacher: ((NDManager, EmbeddingDataset, TriplePredictor, Boolean, Block) -> Unit)? = null,
     afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
 ): List<LinkPredictionResult> {
+    require(options.modelInput == null || teacherInput == null) { "Specify only one model input path." }
+    require(options.modelInput == null || options.transdInitTransE == null) {
+        "--model-input cannot be combined with --transd-init-transe."
+    }
     require(options.epochs > 0) { "Epochs must be positive." }
     val modelName = options.model.lowercase()
     require(modelName in embeddingModels) { "Unknown model ${options.model}. Available models: ${embeddingModels.joinToString()}." }
     require(options.kgap == null || modelName == "kgap") { "KGaP options require model kgap." }
     require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
-    require(options.transeOutput == null || modelName == "transe") { "TransE checkpoint output requires model transe." }
+    require(listOfNotNull(options.modelOutput, options.kgap?.output, teacherOutput).size <= 1) {
+        "Specify only one model output path."
+    }
     require(options.transdInitTransE == null || modelName == "transd") { "TransE checkpoint initialization requires model transd." }
     require(options.tucker == null || modelName == "tucker") { "TuckER options require model tucker." }
     require(options.rotateMatryoshka == null || modelName == "rotate-matryoshka") { "Matryoshka options require rotate-matryoshka." }
@@ -266,9 +273,11 @@ internal fun runEmbedding(
         Model.newInstance(modelName, manager.device).use { model ->
             model.block = block
             val trainingStarted = System.nanoTime()
-            if (teacherInput != null) {
-                loadTeacherCheckpoint(manager, teacherInput, modelName, data, block)
-                println("Loaded XKE teacher from $teacherInput")
+            val modelInput = teacherInput ?: options.modelInput
+            if (modelInput != null) {
+                loadTeacherCheckpoint(manager, modelInput, modelName, data, block)
+                val description = if (teacherInput == null) "model" else "XKE teacher"
+                println("Loaded $description from $modelInput")
             } else if (block is ConvE) {
                 val training =
                     TriplesInfo(
@@ -312,10 +321,10 @@ internal fun runEmbedding(
                     }
                 }
             }
-            if (teacherInput == null && block is RotatE && block.matryoshka?.evaluatePrefix == true) {
+            if (modelInput == null && block is RotatE && block.matryoshka?.evaluatePrefix == true) {
                 println("Matryoshka training seconds=${(System.nanoTime() - trainingStarted) / 1e9}")
             }
-            if (block is TransE) options.transeOutput?.let { saveTransECheckpoint(block, it, data.train.inputList) }
+            saveModelOutput(options, data, block)
             if (teacherOutput != null) {
                 saveTeacherCheckpoint(teacherOutput, modelName, data, block)
                 println("Saved XKE teacher to $teacherOutput")

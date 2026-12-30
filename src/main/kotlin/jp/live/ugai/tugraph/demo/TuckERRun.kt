@@ -67,40 +67,43 @@ internal fun runTuckER(
         )
     Model.newInstance("tucker", manager.device).use { model ->
         model.block = block
-        block.initialize(manager, DataType.FLOAT32, shape)
-        var rate = settings.learningRate
-        val optimizer = Optimizer.adam().optLearningRateTracker(Tracker { rate }).build()
-        val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
-        newTrainer(model, config, shape).use { trainer ->
-            repeat(options.epochs) { epoch ->
-                var lossSum = 0.0
-                for (batch in targets.shuffled(random).chunked(batchSize)) {
-                    manager.newSubManager().use { scope ->
-                        val ids = LongArray(batch.size * 2)
-                        val labels = FloatArray(batch.size * entities) { settings.labelSmoothing / entities }
-                        for ((row, entry) in batch.withIndex()) {
-                            val (query, tails) = entry
-                            ids[row * 2] = query.first
-                            ids[row * 2 + 1] = query.second
-                            for (tail in tails) labels[row * entities + tail] += 1f - settings.labelSmoothing
-                        }
-                        val queries = scope.create(ids, Shape(batch.size.toLong(), 2))
-                        val target = scope.create(labels, Shape(batch.size.toLong(), data.numEntities))
-                        trainer.newGradientCollector().use { collector ->
-                            trainer.forward(NDList(queries)).use { scores ->
-                                convEBinaryCrossEntropy(scores.head(), target).use { loss ->
-                                    collector.backward(loss)
-                                    lossSum += loss.getFloat() * batch.size
+        if (!loadModelInput(manager, options, data, block)) {
+            block.initialize(manager, DataType.FLOAT32, shape)
+            var rate = settings.learningRate
+            val optimizer = Optimizer.adam().optLearningRateTracker(Tracker { rate }).build()
+            val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
+            newTrainer(model, config, shape).use { trainer ->
+                repeat(options.epochs) { epoch ->
+                    var lossSum = 0.0
+                    for (batch in targets.shuffled(random).chunked(batchSize)) {
+                        manager.newSubManager().use { scope ->
+                            val ids = LongArray(batch.size * 2)
+                            val labels = FloatArray(batch.size * entities) { settings.labelSmoothing / entities }
+                            for ((row, entry) in batch.withIndex()) {
+                                val (query, tails) = entry
+                                ids[row * 2] = query.first
+                                ids[row * 2 + 1] = query.second
+                                for (tail in tails) labels[row * entities + tail] += 1f - settings.labelSmoothing
+                            }
+                            val queries = scope.create(ids, Shape(batch.size.toLong(), 2))
+                            val target = scope.create(labels, Shape(batch.size.toLong(), data.numEntities))
+                            trainer.newGradientCollector().use { collector ->
+                                trainer.forward(NDList(queries)).use { scores ->
+                                    convEBinaryCrossEntropy(scores.head(), target).use { loss ->
+                                        collector.backward(loss)
+                                        lossSum += loss.getFloat() * batch.size
+                                    }
                                 }
                             }
+                            trainer.step()
                         }
-                        trainer.step()
                     }
+                    println("TuckER epoch ${epoch + 1}: loss=${lossSum / targets.size}")
+                    rate *= settings.decay
                 }
-                println("TuckER epoch ${epoch + 1}: loss=${lossSum / targets.size}")
-                rate *= settings.decay
             }
         }
+        saveModelOutput(options, data, block)
         val known = if (options.filtered) TripleLinks(data.knownTriples.map { TripleKey(it[0], it[1], it[2]) }) else null
         val splits = if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
         return splits.map { (split, rows) ->
