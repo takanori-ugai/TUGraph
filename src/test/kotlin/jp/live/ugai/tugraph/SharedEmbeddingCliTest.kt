@@ -639,9 +639,10 @@ class SharedEmbeddingCliTest {
         val help = capture { RunEmbedding.main(arrayOf("--help")) }
         assertTrue(help.contains("KGaP: --entities") && help.contains("CustomizE: [--dimensions"), help)
         for (removedModel in listOf("fast-transe", "fast-rescal", "fast-lineare")) {
-            val error = assertThrows(IllegalArgumentException::class.java) {
-                RunEmbedding.main(arrayOf("--model", removedModel))
-            }
+            val error =
+                assertThrows(IllegalArgumentException::class.java) {
+                    RunEmbedding.main(arrayOf("--model", removedModel))
+                }
             assertTrue(error.message.orEmpty().startsWith("Unknown model $removedModel."), error.message)
         }
         for (args in listOf(

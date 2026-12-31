@@ -30,7 +30,7 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | ConvE | 2D convolution of head and relation embeddings | `conve` | — |
 | [PTransE](MODEL_PREDICTION.md#ptranse-link-prediction) | Translation with relation-path composition | `ptranse` | — |
 | [CP-N3](MODEL_PREDICTION.md#cp-n3-link-prediction) | Canonical decomposition with N3 regularization | `cp-n3` | — |
-| [PairRE](MODEL_PREDICTION.md#pairre) | Paired relation projections | `pairre` | — |
+| [PairRE](MODEL_PREDICTION.md#pairre) | Paired relation projections | `pairre` | Fast PairRE |
 | [TripleRE](MODEL_PREDICTION.md#triplere) | Relation projections and translation | `triplere` | — |
 | [RotatE](MODEL_PREDICTION.md#rotate-link-prediction) | Complex-valued rotation distance | `rotate` | — |
 | ConvKB | Convolution across head, relation, and tail embeddings | `convkb` | — |
@@ -390,20 +390,25 @@ the same 14,943 entity IDs.
 | LineaRE TUGraph `main` (`6538850`), GPU | 11.480 | 0.232 | 0.11741 | 7.03% | 20.51% | 46.48% |
 | LineaRE TUGraph `FastTransX` (`a24206d`), CPU | 67.388 | 7.225 | 0.12145 | 7.23% | 21.48% | 47.27% |
 | LineaRE TUGraph `FastTransX` (`a24206d`), GPU | 11.022 | 0.277 | 0.12112 | 7.62% | 21.29% | 46.09% |
+| PairRE TUGraph `FastTransX` (`ee20bf1`), CPU (PyTorch 2.16.0) | 95.376 | 7.019 | 0.00664 | 0.00% | 2.54% | 9.18% |
+| Fast PairRE TUGraph `FastTransX`, CPU (PyTorch 2.16.0) | 57.552 | 5.927 | 0.00600 | 0.00% | 1.95% | 8.59% |
+| PairRE TUGraph `FastTransX` (`ee20bf1`), GPU (PyTorch 2.16.0) | 4.319 | 0.347 | 0.01421 | 0.59% | 2.93% | 11.33% |
+| Fast PairRE TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 3.655 | 0.327 | 0.01523 | 0.78% | 2.54% | 10.35% |
 
 Each row reports one run with seed 42. CPU runs used eight physical cores of an Intel Xeon
 w5-3535X. The Kotlin and C++ benchmark processes used disjoint sets of cores
-and could overlap. Kotlin used JDK 21 with DJL and PyTorch 2.7.1 on CPU.
-The GPU runs used `--device gpu:0` on an NVIDIA RTX 6000 Ada with
-PyTorch 2.5.1 and CUDA 12.4. Fast TransE, TransD, TransR, and TransH
+and could overlap. The TransE, TransD, TransR, TransH, RESCAL, and LineaRE
+Kotlin runs used JDK 21 with DJL and PyTorch 2.7.1 on CPU or PyTorch 2.5.1
+with CUDA 12.4 on an NVIDIA RTX 6000 Ada. The PairRE runtime and timing
+are detailed below. Fast TransE, TransD, TransR, and TransH
 train with CPU workers and transfer weights to the GPU for link prediction
 when that device is selected. Each hybrid row is an independent run.
 Fast RESCAL and Fast LineaRE use the selected device for both phases.
 The Fast-TransX C++ sources were built with GCC 11.4 using
 `-O3 -march=native -pthread`.
 
-Kotlin training time includes parameter initialization and training setup
-after reading the TSVs. C++ training time includes input preparation and
+Kotlin training time includes parameter initialization and training setup.
+The PairRE rows also include reading the TSVs. C++ training time includes input preparation and
 initialization. The C++ training loops alone took 0.162 s for TransE, 4.664 s for TransD, 73.994 s for TransR, and 2.843 s for TransH. Prediction time excludes
 checkpoint I/O and includes the projection work. C++ timing includes the native
 evaluator's raw and filtered ranking in one pass. The TransR C++ evaluator
@@ -460,6 +465,26 @@ A separate full-split check used 483,142 training triples, 59,071 test triples,
 and known positives from train, validation, and test. At 200 dimensions and
 20 epochs, the GPU runs returned filtered MRR of 0.60120 for `main` and
 0.59818 for Fast LineaRE.
+
+### PairRE benchmark setup
+
+PairRE ran on PyTorch 2.16.0 with DJL 0.41.0 on the same FB15k subset,
+using seed 42, 200 FP32 dimensions, and 20 intervals of 40 optimizer
+updates each. Both versions used batch size 512, 128 uniform negatives
+per positive, margin 6, adversarial temperature 1, and Adam with learning
+rate 0.001. The CPU runs used eight physical Xeon w5-3535X cores. The
+GPU runs used one RTX 6000 Ada with CUDA 13.2. For these rows, training
+and setup time includes reading the TSVs and excludes JVM and PyTorch
+engine startup. Link prediction uses the same evaluator in both versions.
+
+With the PyTorch 2.16.0 CPU runtime configured as above, run:
+
+```sh
+./gradlew -PpytorchVersion=2.16.0 -PpytorchFlavor=cpu run \
+  --args="--model pairre --train train-subset.tsv --test test-subset.tsv --epochs 20 --pairre-dimension 200 --batch-size 512 --device cpu --seed 42"
+```
+
+For GPU, use the CUDA 13.2 runtime, `-PpytorchFlavor=cu132`, and `--device gpu:0`.
 
 ## FB15k benchmark
 

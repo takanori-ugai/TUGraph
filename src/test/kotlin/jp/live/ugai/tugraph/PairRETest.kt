@@ -8,6 +8,7 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
 import jp.live.ugai.tugraph.demo.EvaluationSplit
 import jp.live.ugai.tugraph.demo.runEmbedding
+import jp.live.ugai.tugraph.train.TripleKey
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -24,32 +25,41 @@ class PairRETest {
     }
 
     @Test
-    fun broadcastCorruptionsMatchExpandedScoresAndGradients() {
+    fun sharedBatchMatchesExpandedScoresAndGradientsWithDenseNormalization() {
+        assertSharedBatchMatchesExpandedScoresAndGradients(3)
+    }
+
+    @Test
+    fun sharedBatchMatchesExpandedScoresAndGradientsWithSparseNormalization() {
+        assertSharedBatchMatchesExpandedScoresAndGradients(12)
+    }
+
+    private fun assertSharedBatchMatchesExpandedScoresAndGradients(entityCount: Long) {
         NDManager.newBaseManager(Device.cpu()).use { manager ->
-            val block = PairRE(3, 2, 2)
+            val block = PairRE(entityCount, 2, 2)
             val shape = Shape(2, TRIPLE)
             block.initialize(manager, DataType.FLOAT32, shape)
             val parameters = block.parameters.values().map { it.array }
             block.directParameters
                 .get("entities")
                 .array
-                .set(floatArrayOf(1f, 2f, 3f, -1f, 2f, 4f))
+                .set(floatArrayOf(1f, 2f, 3f, -1f, 2f, 4f).copyOf(entityCount.toInt() * 2))
             block.directParameters
                 .get("relations")
                 .array
                 .set(floatArrayOf(2f, 1f, 3f, 1f, -2f, 2f, 1f, 3f))
-            val triples = manager.create(longArrayOf(0, 0, 1, 1, 1, 2), shape)
-            val ids = manager.create(longArrayOf(2, 0, 0, 1), Shape(2, 2))
+            val triples = listOf(TripleKey(0, 0, 1), TripleKey(1, 1, 2))
+            val ids = longArrayOf(2, 0, 0, 1)
             val expandedIds =
                 listOf(
-                    longArrayOf(0, 0, 2, 0, 0, 0, 1, 1, 0, 1, 1, 1),
-                    longArrayOf(2, 0, 1, 0, 0, 1, 0, 1, 2, 1, 1, 2),
+                    longArrayOf(0, 0, 1, 1, 1, 2, 0, 0, 2, 0, 0, 0, 1, 1, 0, 1, 1, 1),
+                    longArrayOf(0, 0, 1, 1, 1, 2, 2, 0, 1, 0, 0, 1, 0, 1, 2, 1, 1, 2),
                 )
             for ((direction, expanded) in expandedIds.withIndex()) {
                 val store = ParameterStore(manager, false)
                 val expected =
                     manager.engine.newGradientCollector().use { collector ->
-                        val input = manager.create(expanded, Shape(4, TRIPLE))
+                        val input = manager.create(expanded, Shape(6, TRIPLE))
                         block.forward(store, NDList(input), true).use { output ->
                             collector.backward(output.head().sum())
                             output.head().toFloatArray()
@@ -64,9 +74,10 @@ class PairRETest {
                         }
                     }
                 manager.engine.newGradientCollector().use { collector ->
-                    block.scoreCorruptions(store, triples, ids, direction == 1).use { scores ->
-                        collector.backward(scores.sum())
-                        assertArrayEquals(expected, scores.toFloatArray(), 1e-6f)
+                    block.scoreTrainingBatch(manager, store, triples, ids, 2, direction == 1).use { scores ->
+                        collector.backward(scores[0].sum().add(scores[1].sum()))
+                        assertArrayEquals(expected.copyOfRange(0, 2), scores[0].toFloatArray(), 1e-6f)
+                        assertArrayEquals(expected.copyOfRange(2, 6), scores[1].toFloatArray(), 1e-6f)
                     }
                 }
                 for ((parameter, gradient) in parameters.zip(gradients)) {

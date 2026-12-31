@@ -473,6 +473,11 @@ Two independently shuffled head and tail streams continue across those intervals
 individual triples, and partial batches can change its processed row count. Training uses a fixed Adam learning rate
 and full-entity ranking over the selected splits.
 
+Fast PairRE scores the positive and its corruptions together, reusing the fixed entity's projected
+embedding and the relation projections. It normalizes a shared entity table once per training step
+and uses a compact table for sparse batches. The CLI selects this implementation with `--model pairre`.
+See the [CPU and GPU benchmark](README.md#pairre-benchmark-setup).
+
 ```sh
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
   --args="--model pairre --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"

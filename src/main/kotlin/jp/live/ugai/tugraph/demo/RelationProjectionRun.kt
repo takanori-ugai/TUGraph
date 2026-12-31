@@ -61,39 +61,34 @@ internal fun runRelationProjection(
                         val batch = if (corruptHead) headBatches.next() else tailBatches.next()
                         manager.newSubManager().use { scope ->
                             val rows = batch.map(train::get)
-                            val positive = scope.relationProjectionBatch(rows)
-                            // The OGB reference samples uniformly with replacement from all entities.
-                            val input =
-                                if (block is PairRE) {
-                                    NDList(positive)
-                                } else {
-                                    val negative =
-                                        scope.relationProjectionBatch(rows, settings.negatives) { row ->
-                                            val candidate = random.nextLong(data.numEntities)
-                                            if (corruptHead) row.copy(head = candidate) else row.copy(tail = candidate)
-                                        }
-                                    NDList(positive, negative)
-                                }
-                            val candidateIds =
-                                if (block is PairRE) {
-                                    scope.create(
-                                        LongArray(Math.multiplyExact(batch.size, settings.negatives)) {
-                                            random.nextLong(data.numEntities)
-                                        },
-                                        Shape(batch.size.toLong(), settings.negatives.toLong()),
-                                    )
-                                } else {
-                                    null
-                                }
                             val importance = scope.create(FloatArray(batch.size) { weights[batch[it]] })
                             trainer.newGradientCollector().use { collector ->
-                                trainer.forward(input).use { scores ->
-                                    val negativeScores =
-                                        if (block is PairRE && candidateIds != null) {
-                                            block.scoreCorruptions(ParameterStore(scope, false), positive, candidateIds, corruptHead)
-                                        } else {
-                                            scores[1].reshape(batch.size.toLong(), settings.negatives.toLong())
-                                        }
+                                // The OGB reference samples uniformly with replacement from all entities.
+                                val scores =
+                                    if (block is PairRE) {
+                                        val candidates =
+                                            LongArray(Math.multiplyExact(batch.size, settings.negatives)) {
+                                                random.nextLong(data.numEntities)
+                                            }
+                                        block.scoreTrainingBatch(
+                                            scope,
+                                            ParameterStore(scope, false),
+                                            rows,
+                                            candidates,
+                                            settings.negatives,
+                                            corruptHead,
+                                        )
+                                    } else {
+                                        val positive = scope.relationProjectionBatch(rows)
+                                        val negative =
+                                            scope.relationProjectionBatch(rows, settings.negatives) { row ->
+                                                val candidate = random.nextLong(data.numEntities)
+                                                if (corruptHead) row.copy(head = candidate) else row.copy(tail = candidate)
+                                            }
+                                        trainer.forward(NDList(positive, negative))
+                                    }
+                                scores.use {
+                                    val negativeScores = scores[1].reshape(batch.size.toLong(), settings.negatives.toLong())
                                     val rowLoss =
                                         distanceNegativeSamplingLoss(0f, settings.temperature, scores[0].neg(), negativeScores.neg())
                                     val loss =
