@@ -85,6 +85,47 @@ set `-DPYTORCH_VERSION=2.7.1` and the matching `-DPYTORCH_FLAVOR=cpu`
 or `-DPYTORCH_FLAVOR=cu128` for the build you are running.
 [DJL PyTorch engine documentation](https://docs.djl.ai/master/engines/pytorch/pytorch-engine/index.html)
 
+### PyTorch 2.16.0 on Linux x86-64
+
+Select PyTorch 2.16.0 with `-PpytorchVersion=2.16.0`. DJL 0.41.0 uses the
+JNI library built locally against the matching official LibTorch release.
+The build needs Git, CMake, a C++17 compiler, and a JDK with
+`JAVA_HOME` set.
+
+Download and extract the CPU package, then build JNI and run a sample
+with training and filtered link prediction.
+
+```sh
+curl -fL -o libtorch.zip https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-2.16.0%2Bcpu.zip
+unzip libtorch.zip -d pytorch-2.16-cpu
+./scripts/build-pytorch-2.16-jni.sh cpu pytorch-2.16-cpu/libtorch
+export PYTORCH_LIBRARY_PATH="$PWD/pytorch-2.16-cpu/libtorch/lib"
+CUDA_VISIBLE_DEVICES="" ./gradlew -PpytorchVersion=2.16.0 -PpytorchFlavor=cpu \
+  run \
+  --args="--model distmult --epochs 1 --device cpu"
+```
+
+For NVIDIA GPU execution, use the CUDA 13.2 package and an NVIDIA driver
+compatible with CUDA 13.2 on the target GPU. Make the CUDA toolkit's
+`nvcc` available on `PATH` before building the GPU JNI. The build was
+verified with the CUDA 13.1 toolkit.
+
+```sh
+curl -fL -o libtorch-cu132.zip https://download.pytorch.org/libtorch/cu132/libtorch-shared-with-deps-2.16.0%2Bcu132.zip
+unzip libtorch-cu132.zip -d pytorch-2.16-cu132
+./scripts/build-pytorch-2.16-jni.sh cu132 pytorch-2.16-cu132/libtorch
+export PYTORCH_LIBRARY_PATH="$PWD/pytorch-2.16-cu132/libtorch/lib"
+CUDA_VISIBLE_DEVICES=0 ./gradlew -PpytorchVersion=2.16.0 -PpytorchFlavor=cu132 \
+  run \
+  --args="--model distmult --epochs 1 --device gpu:0"
+```
+
+Use the same Gradle properties with `test`. For a direct Java launch,
+keep `PYTORCH_LIBRARY_PATH` and pass `-DPYTORCH_VERSION=2.16.0` and the
+matching `-DPYTORCH_FLAVOR=cpu` or `-DPYTORCH_FLAVOR=cu132`.
+Unset `PYTORCH_LIBRARY_PATH` before returning to the bundled runtime.
+[PyTorch 2.16.0 release](https://github.com/pytorch/pytorch/releases/tag/v2.16.0)
+
 ## Quick start
 
 Run these commands from the repository root so that the examples can locate their datasets. On Windows, use `gradlew.bat` in place of `./gradlew`.

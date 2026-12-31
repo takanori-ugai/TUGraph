@@ -28,7 +28,8 @@ val pytorchCudaFlavor =
     when (pytorchVersion) {
         "2.5.1" -> "cu124"
         "2.7.1" -> "cu128"
-        else -> error("pytorchVersion must be 2.5.1 or 2.7.1.")
+        "2.16.0" -> "cu132"
+        else -> error("pytorchVersion must be 2.5.1, 2.7.1, or 2.16.0.")
     }
 val visibleDevices = providers.environmentVariable("CUDA_VISIBLE_DEVICES").orNull
 val cudaAvailable by lazy {
@@ -48,6 +49,21 @@ require(pytorchFlavor == "cpu" || pytorchFlavor == pytorchCudaFlavor) {
     "pytorchFlavor must be cpu or $pytorchCudaFlavor for PyTorch $pytorchVersion."
 }
 
+if (pytorchVersion == "2.16.0") {
+    val libtorchPath = providers.environmentVariable("PYTORCH_LIBRARY_PATH").orNull
+    require(!libtorchPath.isNullOrBlank()) {
+        "Set PYTORCH_LIBRARY_PATH to the LibTorch 2.16.0 lib directory. See README.md."
+    }
+    val libtorch = file(libtorchPath)
+    val buildVersion = libtorch.parentFile.resolve("build-version")
+    require(buildVersion.isFile && buildVersion.readText().trim() == "$pytorchVersion+$pytorchFlavor") {
+        "PYTORCH_LIBRARY_PATH must point to the lib directory from LibTorch $pytorchVersion+$pytorchFlavor."
+    }
+    require(libtorch.resolve("libtorch.so").isFile && libtorch.resolve("$v-libdjl_torch.so").isFile) {
+        "Build the matching DJL JNI with scripts/build-pytorch-2.16-jni.sh. See README.md."
+    }
+}
+
 repositories {
     mavenCentral()
     maven {
@@ -63,10 +79,12 @@ dependencies {
     implementation("ai.djl.pytorch:pytorch-engine:$v")
     implementation("ai.djl.pytorch:pytorch-model-zoo:$v")
     implementation("ai.djl.huggingface:tokenizers:$v")
-    runtimeOnly("ai.djl.pytorch:pytorch-jni:$pytorchVersion-$v")
-    // DJL downloads the cu128 Linux runtime from its distribution server on first use.
-    if (pytorchFlavor != "cu128") {
-        runtimeOnly("ai.djl.pytorch:pytorch-native-$pytorchFlavor:$pytorchVersion:linux-x86_64")
+    if (pytorchVersion != "2.16.0") {
+        runtimeOnly("ai.djl.pytorch:pytorch-jni:$pytorchVersion-$v")
+        // DJL downloads the cu128 Linux runtime on first use.
+        if (pytorchFlavor != "cu128") {
+            runtimeOnly("ai.djl.pytorch:pytorch-native-$pytorchFlavor:$pytorchVersion:linux-x86_64")
+        }
     }
     implementation("org.slf4j:slf4j-simple:2.0.20")
 //    implementation(kotlin("stdlib"))
