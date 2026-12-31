@@ -184,6 +184,12 @@ Head prediction uses the inverse relation. Evaluation uses the final training ep
 The common Kotlin runner accepts `EmbeddingRunOptions(model = "cp-n3", cpN3 = CpN3RunOptions(rank = 200))`.
 The default rank of 200 provides a smaller run. Set `--embedding-rank 4000` for the rank used in the paper's FB15k experiments.
 Use `--batch-size`, `--learning-rate` and `--n3-weight` to adjust training.
+Fast CP-N3 compacts the subject and predicate factors to their observed rows in each batch and
+updates only those rows and their AdaGrad state. On the GPU, it packs triple and factor IDs into
+one transfer and gathers both query factors from a shared buffer. The object factors still use
+full-vocabulary cross-entropy. Run it with the `cp-n3` model ID.
+See the [CPU and GPU benchmark](BENCHMARKS.md#cp-n3-benchmark-setup).
+
 See [Lacroix et al. (2018)](https://proceedings.mlr.press/v80/lacroix18a.html) for the objective and experimental settings.
 
 ## Fast LineaRE

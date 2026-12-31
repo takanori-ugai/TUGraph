@@ -50,18 +50,39 @@ internal class CpN3(
         triples: NDArray,
     ): NDArray = score(store, triples, training = false, includePenalty = false).singletonOrThrow()
 
+    internal fun trainingScores(
+        triples: NDArray,
+        subjectTable: NDArray,
+        predicateTable: NDArray,
+        objectTable: NDArray,
+    ): NDList = score(triples, subjectTable, predicateTable, objectTable, includePenalty = true)
+
     private fun score(
         store: ParameterStore,
         triples: NDArray,
         training: Boolean,
         includePenalty: Boolean,
+    ): NDList =
+        score(
+            triples,
+            store.getValue(subjects, triples.device, training),
+            store.getValue(predicates, triples.device, training),
+            store.getValue(objects, triples.device, training),
+            includePenalty,
+        )
+
+    private fun score(
+        triples: NDArray,
+        subjectTable: NDArray,
+        predicateTable: NDArray,
+        objectTable: NDArray,
+        includePenalty: Boolean,
     ): NDList {
         val parent = triples.manager
         return parent.newSubManager().use { scope ->
             scope.tempAttachAll(triples)
-            val subject = store.getValue(subjects, triples.device, training).get(triples.get(":, 0")).also { it.attach(scope) }
-            val predicate = store.getValue(predicates, triples.device, training).get(triples.get(":, 1")).also { it.attach(scope) }
-            val objectTable = store.getValue(objects, triples.device, training)
+            val subject = subjectTable.get(triples.get(":, 0")).also { it.attach(scope) }
+            val predicate = predicateTable.get(triples.get(":, 1")).also { it.attach(scope) }
             val query = subject.mul(predicate)
             val output = NDList(query.matMul(objectTable.transpose().also { it.attach(scope) }))
             if (includePenalty) {

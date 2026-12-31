@@ -51,22 +51,25 @@ the same 14,943 entity IDs.
 | Fast PairRE TUGraph `FastTransX`, CPU (PyTorch 2.16.0) | 57.552 | 5.927 | 0.00600 | 0.00% | 1.95% | 8.59% |
 | PairRE TUGraph `FastTransX` (`ee20bf1`), GPU (PyTorch 2.16.0) | 4.319 | 0.347 | 0.01421 | 0.59% | 2.93% | 11.33% |
 | Fast PairRE TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 3.655 | 0.327 | 0.01523 | 0.78% | 2.54% | 10.35% |
+| CP-N3 TUGraph `FastTransX` (`b6f3b50`), CPU (PyTorch 2.16.0) | 155.892 | 0.213 | 0.05359 | 3.32% | 8.20% | 21.48% |
+| Fast CP-N3 TUGraph `FastTransX`, CPU (PyTorch 2.16.0) | 81.158 | 0.232 | 0.05359 | 3.32% | 8.20% | 21.48% |
+| CP-N3 TUGraph `FastTransX` (`b6f3b50`), GPU (PyTorch 2.16.0) | 13.612 | 0.160 | 0.04665 | 2.73% | 7.81% | 21.09% |
+| Fast CP-N3 TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 13.312 | 0.159 | 0.04665 | 2.73% | 7.81% | 21.09% |
 
-Each row reports one run with seed 42. CPU runs used eight physical cores of an Intel Xeon
-w5-3535X. The Kotlin and C++ benchmark processes used disjoint sets of cores
+Each row reports one run with seed 42. The earlier CPU runs used eight physical cores of an
+Intel Xeon w5-3535X. The Kotlin and C++ benchmark processes used disjoint sets of cores
 and could overlap. The TransE, TransD, TransR, TransH, RESCAL, and LineaRE
 Kotlin runs used JDK 21 with DJL and PyTorch 2.7.1 on CPU or PyTorch 2.5.1
-with CUDA 12.4 on an NVIDIA RTX 6000 Ada. The PairRE runtime and timing
-are detailed below. Fast TransE, TransD, TransR, and TransH
-train with CPU workers and transfer weights to the GPU for link prediction
+with CUDA 12.4 on an NVIDIA RTX 6000 Ada. The PairRE and CP-N3 setups are described below.
+Fast TransE, TransD, TransR, and TransH train with CPU workers and transfer weights to the GPU for link prediction
 when that device is selected. Each hybrid row is an independent run.
 Fast RESCAL and Fast LineaRE use the selected device for both phases.
 The Fast-TransX C++ sources were built with GCC 11.4 using
 `-O3 -march=native -pthread`.
 
 Kotlin training time includes parameter initialization and training setup.
-The PairRE rows also include reading the TSVs. C++ training time includes input preparation and
-initialization. The C++ training loops alone took 0.162 s for TransE, 4.664 s for TransD, 73.994 s for TransR, and 2.843 s for TransH. Prediction time excludes
+The PairRE and CP-N3 rows also include reading the TSVs. C++ training time
+includes input preparation and initialization. The C++ training loops alone took 0.162 s for TransE, 4.664 s for TransD, 73.994 s for TransR, and 2.843 s for TransH. Prediction time excludes
 checkpoint I/O and includes the projection work. C++ timing includes the native
 evaluator's raw and filtered ranking in one pass. The TransR C++ evaluator
 precomputes projections for all entity–relation pairs. MRR and Hits pool
@@ -143,17 +146,81 @@ With the PyTorch 2.16.0 CPU runtime configured as above, run:
 
 For GPU, use the CUDA 13.2 runtime, `-PpytorchFlavor=cu132`, and `--device gpu:0`.
 
+### CP-N3 benchmark setup
+
+Both CP-N3 implementations use reciprocal triples, all entity candidates, and N3
+regularization with weight 0.05. The comparison uses rank 200, batch size 100,
+and AdaGrad with learning rate 0.01. The initial baseline CPU run with the default
+learning rate of 0.1 reached a non-finite loss. All four reported runs use 0.01.
+The CPU comparison uses four physical Xeon w5-3535X cores. The GPU comparison
+uses one RTX 6000 Ada with CUDA 13.2. All four runs use PyTorch 2.16.0.
+Training and setup time includes reading the TSVs and excludes JVM and PyTorch
+engine startup. The CP-N3 row in the full-split table uses the previous trainer.
+
+
+#### CP-N3 GPU profile
+
+Nsight Systems 2025.5.2 traced CUDA runtime calls and NVTX ranges on the same
+RTX 6000 Ada and PyTorch 2.16.0 setup. This profile covers 800 batches from
+epochs 2 and 3, after warming up for one epoch. Times are means per batch.
+Host elapsed includes dispatch and waits. Kernel time sums the durations
+of GPU kernels launched in each phase. The two columns measure overlapping
+work on different timelines.
+
+| Phase | Baseline host (µs) | Fast host (µs) | Baseline kernels (µs) | Fast kernels (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| Batch preparation and factor gathers | 43.8 | 173.9 | 0.0 | 6.4 |
+| Forward scoring and N3 penalty | 441.0 | 421.3 | 71.6 | 58.3 |
+| Full-vocabulary loss | 95.5 | 112.8 | 13.3 | 14.1 |
+| Loss readback | 52.8 | 61.3 | 0.0 | 0.0 |
+| Backward | 881.2 | 893.0 | 177.3 | 164.0 |
+| AdaGrad update and gradient clearing | 493.5 | 406.0 | 206.1 | 92.6 |
+
+Backward was the largest host phase for Fast CP-N3. It still launches
+60 kernels per batch, including two GEMMs for the full-vocabulary
+gradients. The compact updates cut AdaGrad kernel time by 113.5 µs per
+batch, but preparing the compact batches added 130.1 µs of host time.
+The Fast path launched 112 kernels per batch overall, compared with 108
+for the baseline. The loss scalar readback added one host synchronization
+per batch in both implementations. This trace explains the small change
+in uninstrumented GPU time despite the reduction in AdaGrad kernel work.
+
+
+#### Packed GPU batch preparation
+
+The GPU path combines triple IDs and selected factor IDs in one upload. It
+stores the subject and predicate factors in one query-factor buffer so that
+each batch gathers and updates them together. The CPU path keeps separate
+compact factors. The same corpus, rank, batch size, and learning rate were
+used for both GPU paths.
+
+| Measurement | Separate uploads | Packed upload |
+| --- | ---: | ---: |
+| Batch preparation (µs/batch) | 172.85 | 131.01 |
+| CUDA stream synchronizations during preparation (per batch) | 3 | 1 |
+| CUDA kernel launches (per batch) | 112 | 102 |
+| Training and setup, 20 epochs (s) | 12.963 | 10.082 |
+
+Batch preparation is the median of three 800-batch trace averages.
+Training and setup is the median of three separate runs without Nsight.
+Filtered test metrics were identical in all six unprofiled GPU runs.
+
 ## FB15k benchmark
 
-These GPU runs used the FB15k train, validation, and test splits with a 20-epoch training budget and seed 42.
-Metrics are the mean of filtered head and tail rankings on the test split. A dash indicates an unreported metric.
-Model-specific training settings apply, including the TransE initialization used for TransD.
+These runs used the full FB15k splits (483,142 train, 50,000 validation, and 59,071 test triples),
+a 20-epoch training budget, and seed 42. Each metric averages filtered head and tail predictions on
+the test split. Filtering uses known positives from all three splits. A dash indicates an unreported metric.
+
+The Fast rows use DJL 0.41.0 and PyTorch 2.16.0 with CUDA 13.2 on an NVIDIA RTX 6000 Ada.
+Fast TransE, TransD, TransR, and TransH train with eight CPU workers and evaluate on the GPU.
+Fast TransD starts from the Fast TransE checkpoint from this run. Fast TransR and TransH start
+from scratch. Fast PairRE, RESCAL, and LineaRE train and evaluate on the GPU.
 
 | Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| LineaRE (200 dimensions) | 0.60174 | 49.58% | — | 78.33% | 90.99% |
-| RESCAL | 0.57032 | 46.95% | 62.59% | 76.15% | 92.51% |
-| PairRE | 0.56092 | 43.56% | — | 77.20% | 91.35% |
+| Fast LineaRE (200 dimensions) | 0.60074 | 49.44% | — | 78.25% | 91.13% |
+| Fast RESCAL (rank 200) | 0.59591 | 49.28% | 65.59% | 78.95% | 93.80% |
+| Fast PairRE (200 dimensions) | 0.56105 | 43.50% | — | 77.10% | 91.45% |
 | TripleRE v1 | 0.54938 | 43.49% | — | 75.10% | 90.63% |
 | CP-N3 (rank 200) | 0.53576 | 43.07% | 59.85% | 72.07% | 89.39% |
 | TripleRE v3 | 0.53022 | 39.98% | — | 75.44% | 90.81% |
@@ -164,19 +231,19 @@ Model-specific training settings apply, including the TransE initialization used
 | ConvKB | 0.41231 | 29.02% | — | 64.89% | 85.82% |
 | CompGCN | 0.40615 | 30.02% | 45.95% | 60.13% | 82.68% |
 | HyperComplEx (FP32) | 0.38755 | 25.86% | — | 64.05% | 90.39% |
+| Fast TransD (200 dimensions, TransE initialization) | 0.35341 | 22.66% | — | 58.67% | 85.18% |
 | RotatE | 0.34773 | 24.19% | 39.93% | 54.34% | 78.42% |
-| TransD (previous trainer, TransE initialization) | 0.32592 | 16.86% | — | 58.92% | 83.17% |
+| Fast TransE (200 dimensions) | 0.31623 | 20.38% | — | 52.34% | 80.01% |
 | ConvE | 0.30002 | 21.23% | — | 47.25% | 70.78% |
 | ComplEx | 0.28986 | 18.47% | — | 49.36% | 78.08% |
+| Fast TransH (100 dimensions) | 0.28611 | 18.70% | — | 46.98% | 74.36% |
 | DistMult | 0.25066 | 15.75% | — | 43.39% | 73.93% |
 | RotatE Matryoshka | 0.24215 | 15.75% | 27.48% | 40.34% | 65.85% |
 | QuatE | 0.22830 | 14.50% | — | 38.68% | 66.55% |
-| TransH (previous trainer) | 0.22217 | 12.84% | — | 38.38% | 62.57% |
 | HolE | 0.22060 | 13.46% | — | 39.31% | 73.29% |
 | QuatE Matryoshka | 0.21835 | 13.69% | — | 37.69% | 67.13% |
 | AutoSF | 0.21711 | 14.80% | 23.66% | 35.27% | 60.65% |
-| TransE (FP16 run) | 0.19845 | 10.39% | — | 37.54% | 67.77% |
-| TransR (previous trainer) | 0.16252 | 2.59% | — | 39.54% | 67.22% |
+| Fast TransR (100 dimensions) | 0.16803 | 10.91% | — | 28.23% | 56.03% |
 | CustomizE | 0.12275 | 7.40% | 12.66% | 21.45% | 49.13% |
 
 TripleRE v3 uses standalone 600-dimensional entity embeddings. The v1 and v2 runs use 200 dimensions.

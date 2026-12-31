@@ -2,18 +2,16 @@ package jp.live.ugai.tugraph.demo
 
 import ai.djl.Model
 import ai.djl.ndarray.NDArray
-import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.index.NDIndex
+import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.nn.Block
-import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.ParameterStore
-import ai.djl.training.loss.Loss
-import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.CpN3
 import jp.live.ugai.tugraph.TRIPLE
-import jp.live.ugai.tugraph.train.DenseAdagrad
 import jp.live.ugai.tugraph.train.TripleKey
+import jp.live.ugai.tugraph.train.applyAdagradStep
 import kotlin.random.Random
 
 /** Settings for reciprocal CP with N3 regularization. */
@@ -49,53 +47,9 @@ internal fun runCpN3(
     Model.newInstance("cp-n3", manager.device).use { model ->
         model.block = block
         if (!loadModelInput(manager, options, data, block)) {
+            block.initialize(manager, DataType.FLOAT32, Shape(batchSize.toLong(), TRIPLE))
             val random = options.seed?.let(::Random) ?: Random.Default
-            val train = data.train.keys()
-            val order = IntArray(Math.multiplyExact(train.size, 2)) { it }
-            val optimizer =
-                DenseAdagrad
-                    .builder()
-                    .optLearningRateTracker(Tracker.fixed(settings.learningRate))
-                    .optEpsilon(1e-10f)
-                    .build()
-            val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
-            newTrainer(model, config, Shape(batchSize.toLong(), TRIPLE)).use { trainer ->
-                val weights = block.parameters.values().map { it.array }
-                repeat(options.epochs) { epoch ->
-                    order.shuffle(random)
-                    var lossSum = 0.0
-                    for (start in order.indices step batchSize) {
-                        val count = minOf(batchSize, order.size - start)
-                        manager.newSubManager().use { scope ->
-                            val triples =
-                                cpBatch(scope, count) { row, ids, offset ->
-                                    val index = order[start + row]
-                                    val reciprocal = index >= train.size
-                                    cpWriteTriple(train[index % train.size], reciprocal, data.numRelations, ids, offset)
-                                }
-                            trainer.newGradientCollector().use { collector ->
-                                trainer.forward(NDList(triples)).use { output ->
-                                    val labels = triples.get(":, 2").reshape(-1, 1)
-                                    val fit =
-                                        output[0]
-                                            .logSoftmax(1)
-                                            .gather(labels, 1)
-                                            .mean()
-                                            .neg()
-                                    val loss = fit.add(output[1])
-                                    val scalar = loss.getFloat()
-                                    check(scalar.isFinite()) { "Non-finite CP-N3 loss in epoch ${epoch + 1}." }
-                                    collector.backward(loss)
-                                    lossSum += scalar * count
-                                }
-                            }
-                            trainer.step()
-                            weights.forEach { weight -> weight.gradient.use { it.muli(0f) } }
-                        }
-                    }
-                    println("CP-N3 epoch ${epoch + 1}: loss=${lossSum / order.size}")
-                }
-            }
+            trainFastCpN3(manager, data, block, settings, batchSize, options.epochs, random)
         }
         saveModelOutput(options, data, block)
         afterTraining(block, data.train)
@@ -104,6 +58,144 @@ internal fun runCpN3(
         return splits.map { (split, triples) ->
             rankCpN3(manager, block, split, triples.keys(), known, entities, data.numRelations, batchSize)
         }
+    }
+}
+
+private const val CP_N3_ADAGRAD_EPSILON = 1e-10f
+
+private fun trainFastCpN3(
+    manager: NDManager,
+    data: EmbeddingDataset,
+    block: CpN3,
+    settings: CpN3RunOptions,
+    batchSize: Int,
+    epochs: Int,
+    random: Random,
+) {
+    val train = data.train.keys()
+    val order = IntArray(Math.multiplyExact(train.size, 2)) { it }
+    val subjects =
+        block.parameters
+            .get("subjects")
+            .array
+            .also { it.setRequiresGradient(false) }
+    val predicates =
+        block.parameters
+            .get("predicates")
+            .array
+            .also { it.setRequiresGradient(false) }
+    val objects =
+        block.parameters
+            .get("objects")
+            .array
+            .also { it.setRequiresGradient(true) }
+    // CP's subject and predicate factors are disjoint, so one compact table can update both.
+    val predicateOffset = subjects.shape[0]
+    val rowNumbers = HashMap<Long, Long>()
+    val maxBatchCount = minOf(batchSize, order.size)
+    val batchIds = LongArray(Math.multiplyExact(maxBatchCount, TRIPLE.toInt() + 2))
+    val selectedIds = LongArray(Math.multiplyExact(maxBatchCount, 2))
+    manager.newSubManager().use { state ->
+        val queryFactors = if (manager.device.isGpu) subjects.concat(predicates).also { it.attach(state) } else null
+        val subjectHistory = state.zeros((queryFactors ?: subjects).shape)
+        val predicateHistory = if (queryFactors == null) state.zeros(predicates.shape) else null
+        val objectHistory = state.zeros(objects.shape)
+        repeat(epochs) { epoch ->
+            order.shuffle(random)
+            var lossSum = 0.0
+            for (start in order.indices step batchSize) {
+                val count = minOf(batchSize, order.size - start)
+                state.newSubManager().use { scope ->
+                    val triples: NDArray
+                    val subjectRows: CpN3FactorRows
+                    val predicateRows: CpN3FactorRows
+                    if (queryFactors == null) {
+                        val subjectIds = LinkedHashMap<Long, Long>()
+                        val predicateIds = LinkedHashMap<Long, Long>()
+                        triples =
+                            cpBatch(scope, count) { row, ids, offset ->
+                                val index = order[start + row]
+                                cpWriteTriple(train[index % train.size], index >= train.size, data.numRelations, ids, offset)
+                                ids[offset] = subjectIds.getOrPut(ids[offset]) { subjectIds.size.toLong() }
+                                ids[offset + 1] = predicateIds.getOrPut(ids[offset + 1]) { predicateIds.size.toLong() }
+                            }
+                        subjectRows = CpN3FactorRows(scope, subjects, subjectHistory, scope.create(subjectIds.keys.toLongArray()))
+                        predicateRows =
+                            CpN3FactorRows(scope, predicates, checkNotNull(predicateHistory), scope.create(predicateIds.keys.toLongArray()))
+                    } else {
+                        val tripleLength = count * TRIPLE.toInt()
+                        rowNumbers.clear()
+
+                        fun compact(id: Long): Long =
+                            rowNumbers.getOrPut(id) {
+                                selectedIds[rowNumbers.size] = id
+                                rowNumbers.size.toLong()
+                            }
+                        for (row in 0 until count) {
+                            val index = order[start + row]
+                            val offset = row * TRIPLE.toInt()
+                            cpWriteTriple(train[index % train.size], index >= train.size, data.numRelations, batchIds, offset)
+                            batchIds[offset] = compact(batchIds[offset])
+                            batchIds[offset + 1] = compact(batchIds[offset + 1] + predicateOffset)
+                        }
+                        val selectedCount = rowNumbers.size
+                        selectedIds.copyInto(batchIds, tripleLength, endIndex = selectedCount)
+                        val (tripleIds, queryIds) =
+                            scope.create(batchIds.copyOf(tripleLength + selectedCount)).split(longArrayOf(tripleLength.toLong()))
+                        triples = tripleIds.reshape(count.toLong(), TRIPLE)
+                        subjectRows = CpN3FactorRows(scope, queryFactors, subjectHistory, queryIds)
+                        predicateRows = subjectRows
+                    }
+                    manager.engine.newGradientCollector().use { collector ->
+                        block.trainingScores(triples, subjectRows.weights, predicateRows.weights, objects).use { output ->
+                            val labels = triples.get(":, 2").reshape(-1, 1)
+                            val fit =
+                                output[0]
+                                    .logSoftmax(1)
+                                    .gather(labels, 1)
+                                    .mean()
+                                    .neg()
+                            val loss = fit.add(output[1])
+                            val scalar = loss.getFloat()
+                            check(scalar.isFinite()) { "Non-finite CP-N3 loss in epoch ${epoch + 1}." }
+                            collector.backward(loss)
+                            lossSum += scalar * count
+                        }
+                    }
+                    subjectRows.step(settings.learningRate)
+                    if (predicateRows !== subjectRows) predicateRows.step(settings.learningRate)
+                    objects.gradient.use { gradient ->
+                        applyAdagradStep(objects, gradient, objectHistory, settings.learningRate, CP_N3_ADAGRAD_EPSILON)
+                        gradient.muli(0f)
+                    }
+                }
+            }
+            println("CP-N3 epoch ${epoch + 1}: loss=${lossSum / order.size}")
+        }
+        queryFactors?.split(longArrayOf(predicateOffset))?.use { factors ->
+            factors[0].copyTo(subjects)
+            factors[1].copyTo(predicates)
+        }
+    }
+}
+
+/** Only the observed factor rows need gradients and AdaGrad updates. */
+private class CpN3FactorRows(
+    scope: NDManager,
+    private val table: NDArray,
+    private val history: NDArray,
+    ids: NDArray,
+) {
+    private val index = NDIndex("{}", ids)
+    val weights: NDArray = table.get(scope, index).also { it.setRequiresGradient(true) }
+    private val batchHistory = history.get(scope, index)
+
+    fun step(learningRate: Float) {
+        weights.gradient.use { gradient ->
+            applyAdagradStep(weights, gradient, batchHistory, learningRate, CP_N3_ADAGRAD_EPSILON)
+        }
+        table.set(index, weights)
+        history.set(index, batchHistory)
     }
 }
 
