@@ -155,7 +155,7 @@ learning rate of 0.1 reached a non-finite loss. All four reported runs use 0.01.
 The CPU comparison uses four physical Xeon w5-3535X cores. The GPU comparison
 uses one RTX 6000 Ada with CUDA 13.2. All four runs use PyTorch 2.16.0.
 Training and setup time includes reading the TSVs and excludes JVM and PyTorch
-engine startup. The CP-N3 row in the full-split table uses the previous trainer.
+engine startup.
 
 
 #### CP-N3 GPU profile
@@ -216,6 +216,8 @@ Fast TransE, TransD, TransR, and TransH train with eight CPU workers and evaluat
 The TransD and TransR warm-start rows use the same 200-dimensional Fast TransE
 checkpoint listed in this table. TransR initializes its projection matrices to
 identity. Fast PairRE, RESCAL, and LineaRE train and evaluate on the GPU.
+Fast CP-N3 trains and evaluates on the GPU at rank 200, with batch size 100,
+AdaGrad learning rate 0.1, and N3 regularization weight 0.05.
 
 | Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -223,7 +225,7 @@ identity. Fast PairRE, RESCAL, and LineaRE train and evaluate on the GPU.
 | Fast RESCAL (rank 200) | 0.59591 | 49.28% | 65.59% | 78.95% | 93.80% |
 | Fast PairRE (200 dimensions) | 0.56105 | 43.50% | — | 77.10% | 91.45% |
 | TripleRE v1 | 0.54938 | 43.49% | — | 75.10% | 90.63% |
-| CP-N3 (rank 200) | 0.53576 | 43.07% | 59.85% | 72.07% | 89.39% |
+| Fast CP-N3 (rank 200) | 0.53576 | 43.07% | 59.85% | 72.07% | 89.39% |
 | TripleRE v3 | 0.53022 | 39.98% | — | 75.44% | 90.81% |
 | TuckER | 0.51261 | 40.58% | 57.45% | 70.44% | 88.88% |
 | TripleRE v2 | 0.51214 | 38.06% | — | 74.05% | 90.36% |
@@ -238,7 +240,7 @@ identity. Fast PairRE, RESCAL, and LineaRE train and evaluate on the GPU.
 | Fast TransE (200 dimensions) | 0.31623 | 20.38% | — | 52.34% | 80.01% |
 | ConvE | 0.30002 | 21.23% | — | 47.25% | 70.78% |
 | ComplEx | 0.28986 | 18.47% | — | 49.36% | 78.08% |
-| Fast TransH (100 dimensions) | 0.28611 | 18.70% | — | 46.98% | 74.36% |
+| Fast TransH (200 dimensions) | 0.28965 | 18.51% | — | 48.32% | 76.24% |
 | DistMult | 0.25066 | 15.75% | — | 43.39% | 73.93% |
 | RotatE Matryoshka | 0.24215 | 15.75% | 27.48% | 40.34% | 65.85% |
 | QuatE | 0.22830 | 14.50% | — | 38.68% | 66.55% |
