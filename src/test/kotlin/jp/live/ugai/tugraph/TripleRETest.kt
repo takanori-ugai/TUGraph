@@ -8,6 +8,8 @@ import ai.djl.ndarray.types.Shape
 import ai.djl.training.ParameterStore
 import jp.live.ugai.tugraph.demo.EvaluationSplit
 import jp.live.ugai.tugraph.demo.runEmbedding
+import jp.live.ugai.tugraph.train.TripleKey
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -37,6 +39,65 @@ class TripleRETest {
             val block = TripleRE(2, 1, 1, TripleREVariant.V3)
             val actual = score(manager, block, floatArrayOf(1f, 0f, 1f, 0f, 2f, 2f), floatArrayOf(3f, 1f, 2f))
             assertEquals(6f - (1.5f + 1f / sqrt(2f)), actual, 1e-6f)
+        }
+    }
+
+    @Test
+    fun directionalBatchesMatchExpandedScoresAndGradientsForAllVariants() {
+        for (variant in TripleREVariant.entries) {
+            NDManager.newBaseManager(Device.cpu()).use { manager ->
+                val block = TripleRE(4, 2, 2, variant)
+                val triples = listOf(TripleKey(0, 0, 1), TripleKey(2, 1, 3))
+                val negatives = longArrayOf(2, 0, 1, 2)
+                block.initialize(manager, DataType.FLOAT32, Shape(2, TRIPLE))
+                val weights = block.parameters.values().map { it.array }
+                val store = ParameterStore(manager, false)
+                for (corruptHead in listOf(false, true)) {
+                    val expanded =
+                        triples
+                            .flatMapIndexed { index, row ->
+                                listOf(row) +
+                                    (0 until 2).map {
+                                        val candidate = negatives[index * 2 + it]
+                                        if (corruptHead) row.copy(head = candidate) else row.copy(tail = candidate)
+                                    }
+                            }.flatMap { listOf(it.head, it.rel, it.tail) }
+                            .toLongArray()
+                    val expected =
+                        manager.engine.newGradientCollector().use { collector ->
+                            val input = manager.create(expanded, Shape(6, TRIPLE))
+                            block.forward(store, NDList(input), true).use { scores ->
+                                collector.backward(scores.head().sum())
+                                scores.head().toFloatArray()
+                            }
+                        }
+                    val gradients =
+                        weights.map { weight ->
+                            weight.gradient.use {
+                                val values = it.toFloatArray()
+                                it.muli(0f)
+                                values
+                            }
+                        }
+                    manager.engine.newGradientCollector().use { collector ->
+                        block.scoreTrainingBatch(manager, store, triples, negatives, 2, corruptHead).use { scores ->
+                            collector.backward(scores[0].sum().add(scores[1].sum()))
+                            assertArrayEquals(floatArrayOf(expected[0], expected[3]), scores[0].toFloatArray(), 1e-6f)
+                            assertArrayEquals(
+                                floatArrayOf(expected[1], expected[2], expected[4], expected[5]),
+                                scores[1].toFloatArray(),
+                                1e-6f,
+                            )
+                        }
+                    }
+                    for ((weight, gradient) in weights.zip(gradients)) {
+                        weight.gradient.use {
+                            assertArrayEquals(gradient, it.toFloatArray(), 1e-5f)
+                            it.muli(0f)
+                        }
+                    }
+                }
+            }
         }
     }
 

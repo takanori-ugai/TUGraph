@@ -1,8 +1,6 @@
 package jp.live.ugai.tugraph.demo
 
 import ai.djl.Model
-import ai.djl.ndarray.NDArray
-import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
@@ -14,8 +12,8 @@ import ai.djl.training.optimizer.Optimizer
 import ai.djl.training.tracker.Tracker
 import jp.live.ugai.tugraph.PairRE
 import jp.live.ugai.tugraph.TRIPLE
+import jp.live.ugai.tugraph.TripleRE
 import jp.live.ugai.tugraph.eval.TriplePredictor
-import jp.live.ugai.tugraph.train.TripleKey
 import jp.live.ugai.tugraph.train.distanceNegativeSamplingLoss
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -30,6 +28,7 @@ internal fun runRelationProjection(
     afterTraining: (Block, TriplesInfo) -> Unit,
 ): List<LinkPredictionResult> {
     val modelName = options.model.lowercase()
+    val negatives = settings.negatives
     val train = data.train.keys()
     val headCounts = train.groupingBy { it.head to it.rel }.eachCount()
     val tailCounts = train.groupingBy { it.tail to it.rel }.eachCount()
@@ -64,31 +63,19 @@ internal fun runRelationProjection(
                             val importance = scope.create(FloatArray(batch.size) { weights[batch[it]] })
                             trainer.newGradientCollector().use { collector ->
                                 // The OGB reference samples uniformly with replacement from all entities.
+                                val candidates =
+                                    LongArray(Math.multiplyExact(batch.size, negatives)) {
+                                        random.nextLong(data.numEntities)
+                                    }
+                                val store = ParameterStore(scope, false)
                                 val scores =
-                                    if (block is PairRE) {
-                                        val candidates =
-                                            LongArray(Math.multiplyExact(batch.size, settings.negatives)) {
-                                                random.nextLong(data.numEntities)
-                                            }
-                                        block.scoreTrainingBatch(
-                                            scope,
-                                            ParameterStore(scope, false),
-                                            rows,
-                                            candidates,
-                                            settings.negatives,
-                                            corruptHead,
-                                        )
-                                    } else {
-                                        val positive = scope.relationProjectionBatch(rows)
-                                        val negative =
-                                            scope.relationProjectionBatch(rows, settings.negatives) { row ->
-                                                val candidate = random.nextLong(data.numEntities)
-                                                if (corruptHead) row.copy(head = candidate) else row.copy(tail = candidate)
-                                            }
-                                        trainer.forward(NDList(positive, negative))
+                                    when (block) {
+                                        is PairRE -> block.scoreTrainingBatch(scope, store, rows, candidates, negatives, corruptHead)
+                                        is TripleRE -> block.scoreTrainingBatch(scope, store, rows, candidates, negatives, corruptHead)
+                                        else -> error("Unsupported relation projection block: ${block.javaClass.simpleName}")
                                     }
                                 scores.use {
-                                    val negativeScores = scores[1].reshape(batch.size.toLong(), settings.negatives.toLong())
+                                    val negativeScores = scores[1].reshape(batch.size.toLong(), negatives.toLong())
                                     val rowLoss =
                                         distanceNegativeSamplingLoss(0f, settings.temperature, scores[0].neg(), negativeScores.neg())
                                     val loss =
@@ -120,23 +107,4 @@ internal fun runRelationProjection(
             return evaluateEmbeddingSplits(model, manager, predictor, data, splits, options)
         }
     }
-}
-
-private fun NDManager.relationProjectionBatch(
-    rows: List<TripleKey>,
-    copies: Int = 1,
-    mutate: (TripleKey) -> TripleKey = { it },
-): NDArray {
-    val count = Math.multiplyExact(rows.size, copies)
-    val ids = LongArray(Math.multiplyExact(count, TRIPLE.toInt()))
-    var offset = 0
-    for (row in rows) {
-        repeat(copies) {
-            val (head, relation, tail) = mutate(row)
-            ids[offset++] = head
-            ids[offset++] = relation
-            ids[offset++] = tail
-        }
-    }
-    return create(ids, Shape(count.toLong(), TRIPLE))
 }

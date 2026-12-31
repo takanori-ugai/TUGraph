@@ -7,7 +7,7 @@
 - DistMult uses margin ranking loss with one head and one tail corruption per positive, relation-only L2 regularization and entity normalization after each update.
 - HyperComplEx combines ranking, cross-space consistency and regularization losses, with adaptive dimension allocation, sharded embedding parameters and mixed-precision support.
 - Matryoshka training adds weighted loss terms over nested embedding dimensions for RotatE, QuatE, and DistMult. See the [DistMult Matryoshka example](MODEL_PREDICTION.md#distmult-with-matryoshka-training).
-- `eval/ResultEval` and its model-specific subclasses compute head and tail `HIT@1`, `HIT@10`, `HIT@100` and mean reciprocal rank (MRR). Candidate scores are computed in batches and entity chunks to limit memory usage. Optional filtered evaluation removes competing known triples from the supplied known triples.
+- `eval/ResultEval` and its model-specific subclasses compute head and tail `HIT@1`, `HIT@3`, `HIT@10`, `HIT@100` and mean reciprocal rank (MRR). Candidate scores are computed in batches and entity chunks to limit memory usage. Optional filtered evaluation removes competing known triples from the supplied known triples.
 - Lower scores are better for TransE, TransR and RotatE. Higher scores are better for ComplEx, DistMult, QuatE and HyperComplEx.
 
 By default, a CPU coroutine prepares one batch of training IDs while DJL

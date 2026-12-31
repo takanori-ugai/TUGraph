@@ -10,8 +10,9 @@
 
 ## Embedding CPU and GPU benchmark
 
-All configurations trained from scratch for **20 epochs with 200-dimensional
-FP32 embeddings**, using the same FB15k subset. The hinge-loss models used
+All configurations trained from scratch for **20 epochs** using the same FB15k subset.
+The FP32 embedding width was 200 except for TripleRE v3, which used three
+200-dimensional entity components. The hinge-loss models used
 a margin of 1. The subset was sampled independently from the original train and test splits with
 `random.Random(42).sample` and contains 20,000 training triples and 256 test
 triples. Filtered ranking uses the sampled train and test triples as known
@@ -55,12 +56,24 @@ the same 14,943 entity IDs.
 | Fast CP-N3 TUGraph `FastTransX`, CPU (PyTorch 2.16.0) | 81.158 | 0.232 | 0.05359 | 3.32% | 8.20% | 21.48% |
 | CP-N3 TUGraph `FastTransX` (`b6f3b50`), GPU (PyTorch 2.16.0) | 13.612 | 0.160 | 0.04665 | 2.73% | 7.81% | 21.09% |
 | Fast CP-N3 TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 13.312 | 0.159 | 0.04665 | 2.73% | 7.81% | 21.09% |
+| TripleRE v1 TUGraph `FastTransX` (`2e807aa`), CPU (PyTorch 2.16.0) | 361.242 | 10.347 | 0.13084 | 7.81% | 23.63% | 45.70% |
+| Fast TripleRE v1 TUGraph `FastTransX`, CPU (PyTorch 2.16.0) | 108.429 | 15.485 | 0.13548 | 8.59% | 22.66% | 45.70% |
+| TripleRE v1 TUGraph `FastTransX` (`2e807aa`), GPU (PyTorch 2.16.0) | 9.794 | 0.344 | 0.13432 | 8.59% | 23.24% | 44.92% |
+| Fast TripleRE v1 TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 3.715 | 0.382 | 0.13446 | 8.40% | 22.66% | 45.51% |
+| TripleRE v2 TUGraph `FastTransX` (`2e807aa`), CPU (PyTorch 2.16.0) | 391.387 | 14.346 | 0.08709 | 2.34% | 21.09% | 40.23% |
+| Fast TripleRE v2 TUGraph `FastTransX`, CPU (PyTorch 2.16.0) | 95.607 | 13.960 | 0.08642 | 2.34% | 21.68% | 39.84% |
+| TripleRE v2 TUGraph `FastTransX` (`2e807aa`), GPU (PyTorch 2.16.0) | 9.958 | 0.341 | 0.09176 | 2.73% | 21.88% | 39.45% |
+| Fast TripleRE v2 TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 3.793 | 0.381 | 0.09316 | 3.12% | 21.68% | 39.45% |
+| TripleRE v3 TUGraph `FastTransX` (`2e807aa`), CPU (PyTorch 2.16.0) | 896.493 | 27.974 | 0.06422 | 0.39% | 18.36% | 31.05% |
+| Fast TripleRE v3 TUGraph `FastTransX`, CPU (PyTorch 2.16.0) | 338.118 | 28.673 | 0.06423 | 0.39% | 18.55% | 31.84% |
+| TripleRE v3 TUGraph `FastTransX` (`2e807aa`), GPU (PyTorch 2.16.0) | 18.888 | 0.561 | 0.06317 | 0.39% | 17.58% | 30.66% |
+| Fast TripleRE v3 TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 6.746 | 0.601 | 0.06252 | 0.39% | 17.19% | 30.66% |
 
 Each row reports one run with seed 42. The earlier CPU runs used eight physical cores of an
 Intel Xeon w5-3535X. The Kotlin and C++ benchmark processes used disjoint sets of cores
 and could overlap. The TransE, TransD, TransR, TransH, RESCAL, and LineaRE
 Kotlin runs used JDK 21 with DJL and PyTorch 2.7.1 on CPU or PyTorch 2.5.1
-with CUDA 12.4 on an NVIDIA RTX 6000 Ada. The PairRE and CP-N3 setups are described below.
+with CUDA 12.4 on an NVIDIA RTX 6000 Ada. The PairRE, CP-N3, and TripleRE setups are described below.
 Fast TransE, TransD, TransR, and TransH train with CPU workers and transfer weights to the GPU for link prediction
 when that device is selected. Each hybrid row is an independent run.
 Fast RESCAL and Fast LineaRE use the selected device for both phases.
@@ -68,7 +81,7 @@ The Fast-TransX C++ sources were built with GCC 11.4 using
 `-O3 -march=native -pthread`.
 
 Kotlin training time includes parameter initialization and training setup.
-The PairRE and CP-N3 rows also include reading the TSVs. C++ training time
+The PairRE, CP-N3, and TripleRE rows also include reading the TSVs. C++ training time
 includes input preparation and initialization. The C++ training loops alone took 0.162 s for TransE, 4.664 s for TransD, 73.994 s for TransR, and 2.843 s for TransH. Prediction time excludes
 checkpoint I/O and includes the projection work. C++ timing includes the native
 evaluator's raw and filtered ranking in one pass. The TransR C++ evaluator
@@ -205,6 +218,20 @@ Batch preparation is the median of three 800-batch trace averages.
 Training and setup is the median of three separate runs without Nsight.
 Filtered test metrics were identical in all six unprofiled GPU runs.
 
+
+### TripleRE benchmark setup
+
+The TripleRE comparison uses 200-dimensional relation components, batch size
+512, 128 negatives per positive, margin 6, adversarial temperature 1, and Adam
+at learning rate 0.001. For v3, the entity width is 600 across three components.
+Both implementations use the same alternating
+head and tail corruption streams and full-entity filtered ranking. The CPU
+comparison uses four physical Xeon w5-3535X cores. The GPU comparison uses one
+RTX 6000 Ada with CUDA 13.2. All runs use PyTorch 2.16.0. For these rows, training
+and setup includes reading the TSVs and excludes JVM and engine startup. The GPU
+timings come from a dedicated device. CPU timings use separate four-core CPU sets
+on a shared host.
+
 ## FB15k benchmark
 
 These runs used the full FB15k splits (483,142 train, 50,000 validation, and 59,071 test triples),
@@ -257,3 +284,51 @@ TripleRE v3 uses standalone 600-dimensional entity embeddings. The v1 and v2 run
 Snapshot from 2026-12-28 (JST).
 
 - **KGaP** completed 20/20 graph training epochs and 16/20 prompt training epochs.
+
+## WN18 benchmark
+
+The [OpenKE WN18 splits](https://github.com/thunlp/OpenKE/tree/64c4ec8157abfc39112772e9825a349091da45f1/benchmarks/WN18)
+contain 141,442 training, 5,000 validation, and 5,000 test triples over 40,943
+entities and 18 relations. The numeric triples were reordered from head–tail–relation
+to head–relation–tail. Each run used a 20-epoch training budget and seed 42.
+Metrics average filtered head and tail predictions on the test split, using known
+positives from all three splits.
+
+These runs used DJL 0.41.0 and PyTorch 2.16.0 with CUDA 13.2 on NVIDIA RTX 6000
+Ada GPUs. Fast TransE, TransD, TransR, and TransH trained with eight CPU workers
+and evaluated on the GPU. The TransD and 200-dimensional TransR runs used the
+WN18 Fast TransE checkpoint from this table. TripleRE v3 used 600 dimensions,
+and v1 and v2 used 200. These TripleRE runs used the expanded scoring trainer.
+CP-N3 used learning rate 0.1 and N3 weight 0.05. Its
+candidate cap reduced the requested batch size of 100 to 48. AutoSF used the
+WN18 profile. Other settings follow the corresponding model defaults.
+
+| Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fast CP-N3 (rank 200) | 0.94470 | 94.05% | 94.73% | 95.27% | 96.10% |
+| Fast RESCAL (rank 200) | 0.94328 | 93.76% | 94.71% | 95.27% | 96.01% |
+| TuckER | 0.94157 | 93.61% | 94.62% | 94.96% | 95.77% |
+| HyperComplEx (FP32) | 0.93519 | 92.53% | 94.42% | 94.88% | 95.55% |
+| TripleRE v1 | 0.92374 | 91.09% | 93.30% | 94.45% | 95.65% |
+| BoxE | 0.90763 | 88.08% | 92.94% | 94.95% | 96.41% |
+| Fast PairRE (200 dimensions) | 0.86488 | 81.13% | 91.13% | 94.70% | 96.62% |
+| Fast LineaRE (200 dimensions) | 0.85692 | 82.21% | 88.39% | 91.45% | 94.24% |
+| DistMult | 0.78964 | 70.33% | 86.56% | 91.76% | 94.54% |
+| AutoSF (WN18 profile) | 0.77974 | 70.21% | 83.73% | 91.66% | 96.24% |
+| ConvKB | 0.75078 | 63.43% | 85.66% | 92.79% | 94.86% |
+| QuatE | 0.57524 | 53.97% | 59.43% | 63.74% | 73.09% |
+| TripleRE v3 | 0.56471 | 33.19% | 77.84% | 91.00% | 96.56% |
+| QuatE Matryoshka | 0.55920 | 51.36% | 58.03% | 64.29% | 75.94% |
+| HolE | 0.49248 | 41.16% | 53.31% | 64.05% | 81.73% |
+| TripleRE v2 | 0.46994 | 18.02% | 72.83% | 90.84% | 96.94% |
+| ConvE | 0.42688 | 26.60% | 52.99% | 72.60% | 89.36% |
+| Fast TransR (200 dimensions, TransE initialization) | 0.40921 | 6.04% | 74.31% | 87.56% | 93.53% |
+| Fast TransE (200 dimensions) | 0.39543 | 6.87% | 70.39% | 84.69% | 91.90% |
+| Fast TransD (200 dimensions, TransE initialization) | 0.29615 | 4.74% | 51.47% | 65.59% | 74.10% |
+| ComplEx | 0.13558 | 6.96% | 13.83% | 26.22% | 67.03% |
+| RotatE | 0.09871 | 6.52% | 10.43% | 16.16% | 34.11% |
+| Fast TransH (200 dimensions) | 0.07288 | 4.58% | 7.81% | 12.42% | 25.42% |
+| RotatE Matryoshka | 0.06604 | 3.87% | 6.90% | 11.79% | 27.33% |
+| Fast TransR (100 dimensions) | 0.01965 | 0.94% | 1.69% | 4.19% | 10.87% |
+
+HittER, CompGCN, and CustomizE remain pending.

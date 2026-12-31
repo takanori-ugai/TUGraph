@@ -21,7 +21,7 @@ import org.junit.jupiter.api.assertThrows
 /**
  * Test class for ResultEval ranking and evaluation methods.
  *
- * Tests the evaluation metrics computation including HIT@1, HIT@10, HIT@100, and MRR
+ * Tests the evaluation metrics computation including HIT@1, HIT@3, HIT@10, HIT@100, and MRR
  * for both head and tail prediction tasks across different embedding models.
  */
 class ResultEvalTest {
@@ -191,11 +191,11 @@ class ResultEvalTest {
         try {
             val tailResult = resultEval.getTailResult()
             assertNotNull(tailResult)
-            assertEquals(4, tailResult.size)
+            assertEquals(5, tailResult.size)
 
             val headResult = resultEval.getHeadResult()
             assertNotNull(headResult)
-            assertEquals(4, headResult.size)
+            assertEquals(5, headResult.size)
         } catch (e: IllegalStateException) {
             // DistMult evaluation may fail on small synthetic data; log and continue.
             System.err.println("DistMult eval edge case: ${e.message}")
@@ -290,11 +290,11 @@ class ResultEvalTest {
 
         val tailResult = resultEval.getTailResult()
         assertNotNull(tailResult)
-        assertEquals(4, tailResult.size)
+        assertEquals(5, tailResult.size)
 
         val headResult = resultEval.getHeadResult()
         assertNotNull(headResult)
-        assertEquals(4, headResult.size)
+        assertEquals(5, headResult.size)
 
         resultEval.close()
         predictor.close()
@@ -333,7 +333,9 @@ class ResultEvalTest {
         assertTrue(result["HIT@100"]!! in 0.0f..1.0f, "HIT@100 must be in [0, 1]")
         assertTrue(result["MRR"]!! in 0.0f..1.0f, "MRR must be in [0, 1]")
 
-        assertTrue(result["HIT@1"]!! <= result["HIT@10"]!!, "HIT@1 <= HIT@10")
+        assertEquals(if (result.getValue("MRR") >= 1f / 3f) 1f else 0f, result.getValue("HIT@3"))
+        assertTrue(result.getValue("HIT@1") <= result.getValue("HIT@3"))
+        assertTrue(result.getValue("HIT@3") <= result.getValue("HIT@10"))
         assertTrue(result["HIT@10"]!! <= result["HIT@100"]!!, "HIT@10 <= HIT@100")
 
         resultEval.close()
@@ -400,10 +402,10 @@ class ResultEvalTest {
             )
 
         val tailResult = resultEval.getTailResult()
-        assertEquals(4, tailResult.size)
+        assertEquals(5, tailResult.size)
 
         val headResult = resultEval.getHeadResult()
-        assertEquals(4, headResult.size)
+        assertEquals(5, headResult.size)
 
         resultEval.close()
         predictor.close()

@@ -19,7 +19,7 @@ See the [CLI and Kotlin API](CLI.md) for options and the [FB15k benchmark](BENCH
 | [PTransE](MODEL_PREDICTION.md#ptranse-link-prediction) | Translation with relation-path composition | `ptranse` | — |
 | [RotatE](MODEL_PREDICTION.md#rotate-link-prediction) | Complex-valued rotation distance | `rotate` | — |
 | [Fast PairRE](MODEL_PREDICTION.md#pairre) | Paired relation projections with shared batch calculations | `pairre` | Fast PairRE |
-| [TripleRE](MODEL_PREDICTION.md#triplere) | Relation projections and translation | `triplere` | — |
+| [TripleRE](MODEL_PREDICTION.md#triplere) | Relation projections and translation | `triplere` | Fast TripleRE |
 | [Fast LineaRE](MODEL_PREDICTION.md#fast-lineare) | Directional reuse of entity and relation terms | `lineare` | Fast LineaRE |
 | [BoxE](MODEL_PREDICTION.md#boxe) | Bumped entity points and head/tail relation boxes | `boxe` | — |
 

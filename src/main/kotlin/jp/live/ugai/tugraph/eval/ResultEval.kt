@@ -416,6 +416,7 @@ open class ResultEval(
      * @param ranks List of 1-based ranks where each element is the rank of the true entity for a query.
      * @return A map with keys:
      *  - "HIT@1": proportion of ranks <= 1,
+     *  - "HIT@3": proportion of ranks <= 3,
      *  - "HIT@10": proportion of ranks <= 10,
      *  - "HIT@100": proportion of ranks <= 100,
      *  - "MRR": mean reciprocal rank (mean of 1 / rank).
@@ -425,23 +426,27 @@ open class ResultEval(
         if (total == 0f) {
             return mapOf(
                 "HIT@1" to 0f,
+                "HIT@3" to 0f,
                 "HIT@10" to 0f,
                 "HIT@100" to 0f,
                 "MRR" to 0f,
             )
         }
         var hit1 = 0
+        var hit3 = 0
         var hit10 = 0
         var hit100 = 0
         var mrr = 0.0
         for (rank in ranks) {
             if (rank <= 1) hit1++
+            if (rank <= 3) hit3++
             if (rank <= 10) hit10++
             if (rank <= 100) hit100++
             mrr += 1.0 / rank
         }
         return mapOf(
             "HIT@1" to hit1 / total,
+            "HIT@3" to hit3 / total,
             "HIT@10" to hit10 / total,
             "HIT@100" to hit100 / total,
             "MRR" to (mrr / total).toFloat(),
@@ -453,7 +458,7 @@ open class ResultEval(
      *
      * If filtered evaluation is enabled on this ResultEval instance, metrics are computed using filtered ranks.
      *
-     * @return A map with keys "HIT@1", "HIT@10", "HIT@100", and "MRR". "HIT@k" is the proportion of examples
+     * @return A map with keys "HIT@1", "HIT@3", "HIT@10", "HIT@100", and "MRR". "HIT@k" is the proportion of examples
      *   whose rank is less than or equal to k; "MRR" is the mean reciprocal rank (mean of 1/rank).
      */
     fun getTailResult(): Map<String, Float> = computeMetrics(tailRanks())
@@ -511,7 +516,7 @@ open class ResultEval(
     /**
      * Computes evaluation metrics for head prediction.
      *
-     * @return A map containing the evaluation metrics: HIT@1, HIT@10, HIT@100, and MRR.
+     * @return A map containing the evaluation metrics: HIT@1, HIT@3, HIT@10, HIT@100, and MRR.
      */
     fun getHeadResult(): Map<String, Float> = computeMetrics(headRanks())
 

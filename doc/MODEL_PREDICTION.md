@@ -428,6 +428,9 @@ The default is v1. Variant v2 adds a projection offset, and v3 applies equation 
 The training loop follows the [authors' Wikikg implementation](https://github.com/yulong-CSAI/TripleRE) for alternating head and tail corruption,
 uniform negative sampling with replacement, detached self-adversarial weights, and frequency-weighted logistic loss.
 The common runner uses an epoch budget, a fixed Adam learning rate, and full-entity ranking over the selected splits.
+Fast TripleRE normalizes each shared entity row once per batch and broadcasts the fixed
+endpoint and relation terms across corruptions. This training path handles v1, v2, and v3
+through the same `triplere` model ID. See the [CPU and GPU benchmark](BENCHMARKS.md#triplere-benchmark-setup).
 
 ```sh
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
