@@ -32,7 +32,8 @@ The [test.sh](test.sh) script runs a series of eight embedding model demos.
 ## Documentation
 
 - [Common CLI and Kotlin API](doc/CLI.md) covers options, datasets, and saving or loading a model.
-- [Model prediction guide](doc/MODEL_PREDICTION.md) lists model IDs, model-specific commands, and [XKE explanations](doc/MODEL_PREDICTION.md#xke-true-explanations).
+- [Implemented models](doc/MODELS.md) lists all models by approach, with their CLI IDs.
+- [Model prediction guide](doc/MODEL_PREDICTION.md) covers model-specific commands and [XKE explanations](doc/MODEL_PREDICTION.md#xke-true-explanations).
 - [Training and development](doc/DEVELOPMENT.md) covers training and evaluation, configuration, the repository layout, and build checks.
 
 ## FB15k benchmark

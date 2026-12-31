@@ -4,7 +4,7 @@
 
 Pass the options as one Gradle `--args` string. Inside the string, use space-separated
 `--option value` pairs. Specify `--model` once, using the ID in the
-[model table](MODEL_PREDICTION.md#models-and-examples). The option pairs can appear in any order.
+[implemented model list](MODELS.md). The option pairs can appear in any order.
 
 ```sh
 ./gradlew run \

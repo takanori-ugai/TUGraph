@@ -3,40 +3,7 @@
 Run the examples from the repository root. See the [common CLI and Kotlin API](CLI.md)
 for shared options and the [FB15k benchmark](BENCHMARKS.md) for model comparisons.
 
-## Models and examples
-
-Use the model ID with `RunEmbedding --model` on the command line or with `EmbeddingRunOptions.model` in Kotlin.
-
-| Model | Scoring method | Model ID |
-| --- | --- | --- |
-| [TransE](#transe) | Translation distance | `transe` |
-| TransD | Dynamic relation-space projection and translation distance | `transd` |
-| [TransR](#transr) | Translation in relation-specific spaces | `transr` |
-| TransH | Relation-hyperplane translation distance | `transh` |
-| [ComplEx](#complex) | Complex-valued similarity | `complex` |
-| HolE | Circular correlation similarity | `hole` |
-| [BoxE](#boxe) | Bumped entity points and head/tail relation boxes | `boxe` |
-| [RESCAL](#rescal) | Shared entities and full bilinear relation matrices | `rescal` |
-| [DistMult](#distmult) | Bilinear similarity | `distmult` |
-| DistMult (128 dimensions) | Bilinear similarity | `distmult-128` |
-| [DistMult with Matryoshka training](#distmult-with-matryoshka-training) | Nested 16-, 32-, 64-, and 128-dimensional embeddings | `distmult-matryoshka` |
-| ConvE | 2D convolution of head and relation embeddings | `conve` |
-| [PairRE](#pairre) | Paired relation projections | `pairre` |
-| [TripleRE](#triplere) | Relation projections and translation | `triplere` |
-| [RotatE](#rotate-link-prediction) | Complex-valued rotation distance | `rotate` |
-| ConvKB | Convolution across head, relation, and tail embeddings | `convkb` |
-| QuatE | Quaternion-valued similarity | `quate` |
-| HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `hypercomplex` |
-| QuatE with Matryoshka training | Nested quaternion embedding dimensions | `quate-matryoshka` |
-| [RotatE with Matryoshka training](#rotate-with-matryoshka-training) | Nested complex embedding dimensions | `rotate-matryoshka` |
-| [CompGCN](#compgcn) | Compositional graph convolution with a link prediction decoder | `compgcn` |
-| [HittER](#hitter) | Hierarchical Transformers over entity–relation pairs and their graph neighborhoods | `hitter` |
-| [KGaP](#kgap) | Graph-conditioned language model log likelihood | `kgap` |
-| [CustomizE](#customize) | ComplEx similarity with adaptive embedding dimensions | `customize` |
-| [AutoSF](#autosf) | Dataset-specific searched bilinear score | `autosf` |
-| [TuckER](#tucker) | Tucker decomposition with reciprocal relations and 1-N scoring | `tucker` |
-
-Run a model with `./gradlew run --args="--model <id>"`. The default application entry point is `jp.live.ugai.tugraph.RunEmbedding`.
+See the [implemented models](MODELS.md) for the full list of IDs accepted by `--model`.
 
 Additional deep learning examples include `TestTransformerKt`, `TransformerEncoderExampleKt`, `EmbeddingExample`, `BertExampleKt`, `BertExample2Kt` and `BertQaInference`. Examples that load pretrained models may download model files on first use.
 
