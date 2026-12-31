@@ -33,7 +33,7 @@ See the [CLI and Kotlin API](CLI.md) for options and the [FB15k benchmark](BENCH
 | QuatE | Quaternion-valued similarity | `quate` | — |
 | HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `hypercomplex` | — |
 | [Fast RESCAL](MODEL_PREDICTION.md#fast-rescal) | Bilinear scoring with relation-row updates | `rescal` | Fast RESCAL |
-| [TuckER](MODEL_PREDICTION.md#tucker) | Tucker decomposition with reciprocal relations and 1-N scoring | `tucker` | — |
+| [TuckER](MODEL_PREDICTION.md#tucker) | Tucker decomposition with reciprocal relations and 1-N scoring | `tucker` | Fast TuckER |
 | [Fast CP-N3](MODEL_PREDICTION.md#cp-n3-link-prediction) | Canonical decomposition with N3 regularization | `cp-n3` | Fast CP-N3 |
 | [AutoSF](MODEL_PREDICTION.md#autosf) | Dataset-specific searched bilinear score | `autosf` | — |
 | [CustomizE](MODEL_PREDICTION.md#customize) | ComplEx similarity with adaptive embedding dimensions | `customize` | — |

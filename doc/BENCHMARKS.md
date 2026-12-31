@@ -68,12 +68,16 @@ the same 14,943 entity IDs.
 | Fast TripleRE v3 TUGraph `FastTransX`, CPU (PyTorch 2.16.0) | 338.118 | 28.673 | 0.06423 | 0.39% | 18.55% | 31.84% |
 | TripleRE v3 TUGraph `FastTransX` (`2e807aa`), GPU (PyTorch 2.16.0) | 18.888 | 0.561 | 0.06317 | 0.39% | 17.58% | 30.66% |
 | Fast TripleRE v3 TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 6.746 | 0.601 | 0.06252 | 0.39% | 17.19% | 30.66% |
+| TuckER TUGraph `FastTransX` (`c4bb24a`), CPU (PyTorch 2.16.0) | 565.656 | 0.214 | 0.03199 | 1.37% | 6.64% | 16.99% |
+| Fast TuckER TUGraph `FastTransX`, CPU (PyTorch 2.16.0) | 591.722 | 0.203 | 0.03669 | 1.76% | 7.03% | 17.77% |
+| TuckER TUGraph `FastTransX` (`c4bb24a`), GPU (PyTorch 2.16.0) | 32.403 | 0.112 | 0.03731 | 1.95% | 7.03% | 16.80% |
+| Fast TuckER TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 19.593 | 0.187 | 0.03731 | 1.95% | 7.03% | 16.80% |
 
 Each row reports one run with seed 42. The earlier CPU runs used eight physical cores of an
 Intel Xeon w5-3535X. The Kotlin and C++ benchmark processes used disjoint sets of cores
 and could overlap. The TransE, TransD, TransR, TransH, RESCAL, and LineaRE
 Kotlin runs used JDK 21 with DJL and PyTorch 2.7.1 on CPU or PyTorch 2.5.1
-with CUDA 12.4 on an NVIDIA RTX 6000 Ada. The PairRE, CP-N3, and TripleRE setups are described below.
+with CUDA 12.4 on an NVIDIA RTX 6000 Ada. The PairRE, CP-N3, TripleRE, and TuckER setups are described below.
 Fast TransE, TransD, TransR, and TransH train with CPU workers and transfer weights to the GPU for link prediction
 when that device is selected. Each hybrid row is an independent run.
 Fast RESCAL and Fast LineaRE use the selected device for both phases.
@@ -81,7 +85,7 @@ The Fast-TransX C++ sources were built with GCC 11.4 using
 `-O3 -march=native -pthread`.
 
 Kotlin training time includes parameter initialization and training setup.
-The PairRE, CP-N3, and TripleRE rows also include reading the TSVs. C++ training time
+The PairRE, CP-N3, TripleRE, and TuckER rows also include reading the TSVs. C++ training time
 includes input preparation and initialization. The C++ training loops alone took 0.162 s for TransE, 4.664 s for TransD, 73.994 s for TransR, and 2.843 s for TransH. Prediction time excludes
 checkpoint I/O and includes the projection work. C++ timing includes the native
 evaluator's raw and filtered ranking in one pass. The TransR C++ evaluator
@@ -232,6 +236,25 @@ and setup includes reading the TSVs and excludes JVM and engine startup. The GPU
 timings come from a dedicated device. CPU timings use separate four-core CPU sets
 on a shared host.
 
+### TuckER benchmark setup
+
+Both implementations ran with DJL 0.41.0 and PyTorch 2.16.0, using FP32
+200-dimensional entity and relation embeddings, reciprocal queries, and
+full-vocabulary binary cross-entropy. The effective batch size was 66
+queries. Adam used a learning rate of 0.003 and an epoch decay of 0.99.
+The input, relation, and output dropout rates were 0.2, 0.2, and 0.3, with
+label smoothing set to zero.
+
+Both CPU runs used the same four pinned physical cores and four PyTorch
+threads. The GPU runs used CUDA 13.2 on the same RTX 6000 Ada with no
+concurrent training on that GPU. Timing starts after engine
+startup and splits immediately before logging the final training loss.
+The prediction interval includes constructing the known-positive filter.
+Fast TuckER uses sparse positive labels on both devices and reuses relation
+contractions on CPU. The GPU variant with relation reuse took 19.962 s for
+training and setup, compared with 19.593 s when contracting each query
+independently. The latter also reproduced the baseline GPU ranking metrics.
+
 ## FB15k benchmark
 
 These runs used the full FB15k splits (483,142 train, 50,000 validation, and 59,071 test triples),
@@ -301,7 +324,8 @@ WN18 Fast TransE checkpoint from this table. TripleRE v3 used 600 dimensions,
 and v1 and v2 used 200. These TripleRE runs used the expanded scoring trainer.
 CP-N3 used learning rate 0.1 and N3 weight 0.05. Its
 candidate cap reduced the requested batch size of 100 to 48. AutoSF used the
-WN18 profile. Other settings follow the corresponding model defaults.
+WN18 profile. HittER used its WN18RR training profile on these WN18 splits.
+Other settings follow the corresponding model defaults.
 
 | Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -316,6 +340,8 @@ WN18 profile. Other settings follow the corresponding model defaults.
 | DistMult | 0.78964 | 70.33% | 86.56% | 91.76% | 94.54% |
 | AutoSF (WN18 profile) | 0.77974 | 70.21% | 83.73% | 91.66% | 96.24% |
 | ConvKB | 0.75078 | 63.43% | 85.66% | 92.79% | 94.86% |
+| CompGCN | 0.66788 | 51.91% | 79.13% | 91.77% | 96.20% |
+| CustomizE | 0.60834 | 51.11% | 66.46% | 79.19% | 92.20% |
 | QuatE | 0.57524 | 53.97% | 59.43% | 63.74% | 73.09% |
 | TripleRE v3 | 0.56471 | 33.19% | 77.84% | 91.00% | 96.56% |
 | QuatE Matryoshka | 0.55920 | 51.36% | 58.03% | 64.29% | 75.94% |
@@ -330,5 +356,4 @@ WN18 profile. Other settings follow the corresponding model defaults.
 | Fast TransH (200 dimensions) | 0.07288 | 4.58% | 7.81% | 12.42% | 25.42% |
 | RotatE Matryoshka | 0.06604 | 3.87% | 6.90% | 11.79% | 27.33% |
 | Fast TransR (100 dimensions) | 0.01965 | 0.94% | 1.69% | 4.19% | 10.87% |
-
-HittER, CompGCN, and CustomizE remain pending.
+| HittER (WN18RR profile) | 0.01140 | 0.36% | 1.15% | 2.39% | 7.74% |

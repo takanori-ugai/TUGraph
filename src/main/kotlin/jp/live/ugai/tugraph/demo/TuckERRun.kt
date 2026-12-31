@@ -1,10 +1,12 @@
 package jp.live.ugai.tugraph.demo
 
 import ai.djl.Model
+import ai.djl.ndarray.NDArray
 import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
+import ai.djl.nn.Activation
 import ai.djl.training.DefaultTrainingConfig
 import ai.djl.training.ParameterStore
 import ai.djl.training.loss.Loss
@@ -74,31 +76,48 @@ internal fun runTuckER(
             val config = DefaultTrainingConfig(Loss.l1Loss()).optOptimizer(optimizer).optDevices(arrayOf(manager.device))
             newTrainer(model, config, shape).use { trainer ->
                 repeat(options.epochs) { epoch ->
-                    var lossSum = 0.0
-                    for (batch in targets.shuffled(random).chunked(batchSize)) {
-                        manager.newSubManager().use { scope ->
-                            val ids = LongArray(batch.size * 2)
-                            val labels = FloatArray(batch.size * entities) { settings.labelSmoothing / entities }
-                            for ((row, entry) in batch.withIndex()) {
-                                val (query, tails) = entry
-                                ids[row * 2] = query.first
-                                ids[row * 2 + 1] = query.second
-                                for (tail in tails) labels[row * entities + tail] += 1f - settings.labelSmoothing
-                            }
-                            val queries = scope.create(ids, Shape(batch.size.toLong(), 2))
-                            val target = scope.create(labels, Shape(batch.size.toLong(), data.numEntities))
-                            trainer.newGradientCollector().use { collector ->
-                                trainer.forward(NDList(queries)).use { scores ->
-                                    convEBinaryCrossEntropy(scores.head(), target).use { loss ->
-                                        collector.backward(loss)
-                                        lossSum += loss.getFloat() * batch.size
+                    manager.newSubManager().use { epochScope ->
+                        val lossSum = epochScope.zeros(Shape(), DataType.FLOAT64)
+                        for (batch in targets.shuffled(random).chunked(batchSize)) {
+                            epochScope.newSubManager().use { scope ->
+                                val ids = LongArray(batch.size * 2)
+                                val positive = LongArray(batch.sumOf { it.value.size })
+                                val relationRows = if (manager.device.isGpu) null else LinkedHashMap<Long, Long>()
+                                val relationOffsets = LongArray(batch.size)
+                                var nextPositive = 0
+                                for ((row, entry) in batch.withIndex()) {
+                                    val (query, tails) = entry
+                                    ids[row * 2] = query.first
+                                    ids[row * 2 + 1] = query.second
+                                    if (relationRows != null) {
+                                        relationOffsets[row] = relationRows.getOrPut(query.second) { relationRows.size.toLong() }
+                                    }
+                                    for (tail in tails) positive[nextPositive++] = row.toLong() * entities + tail
+                                }
+                                val queries = scope.create(ids, Shape(batch.size.toLong(), 2))
+                                val inputs = NDList(queries)
+                                if (relationRows != null && relationRows.size < batch.size) {
+                                    inputs.add(scope.create(relationRows.keys.toLongArray()))
+                                    inputs.add(scope.create(relationOffsets))
+                                }
+                                val positiveIndices = scope.create(positive)
+                                trainer.newGradientCollector().use { collector ->
+                                    trainer.forward(inputs).use { scores ->
+                                        tuckERBinaryCrossEntropy(scores.head(), positiveIndices, settings.labelSmoothing).use { loss ->
+                                            collector.backward(loss)
+                                            loss.stopGradient().use { detached ->
+                                                detached.mul(batch.size).use { weighted -> lossSum.addi(weighted) }
+                                            }
+                                        }
                                     }
                                 }
+                                trainer.step()
                             }
-                            trainer.step()
                         }
+                        val loss = lossSum.getDouble() / targets.size
+                        check(loss.isFinite()) { "Non-finite TuckER loss in epoch ${epoch + 1}." }
+                        println("TuckER epoch ${epoch + 1}: loss=$loss")
                     }
-                    println("TuckER epoch ${epoch + 1}: loss=${lossSum / targets.size}")
                     rate *= settings.decay
                 }
             }
@@ -121,3 +140,31 @@ internal fun runTuckER(
         }
     }
 }
+
+/** Exact full-vocabulary BCE with sparse positive labels and a uniform smoothing term. */
+internal fun tuckERBinaryCrossEntropy(
+    logits: NDArray,
+    positiveIndices: NDArray,
+    smoothing: Float,
+): NDArray =
+    Activation.softPlus(logits).use { partition ->
+        logits.flatten().use { flat ->
+            flat.get(positiveIndices).use { observed ->
+                observed.sum().use { sum ->
+                    sum.mul((1f - smoothing) / logits.size()).use { positive ->
+                        partition.mean().use { mean ->
+                            if (smoothing == 0f) {
+                                mean.sub(positive)
+                            } else {
+                                logits.mean().use { average ->
+                                    average.mul(smoothing / logits.shape[1]).use { uniform ->
+                                        mean.sub(positive).use { fit -> fit.sub(uniform) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }

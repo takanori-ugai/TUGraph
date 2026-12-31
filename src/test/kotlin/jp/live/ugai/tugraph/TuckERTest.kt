@@ -9,14 +9,53 @@ import ai.djl.training.ParameterStore
 import jp.live.ugai.tugraph.demo.EvaluationSplit
 import jp.live.ugai.tugraph.demo.TripleLinks
 import jp.live.ugai.tugraph.demo.TuckERRunOptions
+import jp.live.ugai.tugraph.demo.convEBinaryCrossEntropy
 import jp.live.ugai.tugraph.demo.effectiveBatchSize
 import jp.live.ugai.tugraph.demo.rankAllCandidates
+import jp.live.ugai.tugraph.demo.tuckERBinaryCrossEntropy
 import jp.live.ugai.tugraph.train.TripleKey
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class TuckERTest {
+    @Test
+    fun sharedRelationContractionsKeepQueryOrderAndScores() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val shape = Shape(3, 2)
+            val block = TuckER(3, 1, 2, 3)
+            block.initialize(manager, DataType.FLOAT32, shape)
+            val store = ParameterStore(manager, false)
+            val queries = manager.create(longArrayOf(0, 0, 1, 1, 2, 0), shape)
+            val relations = manager.create(longArrayOf(0, 1))
+            val offsets = manager.create(longArrayOf(0, 1, 0))
+            block.forward(store, NDList(queries), false).use { expanded ->
+                block.forward(store, NDList(queries, relations, offsets), false).use { compact ->
+                    assertArrayEquals(expanded.head().toFloatArray(), compact.head().toFloatArray(), 1e-6f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun sparseBinaryCrossEntropyMatchesDenseLabelsWithSmoothing() {
+        NDManager.newBaseManager(Device.cpu()).use { manager ->
+            val logits = manager.create(floatArrayOf(-8f, 1f, 0.3f, 2f, -0.5f, 20f), Shape(2, 3))
+            val positives = manager.create(longArrayOf(1, 3, 5))
+            for (smoothing in listOf(0f, 0.15f)) {
+                val values = FloatArray(6) { smoothing / 3 }
+                for (index in listOf(1, 3, 5)) values[index] += 1f - smoothing
+                manager.create(values, logits.shape).use { labels ->
+                    convEBinaryCrossEntropy(logits, labels).use { dense ->
+                        tuckERBinaryCrossEntropy(logits, positives, smoothing).use { sparse ->
+                            assertEquals(dense.getFloat(), sparse.getFloat(), 1e-6f)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun limitsCandidateAndRelationMatrixMemoryIndependently() {
         val defaults = TuckERRunOptions()

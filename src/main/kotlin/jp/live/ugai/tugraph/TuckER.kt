@@ -81,7 +81,8 @@ class TuckER(
         training: Boolean,
         params: PairList<String, Any>?,
     ): NDList {
-        val query = inputs.singletonOrThrow()
+        require(inputs.size == 1 || inputs.size == 3) { "Expected queries with optional relation IDs and per-query offsets." }
+        val query = inputs.head()
         getOutputShapes(arrayOf(query.shape))
         val batch = query.shape[0]
         val parent = query.manager
@@ -89,12 +90,15 @@ class TuckER(
             val entityTable = parameterStore.getValue(entities, query.device, training)
             val relationTable = parameterStore.getValue(relations, query.device, training)
             val headIds = query.get(NDIndex(":, 0")).also { it.attach(scope) }
-            val relationIds = query.get(NDIndex(":, 1")).also { it.attach(scope) }
+            val relationIds = if (inputs.size == 3) inputs[1] else query.get(NDIndex(":, 1")).also { it.attach(scope) }
             val head = entityTable.get(headIds).also { it.attach(scope) }
             val relation = relationTable.get(relationIds).also { it.attach(scope) }
             val weights = parameterStore.getValue(core, query.device, training)
             val flattened = weights.reshape(relationDimension, entityDimension * entityDimension).also { it.attach(scope) }
-            val matrices = relation.matMul(flattened).reshape(batch, entityDimension, entityDimension)
+            val contracted = relation.matMul(flattened)
+            // Expand before dropout so that queries sharing a relation still get independent masks.
+            val perQuery = if (inputs.size == 3) contracted.get(inputs[2]) else contracted
+            val matrices = perQuery.reshape(batch, entityDimension, entityDimension)
             val normalizedHead = inputNorm.forward(parameterStore, NDList(head), training && batch > 1).head()
             val input = drop(normalizedHead, inputDropout, training).reshape(batch, 1, entityDimension)
             val transformed = input.batchMatMul(drop(matrices, relationDropout, training)).reshape(batch, entityDimension)
