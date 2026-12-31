@@ -57,4 +57,4 @@ See the [CLI and Kotlin API](CLI.md) for options and the [FB15k benchmark](BENCH
 | [RotatE Matryoshka](MODEL_PREDICTION.md#rotate-with-matryoshka-training) | `rotate-matryoshka` | Nested complex coordinates. |
 | QuatE Matryoshka | `quate-matryoshka` | Nested quaternion coordinates. |
 
-[XKE-TRUE](MODEL_PREDICTION.md#xke-true-explanations) and [XKE-PRED](MODEL_PREDICTION.md#xke-pred-explanations) provide separate commands for explaining model predictions.
+[XKE-TRUE](XKE.md#xke-true-explanations) and [XKE-PRED](XKE.md#xke-pred-explanations) provide separate commands for explaining model predictions.
