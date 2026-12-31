@@ -6,6 +6,7 @@ Model-specific training settings apply, including the TransE initialization used
 
 | Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| AdaE (maximum 256 dimensions) | 0.60727 | 52.10% | 65.69% | 76.47% | 90.34% |
 | LineaRE (200 dimensions) | 0.60174 | 49.58% | — | 78.33% | 90.99% |
 | RESCAL | 0.57032 | 46.95% | 62.59% | 76.15% | 92.51% |
 | PairRE | 0.56092 | 43.56% | — | 77.20% | 91.35% |
@@ -33,6 +34,11 @@ Model-specific training settings apply, including the TransE initialization used
 | TransE (FP16 run) | 0.19845 | 10.39% | — | 37.54% | 67.77% |
 | TransR | 0.16252 | 2.59% | — | 39.54% | 67.22% |
 | CustomizE | 0.12275 | 7.40% | 12.66% | 21.45% | 49.13% |
+
+AdaE used DJL 0.41.0 and PyTorch 2.16.0 with CUDA 13.2 on an NVIDIA RTX 6000 Ada.
+It used the first-order bilevel update, one-vs-all cross-entropy, and AdaGrad with
+a learning rate of 0.1. The candidate score cap reduced the requested batch size
+of 1,024 to 267. The picker selected 40 dimensions for all 14,951 entities in this run.
 
 TripleRE v3 uses standalone 600-dimensional entity embeddings. The v1 and v2 runs use 200 dimensions.
 
