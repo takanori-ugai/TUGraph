@@ -6,36 +6,36 @@ A Kotlin/JVM playground for knowledge graph embeddings and deep learning experim
 
 Use the model ID with `RunEmbedding --model` on the command line or with `EmbeddingRunOptions.model` in Kotlin.
 
-| Model | Scoring method | Example main class | Model ID |
-| --- | --- | --- | --- |
-| [TransE](MODEL_PREDICTION.md#transe) | Translation distance | `Test6Kt` (default), `TestTransEKt` (TSV dataset) | `transe` |
-| TransD | Dynamic relation-space projection and translation distance | `TestTransDKt` | `transd` |
-| [TransR](MODEL_PREDICTION.md#transr) | Translation in relation-specific spaces | `TestTransRKt` | `transr` |
-| TransH | Relation-hyperplane translation distance | `TestTransHKt` | `transh` |
-| [ComplEx](MODEL_PREDICTION.md#complex) | Complex-valued similarity | `TestComplExKt` | `complex` |
-| HolE | Circular correlation similarity | `TestHolEKt` | `hole` |
-| [BoxE](MODEL_PREDICTION.md#boxe) | Bumped entity points and head/tail relation boxes | `RunEmbedding` | `boxe` |
-| [RESCAL](MODEL_PREDICTION.md#rescal) | Shared entities and full bilinear relation matrices | `RunEmbedding` | `rescal` |
-| [DistMult](MODEL_PREDICTION.md#distmult) | Bilinear similarity | `TestDistMultKt` | `distmult` |
+| Model | Scoring method | Model ID |
+| --- | --- | --- |
+| [TransE](MODEL_PREDICTION.md#transe) | Translation distance | `transe` |
+| TransD | Dynamic relation-space projection and translation distance | `transd` |
+| [TransR](MODEL_PREDICTION.md#transr) | Translation in relation-specific spaces | `transr` |
+| TransH | Relation-hyperplane translation distance | `transh` |
+| [ComplEx](MODEL_PREDICTION.md#complex) | Complex-valued similarity | `complex` |
+| HolE | Circular correlation similarity | `hole` |
+| [BoxE](MODEL_PREDICTION.md#boxe) | Bumped entity points and head/tail relation boxes | `boxe` |
+| [RESCAL](MODEL_PREDICTION.md#rescal) | Shared entities and full bilinear relation matrices | `rescal` |
+| [DistMult](MODEL_PREDICTION.md#distmult) | Bilinear similarity | `distmult` |
 | DistMult (128 dimensions) | Bilinear similarity | Shared runner | `distmult-128` |
 | [DistMult with Matryoshka training](MODEL_PREDICTION.md#distmult-with-matryoshka-training) | Nested 16-, 32-, 64-, and 128-dimensional embeddings | Shared runner | `distmult-matryoshka` |
-| ConvE | 2D convolution of head and relation embeddings | `TestConvEKt` | `conve` |
-| [PairRE](MODEL_PREDICTION.md#pairre) | Paired relation projections | `RunEmbedding` | `pairre` |
-| [TripleRE](MODEL_PREDICTION.md#triplere) | Relation projections and translation | `RunEmbedding` | `triplere` |
-| [RotatE](MODEL_PREDICTION.md#rotate-link-prediction) | Complex-valued rotation distance | `TestRotatEKt` | `rotate` |
-| ConvKB | Convolution across head, relation, and tail embeddings | `TestConvKBKt` | `convkb` |
-| QuatE | Quaternion-valued similarity | `TestQuatEKt` | `quate` |
-| HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `TestHyperComplExKt` | `hypercomplex` |
-| QuatE with Matryoshka training | Nested quaternion embedding dimensions | `TestMatryoshkaKt` | `quate-matryoshka` |
-| [RotatE with Matryoshka training](MODEL_PREDICTION.md#rotate-with-matryoshka-training) | Nested complex embedding dimensions | `TestMatryoshkaRotatEKt` | `rotate-matryoshka` |
-| [CompGCN](MODEL_PREDICTION.md#compgcn) | Compositional graph convolution with a link prediction decoder | `RunEmbedding` | `compgcn` |
-| [HittER](MODEL_PREDICTION.md#hitter) | Hierarchical Transformers over entity–relation pairs and their graph neighborhoods | `RunEmbedding` | `hitter` |
-| [KGaP](MODEL_PREDICTION.md#kgap) | Graph-conditioned language model log likelihood | `TestKGaP` | `kgap` |
-| [CustomizE](MODEL_PREDICTION.md#customize) | ComplEx similarity with adaptive embedding dimensions | `TestCustomizE` | `customize` |
-| [AutoSF](MODEL_PREDICTION.md#autosf) | Dataset-specific searched bilinear score | `RunEmbedding` | `autosf` |
-| [TuckER](MODEL_PREDICTION.md#tucker) | Tucker decomposition with reciprocal relations and 1-N scoring | `RunEmbedding` | `tucker` |
+| ConvE | 2D convolution of head and relation embeddings | `conve` |
+| [PairRE](MODEL_PREDICTION.md#pairre) | Paired relation projections | `pairre` |
+| [TripleRE](MODEL_PREDICTION.md#triplere) | Relation projections and translation | `triplere` |
+| [RotatE](MODEL_PREDICTION.md#rotate-link-prediction) | Complex-valued rotation distance | `rotate` |
+| ConvKB | Convolution across head, relation, and tail embeddings | `convkb` |
+| QuatE | Quaternion-valued similarity | `quate` |
+| HyperComplEx | Hyperbolic, complex and Euclidean scores combined with relation-specific attention | `hypercomplex` |
+| QuatE with Matryoshka training | Nested quaternion embedding dimensions | `quate-matryoshka` |
+| [RotatE with Matryoshka training](MODEL_PREDICTION.md#rotate-with-matryoshka-training) | Nested complex embedding dimensions | `rotate-matryoshka` |
+| [CompGCN](MODEL_PREDICTION.md#compgcn) | Compositional graph convolution with a link prediction decoder | `compgcn` |
+| [HittER](MODEL_PREDICTION.md#hitter) | Hierarchical Transformers over entity–relation pairs and their graph neighborhoods | `hitter` |
+| [KGaP](MODEL_PREDICTION.md#kgap) | Graph-conditioned language model log likelihood | `kgap` |
+| [CustomizE](MODEL_PREDICTION.md#customize) | ComplEx similarity with adaptive embedding dimensions | `customize` |
+| [AutoSF](MODEL_PREDICTION.md#autosf) | Dataset-specific searched bilinear score | `autosf` |
+| [TuckER](MODEL_PREDICTION.md#tucker) | Tucker decomposition with reciprocal relations and 1-N scoring | `tucker` |
 
-The example main classes are in the `jp.live.ugai.tugraph` package and can be launched with `./gradlew execute -PmainClass=jp.live.ugai.tugraph.<MainClass>`.
+Run a model with `./gradlew run --args="--model <id>"`. The default application entry point is `jp.live.ugai.tugraph.RunEmbedding`.
 
 See the [model prediction guide](MODEL_PREDICTION.md) for model-specific commands and settings, and [XKE explanations](MODEL_PREDICTION.md#xke-true-explanations) for relation-path explanations.
 
@@ -63,8 +63,7 @@ Use `-PpytorchFlavor` to select a build explicitly.
 Run a sample on PyTorch 2.7.1 with CPU execution.
 
 ```sh
-CUDA_VISIBLE_DEVICES="" ./gradlew -PpytorchVersion=2.7.1 -PpytorchFlavor=cpu execute \
-  -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+CUDA_VISIBLE_DEVICES="" ./gradlew -PpytorchVersion=2.7.1 -PpytorchFlavor=cpu run \
   --args="--model distmult --epochs 1 --device cpu"
 ```
 
@@ -74,8 +73,7 @@ GPU 0 and selects it as `gpu:0` inside the process.
 
 ```sh
 nvidia-smi
-CUDA_VISIBLE_DEVICES=0 ./gradlew -PpytorchVersion=2.7.1 -PpytorchFlavor=cu128 execute \
-  -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+CUDA_VISIBLE_DEVICES=0 ./gradlew -PpytorchVersion=2.7.1 -PpytorchFlavor=cu128 run \
   --args="--model lineare --epochs 1 --device gpu:0"
 ```
 
@@ -100,7 +98,7 @@ Compile the Kotlin sources.
 Train TransE with the common CLI on the bundled `data/sample.csv` dataset.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model transe --epochs 10 --device cpu"
 ```
 
@@ -115,14 +113,14 @@ Pass the options as one Gradle `--args` string. Inside the string, use space-sep
 [model table](#models-and-examples). The option pairs can appear in any order.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model rotate --train train.tsv --valid valid.tsv --test test.tsv --device cpu --epochs 10"
 ```
 
 To list the available models and options, run:
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding --args="--help"
+./gradlew run --args="--help"
 ```
 
 ### Common options
@@ -184,7 +182,7 @@ Use `--model-output <path>` with the common training CLI to save the trained mod
 For example, the following command trains ComplEx and writes its checkpoint.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --model-output build/models/complex.params"
 ```
 
@@ -205,7 +203,7 @@ Pass `--model-input <path>` to the common CLI to skip training and run link pred
 evaluation with the saved weights.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model complex --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --model-input build/models/complex.params"
 ```
 
@@ -260,7 +258,7 @@ Kotlin applications compiled against an earlier TUGraph JAR should be rebuilt wi
 The embedding models consume triples in `(head, relation, tail)` order, using non-negative integer IDs for entities and relations.
 
 - [data/sample.csv](data/sample.csv) is the headerless CSV dataset used by most model demos. `CsvToNdarray` reads it as an array of shape `(number of triples, 3)`.
-- [data/ex/train2id-hrt.txt](data/ex/train2id-hrt.txt) is the dataset used by `TestTransEKt`. `TsvToNdarray` reads whitespace-separated triples in the same order and skips an optional single-integer count header by default.
+- [data/ex/train2id-hrt.txt](data/ex/train2id-hrt.txt) can be passed to `RunEmbedding` with `--model transe --train data/ex/train2id-hrt.txt --format tsv`. `TsvToNdarray` reads whitespace-separated triples in the same order and skips an optional single-integer count header by default.
 - `data/ex/` also contains entity and relation ID mappings and the original `train2id.txt`. The `train2id.txt` files use head, tail, relation order and must be reordered before passing them to the triple readers.
 
 Example CSV rows

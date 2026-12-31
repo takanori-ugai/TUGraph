@@ -530,69 +530,66 @@ class SharedEmbeddingCliTest {
         assertTrue(raw.contains("test raw tail {MRR="), raw)
         assertTrue(Files.size(output) > "previous export".length)
 
-        val legacyOutput = directory.resolve("legacy.params")
-        val filtered =
-            capture {
-                TestKGaP.main(
-                    splits +
-                        arrayOf(
-                            entities.toString(),
-                            relations.toString(),
-                            bundle.toString(),
-                            legacyOutput.toString(),
-                            "2",
-                            "1",
-                            "1",
-                            "2",
-                            "4",
-                            "1",
-                            "conve",
-                        ),
-                )
-            }
-        assertTrue(filtered.contains("Test {MRR="), filtered)
-        assertTrue(Files.size(legacyOutput) > 0)
+        val promptOutput = directory.resolve("prompt.params")
+        val testOnlyArgs =
+            args.copyOf().also { it[it.indexOf("--rank") + 1] = "filtered" } + arrayOf("--test-only", "true")
+        val filtered = capture { RunEmbedding.main(testOnlyArgs + arrayOf("--output", promptOutput.toString())) }
+        assertTrue(filtered.contains("test filtered head {MRR="), filtered)
+        assertTrue(!filtered.contains("valid filtered"), filtered)
+        assertTrue(Files.size(promptOutput) > 0)
 
         val exportFailure =
             capture {
                 assertThrows(IOException::class.java) {
-                    TestKGaP.main(
-                        splits +
-                            arrayOf(
-                                entities.toString(),
-                                relations.toString(),
-                                bundle.toString(),
-                                directory.toString(),
-                                "2",
-                                "1",
-                                "1",
-                                "2",
-                                "4",
-                                "1",
-                                "transe",
-                            ),
-                    )
+                    RunEmbedding.main(testOnlyArgs + arrayOf("--output", directory.toString()))
                 }
             }
-        assertTrue(exportFailure.contains("Test {MRR="), exportFailure)
+        assertTrue(exportFailure.contains("test filtered head {MRR="), exportFailure)
         Files.list(directory).use { paths ->
             assertTrue(paths.noneMatch { it.fileName.toString().startsWith(".kgap-") })
         }
     }
 
     @Test
-    fun positionalCliUsesSharedTrainingAndResults(
+    fun commonCliPreservesCustomizEAndRotatESettings(
         @TempDir directory: Path,
     ) {
-        val splits = splits(directory)
-        val customize = capture { TestCustomizE.main(splits + arrayOf("1", "2,4", "2")) }
-        assertTrue(customize.contains("Valid {MRR="), customize)
-        assertTrue(customize.contains("Test {MRR="), customize)
+        val (train, valid, test) = splits(directory)
+        val data = arrayOf("--train", train, "--valid", valid, "--test", test, "--device", "cpu")
+        val customize =
+            capture {
+                RunEmbedding.main(data + arrayOf("--model", "customize", "--epochs", "1", "--dimensions", "2,4", "--batch-size", "2"))
+            }
+        assertTrue(customize.contains("valid filtered head {MRR="), customize)
+        assertTrue(customize.contains("test filtered tail {MRR="), customize)
         assertTrue(customize.contains("Selected dimensions"), customize)
 
-        val rotate = capture { runRotatEDemo(splits + arrayOf("2", "4", "12", "1", "4", "2", "0.001")) }
+        val rotate =
+            capture {
+                RunEmbedding.main(
+                    data +
+                        arrayOf(
+                            "--model",
+                            "rotate",
+                            "--epochs",
+                            "2",
+                            "--embedding-dim",
+                            "4",
+                            "--gamma",
+                            "12",
+                            "--temperature",
+                            "1",
+                            "--negatives",
+                            "4",
+                            "--batch-size",
+                            "2",
+                            "--learning-rate",
+                            "0.001",
+                        ),
+                )
+            }
         assertTrue(rotate.contains("Validation epoch 2 filtered MRR"), rotate)
-        assertTrue(rotate.contains("Test filtered overall {MR="), rotate)
+        assertTrue(rotate.lineSequence().any { it.startsWith("test filtered head ") && "MR=" in it }, rotate)
     }
 
     @Test

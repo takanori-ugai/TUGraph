@@ -24,14 +24,31 @@ class ComplExDemoTest {
         PrintStream(buffer, true, Charsets.UTF_8).use { captured ->
             try {
                 System.setOut(captured)
-                runComplExDemo(arrayOf(train.toString(), valid.toString(), test.toString()))
+                val checkpoint = splits.resolve("model.params").toString()
+                val args =
+                    arrayOf(
+                        "--model",
+                        "complex",
+                        "--train",
+                        train.toString(),
+                        "--valid",
+                        valid.toString(),
+                        "--test",
+                        test.toString(),
+                        "--epochs",
+                        "2",
+                        "--device",
+                        "cpu",
+                    )
+                RunEmbedding.main(args + arrayOf("--model-output", checkpoint) + arrayOf("--validation-interval", "1"))
+                RunEmbedding.main(args + arrayOf("--model-input", checkpoint, "--rank", "raw"))
             } finally {
                 System.setOut(original)
             }
         }
         val output = buffer.toString(Charsets.UTF_8)
-        assertTrue(output.lineSequence().any { it.startsWith("Raw ") && it.contains("MRR") }, output)
-        assertTrue(output.lineSequence().any { it.startsWith("Filtered ") && it.contains("MRR") }, output)
+        assertTrue(output.lineSequence().any { it.startsWith("test raw ") && it.contains("MRR") }, output)
+        assertTrue(output.lineSequence().any { it.startsWith("test filtered ") && it.contains("MRR") }, output)
         assertTrue(output.contains("Restored ComplEx epoch "), output)
     }
 }

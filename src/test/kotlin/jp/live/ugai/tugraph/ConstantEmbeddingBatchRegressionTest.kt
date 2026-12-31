@@ -43,8 +43,7 @@ class ConstantEmbeddingBatchRegressionTest {
     }
 
     @Test
-    fun runsMigratedExamples() {
+    fun runsConstantEmbeddingExample() {
         Class.forName("jp.live.ugai.tugraph.ConstantEmbedding2Kt").getMethod("main").invoke(null)
-        Class.forName("jp.live.ugai.tugraph.TransformerEncoderExampleKt").getMethod("main").invoke(null)
     }
 }

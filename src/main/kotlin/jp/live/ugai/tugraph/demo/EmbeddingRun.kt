@@ -2,8 +2,8 @@ package jp.live.ugai.tugraph.demo
 
 import ai.djl.Device
 import ai.djl.Model
-import ai.djl.ndarray.NDList
 import ai.djl.ndarray.NDManager
+import ai.djl.ndarray.index.NDIndex
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.nn.Block
@@ -26,11 +26,14 @@ import jp.live.ugai.tugraph.RotatEMatryoshkaOptions
 import jp.live.ugai.tugraph.TRIPLE
 import jp.live.ugai.tugraph.TransD
 import jp.live.ugai.tugraph.TransE
+import jp.live.ugai.tugraph.TransR
 import jp.live.ugai.tugraph.TripleRE
 import jp.live.ugai.tugraph.TsvToNdarray
 import jp.live.ugai.tugraph.eval.NonFiniteRankingScore
+import jp.live.ugai.tugraph.eval.ResultEvalComplEx
 import jp.live.ugai.tugraph.eval.ResultEvalRotatE
 import jp.live.ugai.tugraph.eval.TriplePredictor
+import jp.live.ugai.tugraph.initializePaperTransR
 import jp.live.ugai.tugraph.train.ComplExTrainer
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import jp.live.ugai.tugraph.train.TripleKey
@@ -68,6 +71,10 @@ data class EmbeddingRunOptions(
     val cpN3: CpN3RunOptions? = null,
     val modelOutput: Path? = null,
     val modelInput: Path? = null,
+    val rotate: RotatERunSettings? = null,
+    val complexValidationInterval: Int? = null,
+    val kgapTestOnly: Boolean = false,
+    val transrPaper: Boolean = false,
 )
 
 /** Settings that control LineaRE model size and negative batches. */
@@ -81,14 +88,20 @@ data class LineaRERunOptions(
     }
 }
 
-internal data class RotatERunSettings(
-    val dimensions: Long,
-    val gamma: Float,
-    val temperature: Float,
-    val negatives: Int,
-    val batchSize: Int,
-    val learningRate: Float,
-)
+/** Optional RotatE architecture and optimizer settings. */
+data class RotatERunSettings(
+    val dimensions: Long = DIMENSION,
+    val gamma: Float = 12f,
+    val temperature: Float = 1f,
+    val negatives: Int = 256,
+    val batchSize: Int = 512,
+    val learningRate: Float = 0.0001f,
+) {
+    init {
+        require(dimensions > 0 && negatives > 0 && batchSize > 0)
+        require(listOf(gamma, temperature, learningRate).all { it.isFinite() && it > 0f })
+    }
+}
 
 enum class EvaluationSplit { TRAIN, VALID, TEST }
 
@@ -145,10 +158,7 @@ fun runEmbedding(options: EmbeddingRunOptions): List<LinkPredictionResult> = run
 
 internal fun runEmbedding(
     options: EmbeddingRunOptions,
-    rotateSettings: RotatERunSettings? = null,
     reportTraining: Boolean = false,
-    onExampleScore: ((Float) -> Unit)? = null,
-    kgapTestOnly: Boolean = false,
     onKGaPResult: (LinkPredictionResult) -> Unit = {},
     onCustomizEDimensions: (Map<Int, Int>) -> Unit = {},
     teacherInput: Path? = null,
@@ -179,8 +189,19 @@ internal fun runEmbedding(
     require(options.rescal == null || modelName == "rescal") { "RESCAL options require model rescal." }
     require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
+    val rotateSettings = options.rotate
+    require(rotateSettings == null || modelName == "rotate") { "RotatE settings require model rotate." }
+    val complexInterval = options.complexValidationInterval
+    require(complexInterval == null || (modelName == "complex" && options.valid != null && complexInterval in 1..options.epochs)) {
+        "ComplEx validation requires a validation split and an interval between 1 and the epoch limit."
+    }
+    require(!options.kgapTestOnly || modelName == "kgap") { "Test-only mode requires model kgap." }
     require(options.lineare == null || modelName == "lineare") { "LineaRE options require model lineare." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
+    require(
+        !options.transrPaper ||
+            (modelName == "transr" && options.valid != null && options.test != null && options.modelInput == null && teacherInput == null),
+    ) { "TransR paper training requires model transr, validation and test splits, and training from scratch." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
         (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
@@ -192,7 +213,7 @@ internal fun runEmbedding(
             )
         when (modelName) {
             "kgap" -> {
-                return@use runKGaP(manager, data, options, kgapTestOnly, onKGaPResult)
+                return@use runKGaP(manager, data, options, options.kgapTestOnly, onKGaPResult)
             }
 
             "customize" -> {
@@ -249,7 +270,9 @@ internal fun runEmbedding(
             }
         }
         val block =
-            if (modelName == "rotate-matryoshka") {
+            if (options.transrPaper) {
+                TransR(data.numEntities, data.numRelations, 50)
+            } else if (modelName == "rotate-matryoshka") {
                 RotatE(data.numEntities, data.numRelations, DIMENSION, matryoshka = options.rotateMatryoshka ?: RotatEMatryoshkaOptions())
             } else if (rotateSettings == null) {
                 val lineare = options.lineare
@@ -259,7 +282,6 @@ internal fun runEmbedding(
                     createEmbeddingBlock(modelName, data.numEntities, data.numRelations)
                 }
             } else {
-                require(modelName == "rotate" && rotateSettings.learningRate.isFinite() && rotateSettings.learningRate > 0f)
                 RotatE(
                     data.numEntities,
                     data.numRelations,
@@ -289,14 +311,24 @@ internal fun runEmbedding(
                     )
                 trainConvE(model, block, training, manager, options.epochs, options.seed?.let(::Random) ?: Random.Default)
             } else if (block is ComplEx) {
-                trainComplEx(model, block, data.train, manager, options.epochs)
+                trainComplEx(model, block, data, manager, options.epochs, complexInterval)
             } else {
-                val batchSize = (block as? RotatE)?.batchSize ?: (block as? BoxE)?.batchSize ?: (block as? LineaRE)?.batchSize ?: BATCH_SIZE
+                val batchSize =
+                    if (options.transrPaper) {
+                        4800
+                    } else {
+                        (block as? RotatE)?.batchSize ?: (block as? BoxE)?.batchSize ?: (block as? LineaRE)?.batchSize ?: BATCH_SIZE
+                    }
                 val shape = Shape(batchSize.toLong(), TRIPLE)
                 val optimizer =
-                    rotateSettings?.let { Optimizer.adam().optLearningRateTracker(Tracker.fixed(it.learningRate)).build() }
-                        ?: embeddingOptimizer(block)
+                    if (options.transrPaper) {
+                        Optimizer.sgd().setLearningRateTracker(Tracker.fixed(0.001f)).build()
+                    } else {
+                        rotateSettings?.let { Optimizer.adam().optLearningRateTracker(Tracker.fixed(it.learningRate)).build() }
+                            ?: embeddingOptimizer(block)
+                    }
                 block.initialize(manager, DataType.FLOAT32, shape)
+                if (options.transrPaper && block is TransR) initializePaperTransR(manager, data, block)
                 if (block is TransD) options.transdInitTransE?.let { loadTransECheckpoint(manager, block, it, data.train.inputList) }
                 val config =
                     DefaultTrainingConfig(Loss.l1Loss())
@@ -340,11 +372,6 @@ internal fun runEmbedding(
                     evaluateTeacher(manager, data, predictor, higherIsBetter, block)
                     return@predict emptyList<LinkPredictionResult>()
                 }
-                onExampleScore?.let { report ->
-                    manager.create(data.train.inputList.first()).use { example ->
-                        predictor.predict(NDList(example)).use { report(it.singletonOrThrow().toFloatArray()[0]) }
-                    }
-                }
                 val splits =
                     if (reportTraining) listOf(EvaluationSplit.TRAIN to data.train) else data.evaluationSplits()
                 if (block is DistMult && modelName == "distmult-matryoshka") {
@@ -369,6 +396,10 @@ internal fun runEmbedding(
                             }
                         println("Matryoshka evaluation totalDim=$dimension seconds=${(System.nanoTime() - evaluationStarted) / 1e9}")
                         results
+                    }
+                } else if (options.transrPaper) {
+                    listOf(false, true).flatMap { filtered ->
+                        evaluateEmbeddingSplits(model, manager, predictor, data, splits, options.copy(filtered = filtered))
                     }
                 } else {
                     evaluateEmbeddingSplits(model, manager, predictor, data, splits, options)
@@ -418,11 +449,12 @@ private fun trainRotatE(
 private fun trainComplEx(
     model: Model,
     block: ComplEx,
-    data: TriplesInfo,
+    data: EmbeddingDataset,
     manager: NDManager,
     epochs: Int,
+    validationInterval: Int?,
 ) {
-    val batchSize = maxOf(1, data.numTriples / 100)
+    val batchSize = maxOf(1, data.train.numTriples / 100)
     val shape = Shape(batchSize.toLong(), TRIPLE)
     block.initialize(manager, DataType.FLOAT32, shape)
     val config =
@@ -430,7 +462,58 @@ private fun trainComplEx(
             .optOptimizer(embeddingOptimizer(block))
             .optDevices(arrayOf(manager.device))
     newTrainer(model, config, shape).use { trainer ->
-        val loop = ComplExTrainer(block, trainer, data.inputList, batchSize)
-        repeat(epochs) { loop.trainEpoch(manager) }
+        val loop = ComplExTrainer(block, trainer, data.train.inputList, batchSize)
+        if (validationInterval == null) {
+            repeat(epochs) { loop.trainEpoch(manager) }
+        } else {
+            trainComplExWithValidation(manager, model, block, data, loop, epochs, validationInterval)
+        }
+    }
+}
+
+private fun trainComplExWithValidation(
+    manager: NDManager,
+    model: Model,
+    block: ComplEx,
+    data: EmbeddingDataset,
+    loop: ComplExTrainer,
+    epochs: Int,
+    interval: Int,
+) {
+    val validation = checkNotNull(data.valid)
+    val entities = block.getEntities()
+    val relations = block.getEdges()
+    val allRows = NDIndex(":")
+    manager.newSubManager().use { snapshots ->
+        val bestEntities = entities.duplicate().also { it.attach(snapshots) }
+        val bestRelations = relations.duplicate().also { it.attach(snapshots) }
+        var bestMrr = Double.NEGATIVE_INFINITY
+        var bestEpoch = 0
+        TriplePredictor(model).use { predictor ->
+            for (epoch in 1..epochs) {
+                loop.trainEpoch(manager)
+                if (epoch % interval != 0) continue
+                val mrr =
+                    ResultEvalComplEx(
+                        validation.inputList,
+                        snapshots.newSubManager(),
+                        predictor,
+                        block.numEnt,
+                        block,
+                        filtered = true,
+                        knownTriples = data.knownTriples,
+                        checkFiniteScores = true,
+                    ).use { it.complExMetrics().getValue("MRR") }
+                println("Epoch $epoch filtered validation MRR $mrr")
+                if (mrr <= bestMrr) break
+                bestMrr = mrr
+                bestEpoch = epoch
+                bestEntities.set(allRows, entities)
+                bestRelations.set(allRows, relations)
+            }
+        }
+        entities.set(allRows, bestEntities)
+        relations.set(allRows, bestRelations)
+        println("Restored ComplEx epoch $bestEpoch with filtered validation MRR $bestMrr")
     }
 }

@@ -77,7 +77,7 @@ dependencies {
 }
 
 application {
-    mainClass.set("jp.live.ugai.tugraph.Test6Kt")
+    mainClass.set("jp.live.ugai.tugraph.RunEmbedding")
     applicationDefaultJvmArgs = listOf("-DPYTORCH_VERSION=$pytorchVersion", "-DPYTORCH_FLAVOR=$pytorchFlavor")
 }
 

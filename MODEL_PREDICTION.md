@@ -15,7 +15,7 @@ supports L1 distance and self-adversarial weighting through a positive temperatu
 Run the TransR FB15k link-prediction configuration with three TSV splits sharing the same entity and relation IDs.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestTransRKt --args='train.tsv valid.tsv test.tsv'
+./gradlew run --args='--model transr --train train.tsv --valid valid.tsv --test test.tsv --transr-paper true --epochs 500'
 ```
 
 TransR starts from TransE embeddings selected on the validation split and initializes its relation matrices as identities. It trains for 500 epochs with 50 dimensions, learning rate 0.001, batch size 4,800, L1 distance, margin 1, and Bernoulli corruption. Entity, relation, and projected entity vectors are constrained to the unit L2 ball. Test output includes raw and filtered mean rank and Hits@10, with filtering based on all three splits.
@@ -25,7 +25,7 @@ TransR starts from TransE embeddings selected on the validation split and initia
 Run ComplEx with the authors' FB15k configuration by passing three TSV splits with a shared entity and relation ID mapping.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestComplExKt --args='train.tsv valid.tsv test.tsv'
+./gradlew run --args='--model complex --train train.tsv --valid valid.tsv --test test.tsv --epochs 1000 --validation-interval 50'
 ```
 
 This configuration uses 200 complex dimensions, standard normal initialization, AdaGrad with initial learning rate 0.5, and roughly 100 randomly sampled minibatches per epoch. Each positive is paired with 10 uniformly generated head or tail corruptions. The objective averages logistic loss across all triples and uses batch-local L2 regularization with weight 0.01. Validation checks filtered MRR every 50 epochs for at most 1,000 epochs and restores the best embeddings after the first check without improvement. Test output includes raw and filtered MRR and Hits@1, Hits@3, and Hits@10.
@@ -35,7 +35,7 @@ This configuration uses 200 complex dimensions, standard normal initialization, 
 To enable TransE early stopping, pass separate training and validation TSV files with a shared ID mapping.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestTransEKt --args='train.tsv valid.tsv'
+./gradlew run --args='--model transe --train train.tsv --valid valid.tsv --epochs 1000 --rank raw'
 ```
 
 This mode checks raw mean head/tail rank on the validation file every 5 epochs, stops after 5 checks without improvement, and restores the embeddings with the lowest validation mean rank. Training is capped at 1,000 epochs. The original TransE paper specifies the metric and cap. The check interval and patience are implementation defaults.
@@ -45,10 +45,10 @@ This mode checks raw mean head/tail rank on the validation file every 5 epochs, 
 To run the DistMult FB15k protocol, provide three disjoint TSV splits in head, relation, tail order using the same ID mapping for all splits.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestDistMultKt --args="train.tsv valid.tsv test.tsv"
+./gradlew run --args="--model distmult --train train.tsv --valid valid.tsv --test test.tsv --epochs 100"
 ```
 
-This run uses 100 dimensions, 100 epochs, 10 mini-batches per epoch and AdaGrad with an initial learning rate of 0.1. It reports raw and filtered test MRR and Hits@10 averaged across head and tail prediction. Filtered evaluation uses known facts from all three splits.
+This run uses 100 dimensions, 100 epochs, 10 mini-batches per epoch and AdaGrad with an initial learning rate of 0.1. The CLI reports head and tail ranks separately. It uses filtered evaluation by default and accepts `--rank raw`.  Filtered evaluation uses known facts from all three splits.
 
 ### DistMult with Matryoshka training
 
@@ -61,8 +61,8 @@ three disjoint TSV files containing `head relation tail` IDs. Use the same
 dense, zero-based entity and relation mappings in all splits.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.TestRotatEKt \
-  --args="train.tsv valid.tsv test.tsv 30 500 12 1.0 256 512 0.0001"
+./gradlew run \
+  --args="--model rotate --train train.tsv --valid valid.tsv --test test.tsv --epochs 30 --embedding-dim 500 --gamma 12 --temperature 1.0 --negatives 256 --batch-size 512 --learning-rate 0.0001"
 ```
 
 The optional arguments are epochs, complex dimensions, score margin,
@@ -78,7 +78,7 @@ Use the common runner to evaluate both the 100- and 200-complex-coordinate embed
 The CLI prints corresponding total dimensions of 200 and 400. Validation checkpoint selection uses the full width.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model rotate-matryoshka --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42 --mrl-eval-prefix true"
 ```
 
@@ -93,7 +93,7 @@ Each training query uses a full softmax over entities and a batch-mean N3 penalt
 Head prediction uses the inverse relation. Evaluation uses the final training epoch.
 
 ```bash
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model cp-n3 --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --seed 42"
 ```
 
@@ -110,7 +110,7 @@ default margin, sampling temperature, and softplus beta are 15, 1, and 1.25. See
 [LineaRE paper](https://arxiv.org/abs/2004.10037).
 
 ```bash
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model lineare --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20"
 ```
 
@@ -125,7 +125,7 @@ The default ADD composition can be changed to MUL or RNN. RNN follows the releas
 linear recurrence initialized to addition.
 
 ```bash
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model ptranse --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20 --seed 42"
 ```
 
@@ -219,7 +219,7 @@ and all of its shards. Include `tokenizer_config.json` when the decoder defines
 its special tokens there. The runner loads these files directly.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model kgap --train train.tsv --valid valid.tsv --test test.tsv --entities entities.tsv --relations relations.tsv --bundle backbones --model-output build/kgap/model.params"
 ```
 
@@ -261,8 +261,7 @@ for graph training and `--epochs` for prompt training. Use `--graph-batch-size`
 to tune DKGL independently. It defaults to `--batch-size`, which also controls
 prompt training, text encoding, and evaluation. Set `KGaPRunOptions.graphBatchSize`
 for the same override from Kotlin. The shared Kotlin API
-takes these settings through `EmbeddingRunOptions.kgap`. The positional
-`TestKGaP` command also calls the shared runner.
+takes these settings through `EmbeddingRunOptions.kgap`. Use `--test-only true` to rank only the test split. To reuse a saved checkpoint and skip training, also pass `--model-input <path>`.
 
 DKGL uses training triples, their inverses, and self-loops. Its loss weights
 observed links and detached top-1% confidence targets equally. Stage two
@@ -284,7 +283,7 @@ circular correlation and a ConvE decoder. From Kotlin, use
 a TransE or DistMult decoder, additional graph layers, or relation bases.
 
 ```bash
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model compgcn --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0"
 ```
 
@@ -312,7 +311,7 @@ embedding table with link prediction. HittER masks the target edge in training n
 facts to construct context.
 
 ```bash
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model hitter --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --device gpu:0"
 ```
 
@@ -343,7 +342,7 @@ It trains the selector and the ComplEx parameters on separate splits of each shu
 The outer update uses the paper's one-step approximation with a central finite difference for the mixed derivative.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model customize --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --dimensions 64,128,256,512,768 --batch-size 512"
 ```
 
@@ -371,7 +370,7 @@ val rankings = runEmbedding(
 
 The shared loader accepts zero-based triples in head, relation, tail order.
 The Kotlin API takes dimensions and batch size through `EmbeddingRunOptions.customize`.
-The positional `TestCustomizE` command also calls the shared runner and prints the selected dimension histogram.
+The CLI prints the selected dimension histogram.
 The candidate embedding tables remain dense during optimization. The example uses the repository's DenseAdagrad optimizer.
 
 ## PairRE
@@ -386,7 +385,7 @@ individual triples, and partial batches can change its processed row count. Trai
 and full-entity ranking over the selected splits.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model pairre --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
 ```
 
@@ -402,7 +401,7 @@ uniform negative sampling with replacement, detached self-adversarial weights, a
 The common runner uses an epoch budget, a fixed Adam learning rate, and full-entity ranking over the selected splits.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model triplere --triplere-variant v2 --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
 ```
 
@@ -416,7 +415,7 @@ with `--autosf-profile`. Available profiles are `fb15k` (default), `fb15k-237`, 
 Training uses full-entity softmax for both head and tail prediction, AdaGrad, and entity norm clipping.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model autosf --autosf-profile fb15k --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
 ```
 
@@ -430,7 +429,7 @@ to override the profile's batch size. Kotlin callers can set `EmbeddingRunOption
 The common runner reports head and tail MRR and Hits@1/3/10/100.
 
 ```sh
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model tucker --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
 ```
 
@@ -453,7 +452,7 @@ full matrix for each relation. The runner uses Adagrad and full-vocabulary
 conditional cross-entropy. It trains both head and tail prediction by default.
 
 ```bash
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+./gradlew run \
   --args="--model rescal --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
 ```
 

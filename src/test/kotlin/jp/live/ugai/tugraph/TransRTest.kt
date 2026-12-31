@@ -10,6 +10,8 @@ import ai.djl.training.Trainer
 import ai.djl.training.listener.TrainingListenerAdapter
 import ai.djl.training.loss.Loss
 import ai.djl.translate.NoopTranslator
+import jp.live.ugai.tugraph.demo.EmbeddingDataset
+import jp.live.ugai.tugraph.demo.buildTriplesInfo
 import jp.live.ugai.tugraph.eval.ResultEvalTransR
 import jp.live.ugai.tugraph.train.EmbeddingTrainer
 import org.junit.jupiter.api.AfterEach
@@ -120,15 +122,15 @@ class TransRTest {
 
     @Test
     fun rejectsTestTriplesFromTrainingOrValidation() {
-        val training = listOf(longArrayOf(0, 0, 1))
-        val validation = listOf(longArrayOf(1, 0, 2))
-        assertThrows(IllegalArgumentException::class.java) {
-            requireDisjointTransRSplits(training, validation, listOf(training.single().copyOf()))
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            requireDisjointTransRSplits(training, validation, listOf(validation.single().copyOf()))
-        }
-        requireDisjointTransRSplits(training, validation, listOf(longArrayOf(0, 0, 2)))
+        fun split(
+            head: Long,
+            tail: Long,
+        ) = buildTriplesInfo(manager.create(longArrayOf(head, 0, tail), Shape(1, TRIPLE)))
+        val training = split(0, 1)
+        val validation = split(1, 2)
+        assertThrows(IllegalArgumentException::class.java) { EmbeddingDataset(training, validation, split(0, 1)) }
+        assertThrows(IllegalArgumentException::class.java) { EmbeddingDataset(training, validation, split(1, 2)) }
+        EmbeddingDataset(training, validation, split(0, 2))
     }
 
     @Test
