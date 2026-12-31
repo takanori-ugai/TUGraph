@@ -23,13 +23,27 @@ class TransEDemoTest {
         PrintStream(buffer, true, Charsets.UTF_8).use { captured ->
             try {
                 System.setOut(captured)
-                runTransEDemo(arrayOf(train.toString(), valid.toString()))
+                RunEmbedding.main(
+                    arrayOf(
+                        "--model",
+                        "transe",
+                        "--train",
+                        train.toString(),
+                        "--valid",
+                        valid.toString(),
+                        "--epochs",
+                        "1",
+                        "--rank",
+                        "raw",
+                        "--device",
+                        "cpu",
+                    ),
+                )
             } finally {
                 System.setOut(original)
             }
         }
         val output = buffer.toString(Charsets.UTF_8)
-        assertTrue(output.contains("Example training triple score: "), output)
-        assertTrue(output.lineSequence().count { it.startsWith("MRR : ") } == 2, output)
+        assertTrue(output.lineSequence().count { it.startsWith("valid raw ") && "MRR" in it } == 2, output)
     }
 }

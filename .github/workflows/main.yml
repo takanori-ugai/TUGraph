@@ -69,6 +69,5 @@ jobs:
         env:
           CUDA_VISIBLE_DEVICES: ''
         run: |
-          ./gradlew -PpytorchVersion=2.16.0 -PpytorchFlavor=cpu test execute \
-            -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
+          ./gradlew -PpytorchVersion=2.16.0 -PpytorchFlavor=cpu test run \
             --args="--model distmult --epochs 1 --device cpu"

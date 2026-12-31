@@ -24,14 +24,31 @@ class TransRDemoTest {
         PrintStream(buffer, true, Charsets.UTF_8).use { captured ->
             try {
                 System.setOut(captured)
-                runTransRDemo(arrayOf(train.toString(), valid.toString(), test.toString()))
+                RunEmbedding.main(
+                    arrayOf(
+                        "--model",
+                        "transr",
+                        "--train",
+                        train.toString(),
+                        "--valid",
+                        valid.toString(),
+                        "--test",
+                        test.toString(),
+                        "--transr-paper",
+                        "true",
+                        "--epochs",
+                        "2",
+                        "--device",
+                        "cpu",
+                    ),
+                )
             } finally {
                 System.setOut(original)
             }
         }
         val output = buffer.toString(Charsets.UTF_8)
         assertTrue(output.contains("TransR pretraining checkpoint: "), output)
-        assertTrue(output.lineSequence().any { it.startsWith("Raw ") && it.contains("MR") }, output)
-        assertTrue(output.lineSequence().any { it.startsWith("Filtered ") && it.contains("MR") }, output)
+        assertTrue(output.lineSequence().any { it.startsWith("test raw ") && it.contains("MR") }, output)
+        assertTrue(output.lineSequence().any { it.startsWith("test filtered ") && it.contains("MR") }, output)
     }
 }

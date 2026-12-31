@@ -8,8 +8,10 @@ import jp.live.ugai.tugraph.demo.EmbeddingRunOptions
 import jp.live.ugai.tugraph.demo.HittERRunOptions
 import jp.live.ugai.tugraph.demo.KGaPRunOptions
 import jp.live.ugai.tugraph.demo.LineaRERunOptions
+import jp.live.ugai.tugraph.demo.LinkPredictionResult
 import jp.live.ugai.tugraph.demo.PTransERunOptions
 import jp.live.ugai.tugraph.demo.RelationProjectionRunOptions
+import jp.live.ugai.tugraph.demo.RotatERunSettings
 import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.TripleRERunOptions
 import jp.live.ugai.tugraph.demo.embeddingModels
@@ -31,9 +33,15 @@ object RunEmbedding {
             println(
                 "KGaP: --entities <path> --relations <path> --bundle <dir> " +
                     "[--graph-epochs 15] [--graph-batch-size <n>] [--clusters 2] [--batch-size 8] [--width 200] " +
-                    "[--prefix-length 10] [--graph-scorer conve|transe]. --epochs controls prompt training.",
+                    "[--prefix-length 10] [--graph-scorer conve|transe] [--test-only true|false]. --epochs controls prompt training.",
             )
             println("CP-N3: [--embedding-rank 200] [--batch-size 100] [--learning-rate 0.1] [--n3-weight 0.05]")
+            println("TransR: [--transr-paper true|false]")
+            println("ComplEx: [--validation-interval <epochs>]")
+            println(
+                "RotatE: [--embedding-dim 200] [--gamma 12] [--temperature 1] " +
+                    "[--negatives 256] [--batch-size 512] [--learning-rate 0.0001]",
+            )
             println("RotatE Matryoshka: [--mrl-reuse-scores true|false] [--mrl-eval-prefix true|false]")
             println("PairRE: [--pairre-dimension <n>] [--batch-size <n>]. --epochs sets an optimizer update budget.")
             println("TripleRE: [--triplere-variant v1|v2|v3] [--triplere-dimension <n>] [--batch-size <n>]")
@@ -47,13 +55,18 @@ object RunEmbedding {
             return
         }
         val options = parseEmbeddingOptions(args)
-        for (result in runEmbedding(options)) {
-            val rank = if (result.filtered) "filtered" else "raw"
-            val split = result.split.name.lowercase()
-            val dimension = result.totalEmbeddingDimension?.let { " totalDim=$it" }.orEmpty()
-            println("$split $rank head$dimension ${result.head}")
-            println("$split $rank tail$dimension ${result.tail}")
-        }
+        var dimensions = emptyMap<Int, Int>()
+        val results = runEmbedding(options, onKGaPResult = ::printRanking, onCustomizEDimensions = { dimensions = it })
+        if (options.kgap == null) results.forEach(::printRanking)
+        if (dimensions.isNotEmpty()) println("Selected dimensions $dimensions")
+    }
+
+    private fun printRanking(result: LinkPredictionResult) {
+        val rank = if (result.filtered) "filtered" else "raw"
+        val split = result.split.name.lowercase()
+        val dimension = result.totalEmbeddingDimension?.let { " totalDim=$it" }.orEmpty()
+        println("$split $rank head$dimension ${result.head}")
+        println("$split $rank tail$dimension ${result.tail}")
     }
 }
 
@@ -86,18 +99,22 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--width",
             "--prefix-length",
             "--graph-scorer",
+            "--test-only",
         )
     val customizEOnly = setOf("--dimensions")
     val ptranseOnly = setOf("--ptranse-composition", "--embedding-dim", "--batch-size", "--learning-rate", "--ptranse-rerank")
     val lineareOnly = setOf("--embedding-dim", "--negatives", "--batch-size")
     val cpN3Only = setOf("--embedding-rank", "--batch-size", "--learning-rate", "--n3-weight")
+    val rotateOnly = setOf("--embedding-dim", "--gamma", "--temperature", "--negatives", "--batch-size", "--learning-rate")
+    val complexOnly = setOf("--validation-interval")
     val mrlOnly = setOf("--mrl-reuse-scores", "--mrl-eval-prefix")
     val pairREOnly = setOf("--pairre-dimension", "--batch-size")
     val tripleREOnly = setOf("--triplere-variant", "--triplere-dimension", "--batch-size")
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
     val specialized =
-        kgapOnly + customizEOnly + ptranseOnly + lineareOnly + cpN3Only + mrlOnly + pairREOnly + tripleREOnly + autosfOnly +
-            setOf("--batch-size", "--transd-init-transe", "--hitter-profile")
+        kgapOnly + customizEOnly + rotateOnly + complexOnly + ptranseOnly + lineareOnly + cpN3Only + mrlOnly + pairREOnly +
+            tripleREOnly + autosfOnly +
+            setOf("--batch-size", "--transd-init-transe", "--transr-paper", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
     for (index in args.indices step 2) {
@@ -114,11 +131,14 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         when (modelName) {
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
+            "rotate" -> rotateOnly
+            "complex" -> complexOnly
             "rotate-matryoshka" -> mrlOnly
             "pairre" -> pairREOnly
             "triplere" -> tripleREOnly
             "autosf" -> autosfOnly
             "cp-n3" -> cpN3Only
+            "transr" -> setOf("--transr-paper")
             "transd" -> setOf("--transd-init-transe")
             "hitter" -> setOf("--hitter-profile")
             "ptranse" -> ptranseOnly
@@ -262,6 +282,23 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         pairre = pairre,
         triplere = triplere,
         autosf = autosf,
+        rotate =
+            if (modelName == "rotate" && rotateOnly.any { it in values }) {
+                val defaults = RotatERunSettings()
+                RotatERunSettings(
+                    dimensions = values["--embedding-dim"]?.toLong() ?: defaults.dimensions,
+                    gamma = values["--gamma"]?.toFloat() ?: defaults.gamma,
+                    temperature = values["--temperature"]?.toFloat() ?: defaults.temperature,
+                    negatives = values["--negatives"]?.toInt() ?: defaults.negatives,
+                    batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
+                    learningRate = values["--learning-rate"]?.toFloat() ?: defaults.learningRate,
+                )
+            } else {
+                null
+            },
+        complexValidationInterval = values["--validation-interval"]?.toInt(),
+        transrPaper = values["--transr-paper"]?.toBooleanStrict() ?: false,
+        kgapTestOnly = values["--test-only"]?.toBooleanStrict() ?: false,
         modelOutput = modelOutput?.let(Path::of),
         modelInput = values["--model-input"]?.let(Path::of),
         transdInitTransE = values["--transd-init-transe"]?.let(Path::of),

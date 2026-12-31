@@ -27,8 +27,9 @@ val pytorchVersion = providers.gradleProperty("pytorchVersion").orElse("2.5.1").
 val pytorchCudaFlavor =
     when (pytorchVersion) {
         "2.5.1" -> "cu124"
+        "2.7.1" -> "cu128"
         "2.16.0" -> "cu132"
-        else -> error("pytorchVersion must be 2.5.1 or 2.16.0.")
+        else -> error("pytorchVersion must be 2.5.1, 2.7.1, or 2.16.0.")
     }
 val visibleDevices = providers.environmentVariable("CUDA_VISIBLE_DEVICES").orNull
 val cudaAvailable by lazy {
@@ -78,9 +79,12 @@ dependencies {
     implementation("ai.djl.pytorch:pytorch-engine:$v")
     implementation("ai.djl.pytorch:pytorch-model-zoo:$v")
     implementation("ai.djl.huggingface:tokenizers:$v")
-    if (pytorchVersion == "2.5.1") {
+    if (pytorchVersion != "2.16.0") {
         runtimeOnly("ai.djl.pytorch:pytorch-jni:$pytorchVersion-$v")
-        runtimeOnly("ai.djl.pytorch:pytorch-native-$pytorchFlavor:$pytorchVersion:linux-x86_64")
+        // DJL downloads the cu128 Linux runtime on first use.
+        if (pytorchFlavor != "cu128") {
+            runtimeOnly("ai.djl.pytorch:pytorch-native-$pytorchFlavor:$pytorchVersion:linux-x86_64")
+        }
     }
     implementation("org.slf4j:slf4j-simple:2.0.20")
 //    implementation(kotlin("stdlib"))
@@ -91,7 +95,7 @@ dependencies {
 }
 
 application {
-    mainClass.set("jp.live.ugai.tugraph.Test6Kt")
+    mainClass.set("jp.live.ugai.tugraph.RunEmbedding")
     applicationDefaultJvmArgs = listOf("-DPYTORCH_VERSION=$pytorchVersion", "-DPYTORCH_FLAVOR=$pytorchFlavor")
 }
 
