@@ -269,8 +269,14 @@ identity. Fast PairRE, RESCAL, and LineaRE train and evaluate on the GPU.
 Fast CP-N3 trains and evaluates on the GPU at rank 200, with batch size 100,
 AdaGrad learning rate 0.1, and N3 regularization weight 0.05.
 
+AdaE used DJL 0.41.0 and PyTorch 2.16.0 with CUDA 13.2 on an NVIDIA RTX 6000 Ada.
+It used the first-order bilevel update, one-vs-all cross-entropy, and AdaGrad
+with a learning rate of 0.1 and an effective batch size of 267 (requested 1,024).
+The picker selected 40 dimensions for all 14,951 entities in this run.
+
 | Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| AdaE (maximum 256 dimensions) | 0.60727 | 52.10% | 65.69% | 76.47% | 90.34% |
 | Fast LineaRE (200 dimensions) | 0.60074 | 49.44% | — | 78.25% | 91.13% |
 | Fast RESCAL (rank 200) | 0.59591 | 49.28% | 65.59% | 78.95% | 93.80% |
 | Fast PairRE (200 dimensions) | 0.56105 | 43.50% | — | 77.10% | 91.45% |
@@ -327,11 +333,17 @@ candidate cap reduced the requested batch size of 100 to 48. AutoSF used the
 WN18 profile. HittER used its WN18RR training profile on these WN18 splits.
 Other settings follow the corresponding model defaults.
 
+AdaE used DJL 0.41.0 and PyTorch 2.16.0 with CUDA 13.2 on an NVIDIA RTX 6000 Ada.
+It used the first-order bilevel update, one-vs-all cross-entropy, and AdaGrad
+with a learning rate of 0.1 and an effective batch size of 97 (requested 1,024).
+The picker selected 40 dimensions for all 40,943 entities in this run.
+
 | Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Fast CP-N3 (rank 200) | 0.94470 | 94.05% | 94.73% | 95.27% | 96.10% |
 | Fast RESCAL (rank 200) | 0.94328 | 93.76% | 94.71% | 95.27% | 96.01% |
 | TuckER | 0.94157 | 93.61% | 94.62% | 94.96% | 95.77% |
+| AdaE (maximum 256 dimensions) | 0.94121 | 93.98% | 94.16% | 94.36% | 94.88% |
 | HyperComplEx (FP32) | 0.93519 | 92.53% | 94.42% | 94.88% | 95.55% |
 | TripleRE v1 | 0.92374 | 91.09% | 93.30% | 94.45% | 95.65% |
 | BoxE | 0.90763 | 88.08% | 92.94% | 94.95% | 96.41% |
