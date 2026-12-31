@@ -213,8 +213,9 @@ the test split. Filtering uses known positives from all three splits. A dash ind
 
 The Fast rows use DJL 0.41.0 and PyTorch 2.16.0 with CUDA 13.2 on an NVIDIA RTX 6000 Ada.
 Fast TransE, TransD, TransR, and TransH train with eight CPU workers and evaluate on the GPU.
-Fast TransD starts from the Fast TransE checkpoint from this run. Fast TransR and TransH start
-from scratch. Fast PairRE, RESCAL, and LineaRE train and evaluate on the GPU.
+The TransD and TransR warm-start rows use the same 200-dimensional Fast TransE
+checkpoint listed in this table. TransR initializes its projection matrices to
+identity. Fast PairRE, RESCAL, and LineaRE train and evaluate on the GPU.
 
 | Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -232,6 +233,7 @@ from scratch. Fast PairRE, RESCAL, and LineaRE train and evaluate on the GPU.
 | CompGCN | 0.40615 | 30.02% | 45.95% | 60.13% | 82.68% |
 | HyperComplEx (FP32) | 0.38755 | 25.86% | — | 64.05% | 90.39% |
 | Fast TransD (200 dimensions, TransE initialization) | 0.35341 | 22.66% | — | 58.67% | 85.18% |
+| Fast TransR (200 dimensions, TransE initialization) | 0.35102 | 22.50% | — | 58.22% | 85.03% |
 | RotatE | 0.34773 | 24.19% | 39.93% | 54.34% | 78.42% |
 | Fast TransE (200 dimensions) | 0.31623 | 20.38% | — | 52.34% | 80.01% |
 | ConvE | 0.30002 | 21.23% | — | 47.25% | 70.78% |
