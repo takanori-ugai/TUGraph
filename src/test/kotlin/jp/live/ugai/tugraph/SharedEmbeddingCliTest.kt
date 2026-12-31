@@ -173,7 +173,6 @@ class SharedEmbeddingCliTest {
                 common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),
                 common.copy(model = "cp-n3", cpN3 = CpN3RunOptions(rank = 8, batchSize = 2)),
                 common.copy(model = "lineare", lineare = LineaRERunOptions(dimension = 8, numNegatives = 2, batchSize = 2)),
-                common.copy(model = "fast-lineare", lineare = LineaRERunOptions(dimension = 8, numNegatives = 2, batchSize = 2)),
                 common.copy(
                     model = "ptranse",
                     ptranse = PTransERunOptions(dimension = 8, batchSize = 2, composition = PTransEComposition.RNN),
@@ -184,7 +183,6 @@ class SharedEmbeddingCliTest {
                     triplere = TripleRERunOptions(training = RelationProjectionRunOptions(dimension = 8, negatives = 2, batchSize = 2)),
                 ),
                 common.copy(model = "rescal", rescal = RescalRunOptions(rank = 4, batchSize = 2)),
-                common.copy(model = "fast-rescal", rescal = RescalRunOptions(rank = 4, batchSize = 2)),
                 common.copy(model = "compgcn", compgcn = CompGCNRunOptions(dimension = 8, gridHeight = 2, batchSize = 2)),
                 common.copy(model = "tucker", tucker = TuckERRunOptions(batchSize = 2)),
                 common.copy(model = "customize", customize = CustomizERunOptions(listOf(2, 4), batchSize = 2)),
@@ -640,7 +638,12 @@ class SharedEmbeddingCliTest {
     fun helpAndMalformedModelOptions() {
         val help = capture { RunEmbedding.main(arrayOf("--help")) }
         assertTrue(help.contains("KGaP: --entities") && help.contains("CustomizE: [--dimensions"), help)
-        assertThrows(IllegalArgumentException::class.java) { RunEmbedding.main(arrayOf("--model", "fast-transe")) }
+        for (removedModel in listOf("fast-transe", "fast-rescal", "fast-lineare")) {
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                RunEmbedding.main(arrayOf("--model", removedModel))
+            }
+            assertTrue(error.message.orEmpty().startsWith("Unknown model $removedModel."), error.message)
+        }
         for (args in listOf(
             arrayOf("--model"),
             arrayOf("--model", "kgap"),

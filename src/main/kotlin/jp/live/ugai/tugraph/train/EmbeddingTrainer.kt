@@ -436,7 +436,7 @@ class EmbeddingTrainer(
                 }
             }
         val lineare =
-            if ((plan.adapter.block as? LineaRE)?.reuseDirectionalScores == true) {
+            if (plan.adapter.block is LineaRE) {
                 LineaREDirectionalBatch.pack(positives, negatives, plan.numNegatives)
             } else {
                 null

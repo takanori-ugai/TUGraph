@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test
 
 class LineaRETest {
     @Test
-    fun fastTrainingMatchesStandardSlopesAndClearsGradients() {
+    fun fastTrainingProducesRepeatableSlopesAndClearsGradients() {
         val options =
             EmbeddingRunOptions(
                 "lineare",
@@ -28,9 +28,9 @@ class LineaRETest {
                 lineare = LineaRERunOptions(dimension = 8, numNegatives = 2, batchSize = 2),
             )
 
-        fun slopes(model: String): List<FloatArray> {
+        fun slopes(): List<FloatArray> {
             val result = mutableListOf<FloatArray>()
-            runEmbedding(options.copy(model = model), afterTraining = { block, _ ->
+            runEmbedding(options, afterTraining = { block, _ ->
                 for (name in listOf("headSlopes", "tailSlopes")) {
                     val weight = block.parameters.get(name).array
                     assertTrue(weight.gradient.use { gradient -> gradient.toFloatArray().all { it == 0f } })
@@ -39,8 +39,8 @@ class LineaRETest {
             })
             return result
         }
-        val first = slopes("lineare")
-        val second = slopes("fast-lineare")
+        val first = slopes()
+        val second = slopes()
         for ((initial, repeated) in first.zip(second)) {
             assertTrue(initial.any { it != 0f })
             assertArrayEquals(initial, repeated, 1e-6f)
@@ -52,7 +52,7 @@ class LineaRETest {
         NDManager.newBaseManager(Device.cpu()).use { manager ->
             val positive = longArrayOf(0, 0, 1, 1, 0, 2)
             val shape = Shape(2, 3)
-            val block = LineaRE(3, 1, 2).also { it.reuseDirectionalScores = true }
+            val block = LineaRE(3, 1, 2)
             block.initialize(manager, DataType.FLOAT32, shape)
             block.parameters
                 .get("headSlopes")

@@ -33,8 +33,6 @@ class LineaRE(
         require(learningRate.isFinite() && learningRate > 0f)
     }
 
-    internal var reuseDirectionalScores = false
-
     private val headSlopes = weight("headSlopes", numRelations, dimension).also { it.initializer = Initializer.ZEROS }
     private val tailSlopes = weight("tailSlopes", numRelations, dimension).also { it.initializer = Initializer.ZEROS }
 
@@ -49,7 +47,7 @@ class LineaRE(
         training: Boolean,
         params: PairList<String, Any>?,
     ): NDList {
-        if (!reuseDirectionalScores || !training || inputs.size != 3 || inputs[0].shape.dimension() != 1) {
+        if (!training || inputs.size != 3 || inputs[0].shape.dimension() != 1) {
             return super.forwardInternal(parameterStore, inputs, training, params)
         }
         val relationIds = inputs[0]

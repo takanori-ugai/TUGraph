@@ -62,7 +62,7 @@ private val blockFactories: Map<String, (Long, Long) -> Block> =
 
 /** Models trained as blocks that predict one scalar per input triple. */
 internal val tripleTeacherModels: Set<String>
-    get() = blockFactories.keys + setOf("transe", "rotate-matryoshka", "quate-matryoshka", "lineare", "fast-lineare")
+    get() = blockFactories.keys + setOf("transe", "rotate-matryoshka", "quate-matryoshka", "lineare")
 
 /** Canonical model IDs shown by the common runner. */
 val embeddingModels: Set<String> get() =
@@ -73,7 +73,6 @@ val embeddingModels: Set<String> get() =
             "tucker",
             "triplere",
             "rescal",
-            "fast-rescal",
             "hitter",
             "compgcn",
             "autosf",

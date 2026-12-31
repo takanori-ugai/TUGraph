@@ -22,10 +22,8 @@ Use the model ID with `RunEmbedding --model` on the command line or with `Embedd
 | [ComplEx](MODEL_PREDICTION.md#complex) | Complex-valued similarity | `complex` | — |
 | HolE | Circular correlation similarity | `hole` | — |
 | [BoxE](MODEL_PREDICTION.md#boxe) | Bumped entity points and head/tail relation boxes | `boxe` | — |
-| [RESCAL](MODEL_PREDICTION.md#rescal) | Shared entities and full bilinear relation matrices | `rescal` | [`fast-rescal`](MODEL_PREDICTION.md#fast-rescal) |
-| [LineaRE](MODEL_PREDICTION.md#lineare-link-prediction) | Linear relation slopes for head and tail embeddings | `lineare` | [`fast-lineare`](MODEL_PREDICTION.md#fast-lineare) |
-| [Fast LineaRE](MODEL_PREDICTION.md#fast-lineare) | Directional reuse of entity and relation terms | `fast-lineare` | Fast LineaRE |
-| [Fast RESCAL](MODEL_PREDICTION.md#fast-rescal) | Bilinear scoring with relation-row updates | `fast-rescal` | Fast RESCAL |
+| [Fast LineaRE](MODEL_PREDICTION.md#fast-lineare) | Directional reuse of entity and relation terms | `lineare` | Fast LineaRE |
+| [Fast RESCAL](MODEL_PREDICTION.md#fast-rescal) | Bilinear scoring with relation-row updates | `rescal` | Fast RESCAL |
 | [DistMult](MODEL_PREDICTION.md#distmult) | Bilinear similarity | `distmult` | — |
 | DistMult (128 dimensions) | Bilinear similarity | `distmult-128` | — |
 | [DistMult with Matryoshka training](MODEL_PREDICTION.md#distmult-with-matryoshka-training) | Nested 16-, 32-, 64-, and 128-dimensional embeddings | `distmult-matryoshka` | — |
@@ -205,8 +203,8 @@ callers can explicitly opt in to mixed-precision scoring.
 | --- | --- | --- |
 | `complex` | `--validation-interval` | Select the best filtered validation MRR at the given epoch interval. |
 | `rotate` | `--embedding-dim`, `--gamma`, `--temperature`, `--negatives`, `--batch-size`, `--learning-rate` | RotatE architecture and Adam settings. |
-| `lineare`, `fast-lineare` | `--embedding-dim`, `--negatives`, `--batch-size` | Defaults to 200 dimensions, 128 negatives, and 128 triples per batch. |
-| `rescal`, `fast-rescal` | `--embedding-dim`, `--batch-size`, `--learning-rate` | Rank, requested batch size, and AdaGrad learning rate. |
+| `lineare` | `--embedding-dim`, `--negatives`, `--batch-size` | Defaults to 200 dimensions, 128 negatives, and 128 triples per batch. |
+| `rescal` | `--embedding-dim`, `--batch-size`, `--learning-rate` | Rank, requested batch size, and AdaGrad learning rate. |
 | `transd` | `--embedding-dim`, `--relation-dim`, `--threads`, `--batches-per-epoch`, `--learning-rate`, `--margin`, `--transd-init-transe` | Fast TransD dimensions, CPU training settings, and optional TransE checkpoint for a new training run. |
 | [`transe`](MODEL_PREDICTION.md#fast-transe) | `--threads`, `--embedding-dim` | CPU worker count and embedding width. Defaults to 8 and 200. |
 | [`transe`](MODEL_PREDICTION.md#fast-transe) | `--batches-per-epoch` | Number of worker synchronization points per epoch. Defaults to 1. |
@@ -217,7 +215,6 @@ callers can explicitly opt in to mixed-precision scoring.
 | [`rotate-matryoshka`](MODEL_PREDICTION.md#rotate-with-matryoshka-training) | `--mrl-reuse-scores`, `--mrl-eval-prefix` | Booleans. Score reuse defaults to `true`, and evaluation at both widths defaults to `false`. |
 | [`ptranse`](MODEL_PREDICTION.md#ptranse-link-prediction) | `--ptranse-composition` | `add` (default), `mul`, or `rnn`. |
 | [`ptranse`](MODEL_PREDICTION.md#ptranse-link-prediction) | `--embedding-dim`, `--batch-size`, `--learning-rate`, `--ptranse-rerank` | Defaults to 100, 512, 0.001, and 500. |
-| [`lineare`](MODEL_PREDICTION.md#lineare-link-prediction) | `--embedding-dim`, `--negatives`, `--batch-size` | Positive dimensions, negatives per positive, and batch size. Defaults to 200, 128, and 128. |
 | [`cp-n3`](MODEL_PREDICTION.md#cp-n3-link-prediction) | `--embedding-rank`, `--batch-size` | Positive rank and batch size. Defaults to 200 and 100. |
 | [`cp-n3`](MODEL_PREDICTION.md#cp-n3-link-prediction) | `--learning-rate`, `--n3-weight` | Positive learning rate and N3 penalty weight. Defaults to 0.1 and 0.05. |
 | [`pairre`](MODEL_PREDICTION.md#pairre) | `--pairre-dimension`, `--batch-size` | Positive embedding width and batch size. `--epochs` sets the optimizer update budget in units of batches per epoch. |

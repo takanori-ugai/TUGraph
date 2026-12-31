@@ -13,7 +13,7 @@ import java.nio.file.Path
 
 class FastRescalTrainerTest {
     @Test
-    fun compactRelationUpdatesMatchFullVocabularyTraining(
+    fun compactRelationUpdatesAreRepeatable(
         @TempDir directory: Path,
     ) {
         val train = Files.writeString(directory.resolve("train.tsv"), "0\t0\t1\n1\t1\t2\n1\t0\t2\n2\t0\t0\n")
@@ -31,8 +31,8 @@ class FastRescalTrainerTest {
             )
         val weights = mutableListOf<List<FloatArray>>()
 
-        fun train(model: String) =
-            runEmbedding(options.copy(model = model), afterTraining = { block, _ ->
+        fun train() =
+            runEmbedding(options, afterTraining = { block, _ ->
                 weights.add(
                     listOf("entities", "relations").map {
                         block.parameters
@@ -43,8 +43,8 @@ class FastRescalTrainerTest {
                 )
             })
 
-        val reference = train("rescal")
-        val optimized = train("fast-rescal")
+        val reference = train()
+        val optimized = train()
 
         assertArrayEquals(weights[0][0], weights[1][0], 1e-6f)
         assertArrayEquals(weights[0][1], weights[1][1], 1e-6f)
@@ -52,7 +52,7 @@ class FastRescalTrainerTest {
     }
 
     @Test
-    fun bothCliVariantsUseTheSameTrainingSettings() {
+    fun cliReadsFastRescalTrainingSettings() {
         fun parse(model: String) =
             parseEmbeddingOptions(
                 "--model $model --embedding-dim 4 --batch-size 3 --learning-rate 0.02"
@@ -60,7 +60,6 @@ class FastRescalTrainerTest {
                     .toTypedArray(),
             ).rescal
 
-        assertEquals(RescalRunOptions(rank = 4, batchSize = 3, learningRate = 0.02f), parse("fast-rescal"))
-        assertEquals(parse("rescal"), parse("fast-rescal"))
+        assertEquals(RescalRunOptions(rank = 4, batchSize = 3, learningRate = 0.02f), parse("rescal"))
     }
 }

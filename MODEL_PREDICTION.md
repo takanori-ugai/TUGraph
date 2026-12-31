@@ -185,33 +185,25 @@ The default rank of 200 provides a smaller run. Set `--embedding-rank 4000` for 
 Use `--batch-size`, `--learning-rate` and `--n3-weight` to adjust training.
 See [Lacroix et al. (2018)](https://proceedings.mlr.press/v80/lacroix18a.html) for the objective and experimental settings.
 
-## LineaRE link prediction
+## Fast LineaRE
 
 LineaRE uses separate relation slopes for head and tail embeddings and a relation bias. The common trainer
 uses Adam, entity L2 regularization, and self-adversarial weighting of head or tail corruptions. The
 default margin, sampling temperature, and softplus beta are 15, 1, and 1.25. See the
 [LineaRE paper](https://arxiv.org/abs/2004.10037).
 
-```bash
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
-  --args="--model lineare --train train.tsv --valid valid.tsv --test test.tsv --device gpu:0 --epochs 20"
-```
-
 The defaults are 200 dimensions, 128 negatives per positive, and 128 triples per batch. Configure them
 with `--embedding-dim`, `--negatives`, and `--batch-size`, or pass `LineaRERunOptions` to the Kotlin runner.
 
-### Fast LineaRE
-
-Use `--model fast-lineare` to reuse the fixed entity and relation terms
+Use `--model lineare` to reuse the fixed entity and relation terms
 across the positive and negative scores when a batch corrupts one side.
 Fast LineaRE uses the same initialization, negative sampling, loss,
 regularization, and Adam updates as LineaRE. Batches containing
-corruptions on both sides use ordinary triple scoring. Both variants
-accept the same CLI settings and report the same link prediction metrics.
+corruptions on both sides use ordinary triple scoring.
 
 ```bash
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
-  --args="--model fast-lineare --train train.tsv --test test.tsv --embedding-dim 200 --epochs 20 --device gpu:0 --seed 42"
+  --args="--model lineare --train train.tsv --test test.tsv --embedding-dim 200 --epochs 20 --device gpu:0 --seed 42"
 ```
 
 ## PTransE link prediction
@@ -539,7 +531,7 @@ The runner caps the effective batch size using both the candidate score matrix
 time. For example, 1,024 entity dimensions cap the batch at seven queries even
 for a small graph.
 
-## RESCAL
+## Fast RESCAL
 
 The standard RESCAL model follows the bilinear score in
 [Loconte et al.](https://arxiv.org/pdf/2305.15944) and the
@@ -548,18 +540,11 @@ It shares one FP32 entity embedding table between both directions and learns a
 full matrix for each relation. The runner uses Adagrad and full-vocabulary
 conditional cross-entropy. It trains both head and tail prediction by default.
 
-```bash
-./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
-  --args="--model rescal --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42"
-```
-
 Use `EmbeddingRunOptions.rescal` to configure rank, learning rate, batch size,
 conditional targets including relation prediction, or optional F2/N3
 regularization. The runner may reduce the effective batch size to limit
 temporary candidate scores and relation matrices. Evaluation reports head and
 tail MRR and Hits@1/3/10/100, with filtered ranking enabled by default.
-
-### Fast RESCAL
 
 Fast RESCAL uses the same bilinear score, initialization, full-vocabulary
 conditional cross-entropy, and AdaGrad update as standard RESCAL. It gathers
@@ -569,13 +554,14 @@ in head and tail training. Relation prediction uses the full relation table.
 
 ```bash
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
-  --args="--model fast-rescal --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42 --device cpu"
+  --args="--model rescal --train train.tsv --valid valid.tsv --test test.tsv --epochs 20 --seed 42 --device cpu"
 ```
 
-Both variants accept `--embedding-dim`, `--batch-size`, and `--learning-rate`.
-Their defaults are 100 dimensions, a requested batch size of 1000, and
+Fast RESCAL accepts `--embedding-dim`, `--batch-size`, and `--learning-rate`.
+The defaults are 100 dimensions, a requested batch size of 1000, and
 learning rate 0.1. Use `EmbeddingRunOptions.rescal` to configure training in
-Kotlin. A Fast RESCAL checkpoint can be loaded with `--model fast-rescal`
-and the matching embedding dimension.
+Kotlin. A RESCAL checkpoint can be loaded with `--model rescal`
+and the matching embedding dimension. Checkpoints saved under the former
+Fast RESCAL or Fast LineaRE ID can be loaded with the corresponding current ID.
 
 [RESCAL CPU and GPU benchmark](README.md#rescal-benchmark-setup)

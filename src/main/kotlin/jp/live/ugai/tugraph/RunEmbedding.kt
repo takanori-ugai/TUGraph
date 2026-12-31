@@ -154,7 +154,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val modelOptions =
         when (modelName) {
             "transe", "transh" -> fastTransEOnly
-            "rescal", "fast-rescal" -> setOf("--embedding-dim", "--batch-size", "--learning-rate")
+            "rescal" -> setOf("--embedding-dim", "--batch-size", "--learning-rate")
             "transr" -> fastTransEOnly + fastTransROnly
             "kgap" -> kgapOnly + "--batch-size"
             "customize" -> customizEOnly + "--batch-size"
@@ -168,7 +168,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "transd" -> fastTransEOnly + setOf("--relation-dim", "--transd-init-transe")
             "hitter" -> setOf("--hitter-profile")
             "ptranse" -> ptranseOnly
-            "lineare", "fast-lineare" -> lineareOnly
+            "lineare" -> lineareOnly
             else -> emptySet()
         }
     require(values.keys.all { it in shared || it in modelOptions }) { "Invalid options for model $model." }
@@ -369,7 +369,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                 null
             },
         rescal =
-            if (modelName in setOf("rescal", "fast-rescal")) {
+            if (modelName == "rescal") {
                 val defaults = RescalRunOptions()
                 RescalRunOptions(
                     rank = values["--embedding-dim"]?.toLong() ?: defaults.rank,
@@ -413,7 +413,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                 null
             },
         lineare =
-            if (modelName in setOf("lineare", "fast-lineare")) {
+            if (modelName == "lineare") {
                 val defaults = LineaRERunOptions()
                 LineaRERunOptions(
                     dimension = values["--embedding-dim"]?.toLong() ?: defaults.dimension,

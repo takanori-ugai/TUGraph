@@ -44,7 +44,6 @@ internal fun runRescal(
     reportTraining: Boolean,
     afterTraining: (Block, TriplesInfo) -> Unit,
 ): List<LinkPredictionResult> {
-    val fast = options.model.equals("fast-rescal", ignoreCase = true)
     val settings = options.rescal ?: RescalRunOptions()
     val rank = settings.rank
     val targets = settings.targets.toSet()
@@ -70,13 +69,12 @@ internal fun runRescal(
         )
     Model.newInstance(options.model.lowercase(), manager.device).use { model ->
         model.block = block
-        val loaded = loadModelInput(manager, options, data, block)
-        if (fast && loaded) {
+        if (loadModelInput(manager, options, data, block)) {
             requireFastRescalRank(block, data, rank)
-        } else if (fast && RescalTarget.RELATION !in targets) {
+        } else if (RescalTarget.RELATION !in targets) {
             block.initialize(manager, DataType.FLOAT32, shape)
             trainFastRescal(manager, data.train, block, settings, batchSize, options.epochs, random)
-        } else if (!loaded) {
+        } else {
             block.initialize(manager, DataType.FLOAT32, shape)
             val weights = block.parameters.values().map { it.array }
             val optimizer =

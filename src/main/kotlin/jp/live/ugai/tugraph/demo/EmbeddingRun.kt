@@ -191,7 +191,7 @@ internal fun runEmbedding(
     require(options.autosf == null || modelName == "autosf") { "AutoSF options require model autosf." }
     require(options.compgcn == null || modelName == "compgcn") { "CompGCN options require model compgcn." }
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
-    require(options.rescal == null || modelName in setOf("rescal", "fast-rescal")) { "RESCAL options require a RESCAL model." }
+    require(options.rescal == null || modelName == "rescal") { "RESCAL options require a RESCAL model." }
     require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
     require(options.fastTransE == null || modelName == "transe") { "Fast TransE options require model transe." }
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
@@ -202,7 +202,7 @@ internal fun runEmbedding(
         "ComplEx validation requires a validation split and an interval between 1 and the epoch limit."
     }
     require(!options.kgapTestOnly || modelName == "kgap") { "Test-only mode requires model kgap." }
-    require(options.lineare == null || modelName in setOf("lineare", "fast-lineare")) { "LineaRE options require a LineaRE model." }
+    require(options.lineare == null || modelName == "lineare") { "LineaRE options require a LineaRE model." }
     require(options.cpN3 == null || modelName == "cp-n3") { "CP-N3 options require model cp-n3." }
     require(options.fastTransH == null || modelName == "transh") { "Fast TransH options require model transh." }
     require(options.fastTransD == null || modelName == "transd") { "Fast TransD options require model transd." }
@@ -253,7 +253,7 @@ internal fun runEmbedding(
                 return@use runRelationProjection(manager, data, options, block, settings, reportTraining, afterTraining)
             }
 
-            "rescal", "fast-rescal" -> {
+            "rescal" -> {
                 return@use runRescal(manager, data, options, reportTraining, afterTraining)
             }
 
@@ -295,10 +295,9 @@ internal fun runEmbedding(
                 TransR(data.numEntities, data.numRelations, fastTransR.dimension.toLong(), fastTransR.relationDimension.toLong())
             } else if (fastTransE != null) {
                 TransE(data.numEntities, data.numRelations, fastTransE.dimension.toLong())
-            } else if (modelName in setOf("lineare", "fast-lineare")) {
+            } else if (modelName == "lineare") {
                 val settings = options.lineare ?: LineaRERunOptions()
                 LineaRE(data.numEntities, data.numRelations, settings.dimension, settings.numNegatives, settings.batchSize)
-                    .also { it.reuseDirectionalScores = modelName == "fast-lineare" }
             } else if (modelName == "rotate-matryoshka") {
                 RotatE(data.numEntities, data.numRelations, DIMENSION, matryoshka = options.rotateMatryoshka ?: RotatEMatryoshkaOptions())
             } else if (rotateSettings == null) {

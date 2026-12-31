@@ -127,7 +127,14 @@ private fun readEmbeddingHeader(
 ) {
     require(input.readInt() == TEACHER_VERSION) { "Unsupported model checkpoint version." }
     val storedModel = input.readUTF()
-    require(storedModel == model || (storedModel == "fast-transe" && model == "transe")) {
+    val checkpointModel =
+        when (storedModel) {
+            "fast-transe" -> "transe"
+            "fast-rescal" -> "rescal"
+            "fast-lineare" -> "lineare"
+            else -> storedModel
+        }
+    require(checkpointModel == model) {
         "The model checkpoint does not match --model $model."
     }
     val entities = input.readLong()
