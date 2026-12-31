@@ -1,6 +1,7 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.Device
+import jp.live.ugai.tugraph.demo.AdaERunOptions
 import jp.live.ugai.tugraph.demo.AutoSFRunOptions
 import jp.live.ugai.tugraph.demo.CpN3RunOptions
 import jp.live.ugai.tugraph.demo.CustomizERunOptions
@@ -29,6 +30,7 @@ object RunEmbedding {
                     "[--parallel-eval true|false] [--seed <int>] [--model-input <path>] [--model-output <path>]",
             )
             println("TransD: [--transd-init-transe <path>]")
+            println("AdaE: [--embedding-dim 256] [--batch-size 1024] [--learning-rate 0.1] [--adae-picker-interval 2]")
             println("CustomizE: [--dimensions 64,128,256,512,768] [--batch-size 512]")
             println(
                 "KGaP: --entities <path> --relations <path> --bundle <dir> " +
@@ -56,7 +58,13 @@ object RunEmbedding {
         }
         val options = parseEmbeddingOptions(args)
         var dimensions = emptyMap<Int, Int>()
-        val results = runEmbedding(options, onKGaPResult = ::printRanking, onCustomizEDimensions = { dimensions = it })
+        val results =
+            runEmbedding(
+                options,
+                onKGaPResult = ::printRanking,
+                onCustomizEDimensions = { dimensions = it },
+                onAdaEDimensions = { dimensions = it },
+            )
         if (options.kgap == null) results.forEach(::printRanking)
         if (dimensions.isNotEmpty()) println("Selected dimensions $dimensions")
     }
@@ -101,6 +109,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
             "--graph-scorer",
             "--test-only",
         )
+    val adaeOnly = setOf("--embedding-dim", "--batch-size", "--learning-rate", "--adae-picker-interval")
     val customizEOnly = setOf("--dimensions")
     val ptranseOnly = setOf("--ptranse-composition", "--embedding-dim", "--batch-size", "--learning-rate", "--ptranse-rerank")
     val lineareOnly = setOf("--embedding-dim", "--negatives", "--batch-size")
@@ -113,7 +122,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val autosfOnly = setOf("--autosf-profile", "--autosf-dimension", "--batch-size")
     val specialized =
         kgapOnly + customizEOnly + rotateOnly + complexOnly + ptranseOnly + lineareOnly + cpN3Only + mrlOnly + pairREOnly +
-            tripleREOnly + autosfOnly +
+            tripleREOnly + autosfOnly + adaeOnly +
             setOf("--batch-size", "--transd-init-transe", "--transr-paper", "--hitter-profile")
     val allowed = shared + specialized
     val values = mutableMapOf<String, String>()
@@ -130,6 +139,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val modelOptions =
         when (modelName) {
             "kgap" -> kgapOnly + "--batch-size"
+            "adae" -> adaeOnly
             "customize" -> customizEOnly + "--batch-size"
             "rotate" -> rotateOnly
             "complex" -> complexOnly
@@ -166,6 +176,18 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
                 width = values["--width"]?.toLong() ?: 200,
                 prefixLength = values["--prefix-length"]?.toLong() ?: 10,
                 graphScorer = values["--graph-scorer"] ?: "conve",
+            )
+        } else {
+            null
+        }
+    val adae =
+        if (modelName == "adae") {
+            val defaults = AdaERunOptions()
+            AdaERunOptions(
+                maxDimension = values["--embedding-dim"]?.toInt() ?: defaults.maxDimension,
+                batchSize = values["--batch-size"]?.toInt() ?: defaults.batchSize,
+                pickerInterval = values["--adae-picker-interval"]?.toInt() ?: defaults.pickerInterval,
+                learningRate = values["--learning-rate"]?.toFloat() ?: defaults.learningRate,
             )
         } else {
             null
@@ -269,6 +291,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         parallelEvaluation = values["--parallel-eval"]?.toBooleanStrict() ?: true,
         kgap = kgap,
         customize = customize,
+        adae = adae,
         cpN3 = cpN3,
         rotateMatryoshka =
             if (modelName == "rotate-matryoshka") {

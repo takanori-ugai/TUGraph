@@ -75,6 +75,7 @@ data class EmbeddingRunOptions(
     val complexValidationInterval: Int? = null,
     val kgapTestOnly: Boolean = false,
     val transrPaper: Boolean = false,
+    val adae: AdaERunOptions? = null,
 )
 
 /** Settings that control LineaRE model size and negative batches. */
@@ -164,6 +165,7 @@ internal fun runEmbedding(
     teacherInput: Path? = null,
     teacherOutput: Path? = null,
     evaluateTeacher: ((NDManager, EmbeddingDataset, TriplePredictor, Boolean, Block) -> Unit)? = null,
+    onAdaEDimensions: (Map<Int, Int>) -> Unit = {},
     afterTraining: (Block, TriplesInfo) -> Unit = { _, _ -> },
 ): List<LinkPredictionResult> {
     require(options.modelInput == null || teacherInput == null) { "Specify only one model input path." }
@@ -174,6 +176,7 @@ internal fun runEmbedding(
     val modelName = options.model.lowercase()
     require(modelName in embeddingModels) { "Unknown model ${options.model}. Available models: ${embeddingModels.joinToString()}." }
     require(options.kgap == null || modelName == "kgap") { "KGaP options require model kgap." }
+    require(options.adae == null || modelName == "adae") { "AdaE options require model adae." }
     require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
     require(listOfNotNull(options.modelOutput, options.kgap?.output, teacherOutput).size <= 1) {
         "Specify only one model output path."
@@ -204,7 +207,7 @@ internal fun runEmbedding(
     ) { "TransR paper training requires model transr, validation and test splits, and training from scratch." }
     val manager = options.device?.let { NDManager.newBaseManager(it) } ?: NDManager.newBaseManager()
     return manager.use {
-        (options.seed ?: 42.takeIf { modelName == "customize" })?.let { manager.engine.setRandomSeed(it) }
+        (options.seed ?: 42.takeIf { modelName == "customize" || modelName == "adae" })?.let { manager.engine.setRandomSeed(it) }
         val data =
             EmbeddingDataset(
                 loadSplit(manager, options.train, options.format),
@@ -218,6 +221,10 @@ internal fun runEmbedding(
 
             "customize" -> {
                 return@use runCustomizE(manager, data, options, onCustomizEDimensions)
+            }
+
+            "adae" -> {
+                return@use runAdaE(manager, data, options, reportTraining, onAdaEDimensions)
             }
 
             "tucker" -> {

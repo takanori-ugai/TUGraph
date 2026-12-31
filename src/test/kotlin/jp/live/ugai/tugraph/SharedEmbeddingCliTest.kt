@@ -1,6 +1,7 @@
 package jp.live.ugai.tugraph
 
 import ai.djl.Device
+import jp.live.ugai.tugraph.demo.AdaERunOptions
 import jp.live.ugai.tugraph.demo.AutoSFRunOptions
 import jp.live.ugai.tugraph.demo.CompGCNRunOptions
 import jp.live.ugai.tugraph.demo.CpN3RunOptions
@@ -183,6 +184,7 @@ class SharedEmbeddingCliTest {
                 common.copy(model = "rescal", rescal = RescalRunOptions(rank = 4, batchSize = 2)),
                 common.copy(model = "compgcn", compgcn = CompGCNRunOptions(dimension = 8, gridHeight = 2, batchSize = 2)),
                 common.copy(model = "tucker", tucker = TuckERRunOptions(batchSize = 2)),
+                common.copy(model = "adae", adae = AdaERunOptions(maxDimension = 4, batchSize = 2, pickerWidth = 8)),
                 common.copy(model = "customize", customize = CustomizERunOptions(listOf(2, 4), batchSize = 2)),
                 common.copy(
                     model = "hitter",
@@ -563,6 +565,14 @@ class SharedEmbeddingCliTest {
         assertTrue(customize.contains("valid filtered head {MRR="), customize)
         assertTrue(customize.contains("test filtered tail {MRR="), customize)
         assertTrue(customize.contains("Selected dimensions"), customize)
+
+        val adae =
+            capture {
+                RunEmbedding.main(data + arrayOf("--model", "adae", "--epochs", "1", "--embedding-dim", "4", "--batch-size", "2"))
+            }
+        assertTrue(adae.contains("valid filtered head {MRR="), adae)
+        assertTrue(adae.contains("test filtered tail {MRR="), adae)
+        assertTrue(adae.contains("Selected dimensions"), adae)
 
         val rotate =
             capture {

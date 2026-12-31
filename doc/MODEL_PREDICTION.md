@@ -253,6 +253,26 @@ The Kotlin API takes dimensions and batch size through `EmbeddingRunOptions.cust
 The CLI prints the selected dimension histogram.
 The candidate embedding tables remain dense during optimization. The example uses the repository's DenseAdagrad optimizer.
 
+## AdaE
+
+[AdaE](https://doi.org/10.1109/TKDE.2025.3566270) learns an integer prefix length
+from 1 to the maximum embedding dimension for each entity. The picker combines
+frequency buckets and entity embeddings and uses straight-through Gumbel softmax
+during training. A shared ComplEx table supplies the prefixes. Remaining
+coordinates are padded with the mean of the corresponding initial embedding.
+
+```sh
+./gradlew run --args="--model adae --train train.tsv --valid valid.tsv --test test.tsv --epochs 30 --seed 42 --embedding-dim 256"
+```
+
+The Kotlin API accepts `EmbeddingRunOptions(model = "adae", adae = AdaERunOptions())`.
+The runner uses the paper's first-order bilevel approximation, alternating
+AdaGrad updates over separate 80/20 subsets of training triples. It uses
+one-vs-all cross-entropy for head and tail queries. The CLI reports filtered
+or raw rankings and the distribution of selected dimensions. Use
+`--model-output` to save a checkpoint and `--model-input` to evaluate it with
+the same training split, vocabulary, and maximum dimension.
+
 ## Convolution, graph, and language models
 
 ### CompGCN

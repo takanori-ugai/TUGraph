@@ -73,6 +73,7 @@ val embeddingModels: Set<String> get() =
         setOf(
             "kgap",
             "customize",
+            "adae",
             "tucker",
             "triplere",
             "rescal",

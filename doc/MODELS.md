@@ -37,6 +37,7 @@ See the [CLI and Kotlin API](CLI.md) for options and the [FB15k benchmark](BENCH
 | [CP-N3](MODEL_PREDICTION.md#cp-n3-link-prediction) | `cp-n3` | Uses CP tensor factorization with N3 regularization. |
 | [AutoSF](MODEL_PREDICTION.md#autosf) | `autosf` | Combines embedding blocks with a searched scoring function. |
 | [CustomizE](MODEL_PREDICTION.md#customize) | `customize` | Uses ComplEx with adaptive embedding dimensions. |
+| [AdaE](MODEL_PREDICTION.md#adae) | `adae` | Learns a prefix length for each entity in a shared ComplEx embedding table. |
 
 ## Convolution, graph, and language models
 
