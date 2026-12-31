@@ -69,11 +69,11 @@ the same 14,943 entity IDs.
 | TripleRE v3 TUGraph `FastTransX` (`2e807aa`), GPU (PyTorch 2.16.0) | 18.888 | 0.561 | 0.06317 | 0.39% | 17.58% | 30.66% |
 | Fast TripleRE v3 TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 6.746 | 0.601 | 0.06252 | 0.39% | 17.19% | 30.66% |
 | TuckER TUGraph `FastTransX` (`c4bb24a`), CPU (PyTorch 2.16.0) | 565.656 | 0.214 | 0.03199 | 1.37% | 6.64% | 16.99% |
-| Fast TuckER TUGraph `FastTransX`, CPU (PyTorch 2.16.0) | 591.722 | 0.203 | 0.03669 | 1.76% | 7.03% | 17.77% |
+| Fast TuckER TUGraph `FastTransX`, CPU (PyTorch 2.16.0) | 565.645 | 0.227 | 0.03993 | 2.15% | 7.42% | 17.19% |
 | TuckER TUGraph `FastTransX` (`c4bb24a`), GPU (PyTorch 2.16.0) | 32.403 | 0.112 | 0.03731 | 1.95% | 7.03% | 16.80% |
-| Fast TuckER TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 19.593 | 0.187 | 0.03731 | 1.95% | 7.03% | 16.80% |
+| Fast TuckER TUGraph `FastTransX`, GPU (PyTorch 2.16.0) | 17.450 | 0.127 | 0.03575 | 1.95% | 7.03% | 16.99% |
 
-Each row reports one run with seed 42. The earlier CPU runs used eight physical cores of an
+Each row reports one run with seed 42 except where a repeat count is noted. The earlier CPU runs used eight physical cores of an
 Intel Xeon w5-3535X. The Kotlin and C++ benchmark processes used disjoint sets of cores
 and could overlap. The TransE, TransD, TransR, TransH, RESCAL, and LineaRE
 Kotlin runs used JDK 21 with DJL and PyTorch 2.7.1 on CPU or PyTorch 2.5.1
@@ -250,10 +250,12 @@ threads. The GPU runs used CUDA 13.2 on the same RTX 6000 Ada with no
 concurrent training on that GPU. Timing starts after engine
 startup and splits immediately before logging the final training loss.
 The prediction interval includes constructing the known-positive filter.
-Fast TuckER uses sparse positive labels on both devices and reuses relation
-contractions on CPU. The GPU variant with relation reuse took 19.962 s for
-training and setup, compared with 19.593 s when contracting each query
-independently. The latter also reproduced the baseline GPU ranking metrics.
+Fast TuckER uses sparse positive labels, contracts each query independently,
+and explicitly computes the BCE logit gradient on PyTorch. The Fast TuckER GPU
+row averages two runs with the same seed and identical ranking metrics.
+In the same comparison session, the previous Fast GPU path with automatic BCE
+differentiation averaged 18.279 s for training and setup over two runs and had
+filtered MRR 0.03731.
 
 ## FB15k benchmark
 

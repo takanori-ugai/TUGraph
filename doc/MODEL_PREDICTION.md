@@ -478,9 +478,11 @@ to override the profile's batch size. Kotlin callers can set `EmbeddingRunOption
 ## TuckER
 
 [TuckER](https://arxiv.org/pdf/1901.09590) trains with reciprocal relations and scores all candidate entities together.
-On CPU, Fast TuckER contracts the core tensor once per distinct relation in each training batch.
-On both CPU and GPU, it applies relation dropout per query and computes full-vocabulary binary cross-entropy from
-sparse positive indices and a uniform label-smoothing term.
+Fast TuckER contracts the core tensor and applies relation dropout per query.
+On CPU and GPU, it computes full-vocabulary binary cross-entropy from sparse
+positive indices and a uniform label-smoothing term.
+On PyTorch, it builds the logit gradient from sigmoid scores, corrects the
+positive positions, and passes the resulting gradient directly to backpropagation.
 The common runner reports head and tail MRR and Hits@1/3/10/100.
 
 ```sh

@@ -7,7 +7,10 @@ import ai.djl.ndarray.NDManager
 import ai.djl.ndarray.types.DataType
 import ai.djl.ndarray.types.Shape
 import ai.djl.nn.Activation
+import ai.djl.pytorch.engine.PtNDArray
+import ai.djl.pytorch.jni.JniUtils
 import ai.djl.training.DefaultTrainingConfig
+import ai.djl.training.GradientCollector
 import ai.djl.training.ParameterStore
 import ai.djl.training.loss.Loss
 import ai.djl.training.optimizer.Optimizer
@@ -82,32 +85,26 @@ internal fun runTuckER(
                             epochScope.newSubManager().use { scope ->
                                 val ids = LongArray(batch.size * 2)
                                 val positive = LongArray(batch.sumOf { it.value.size })
-                                val relationRows = if (manager.device.isGpu) null else LinkedHashMap<Long, Long>()
-                                val relationOffsets = LongArray(batch.size)
                                 var nextPositive = 0
                                 for ((row, entry) in batch.withIndex()) {
                                     val (query, tails) = entry
                                     ids[row * 2] = query.first
                                     ids[row * 2 + 1] = query.second
-                                    if (relationRows != null) {
-                                        relationOffsets[row] = relationRows.getOrPut(query.second) { relationRows.size.toLong() }
-                                    }
                                     for (tail in tails) positive[nextPositive++] = row.toLong() * entities + tail
                                 }
                                 val queries = scope.create(ids, Shape(batch.size.toLong(), 2))
-                                val inputs = NDList(queries)
-                                if (relationRows != null && relationRows.size < batch.size) {
-                                    inputs.add(scope.create(relationRows.keys.toLongArray()))
-                                    inputs.add(scope.create(relationOffsets))
-                                }
                                 val positiveIndices = scope.create(positive)
                                 trainer.newGradientCollector().use { collector ->
-                                    trainer.forward(inputs).use { scores ->
-                                        tuckERBinaryCrossEntropy(scores.head(), positiveIndices, settings.labelSmoothing).use { loss ->
-                                            collector.backward(loss)
-                                            loss.stopGradient().use { detached ->
-                                                detached.mul(batch.size).use { weighted -> lossSum.addi(weighted) }
-                                            }
+                                    trainer.forward(NDList(queries)).use { scores ->
+                                        val loss =
+                                            backwardTuckERCrossEntropy(
+                                                collector,
+                                                scores.head(),
+                                                positiveIndices,
+                                                settings.labelSmoothing,
+                                            )
+                                        loss.use {
+                                            it.mul(batch.size).use { weighted -> lossSum.addi(weighted) }
                                         }
                                     }
                                 }
@@ -138,6 +135,40 @@ internal fun runTuckER(
                 }
             }
         }
+    }
+}
+
+/** Pass the assembled logit gradient directly to PyTorch's backward pass. */
+internal fun backwardTuckERCrossEntropy(
+    collector: GradientCollector,
+    logits: NDArray,
+    positiveIndices: NDArray,
+    smoothing: Float,
+): NDArray {
+    if (logits !is PtNDArray) {
+        return tuckERBinaryCrossEntropy(logits, positiveIndices, smoothing).use { loss ->
+            collector.backward(loss)
+            loss.stopGradient()
+        }
+    }
+    return logits.stopGradient().use { detached ->
+        Activation.sigmoid(detached).use { gradient ->
+            if (smoothing != 0f) gradient.subi(smoothing / logits.shape[1])
+            gradient.divi(logits.size())
+            // Each positive index is unique because the training targets are sets.
+            gradient.flatten().use { flat ->
+                flat.get(positiveIndices).use { positive ->
+                    positive.sub((1f - smoothing) / logits.size()).use { corrected ->
+                        flat.scatter(positiveIndices, corrected, 0).use { assembled ->
+                            assembled.reshape(logits.shape).use { shaped ->
+                                JniUtils.backward(logits, shaped as PtNDArray, false, false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        tuckERBinaryCrossEntropy(detached, positiveIndices, smoothing)
     }
 }
 

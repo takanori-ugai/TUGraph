@@ -9,10 +9,10 @@ import ai.djl.training.ParameterStore
 import jp.live.ugai.tugraph.demo.EvaluationSplit
 import jp.live.ugai.tugraph.demo.TripleLinks
 import jp.live.ugai.tugraph.demo.TuckERRunOptions
+import jp.live.ugai.tugraph.demo.backwardTuckERCrossEntropy
 import jp.live.ugai.tugraph.demo.convEBinaryCrossEntropy
 import jp.live.ugai.tugraph.demo.effectiveBatchSize
 import jp.live.ugai.tugraph.demo.rankAllCandidates
-import jp.live.ugai.tugraph.demo.tuckERBinaryCrossEntropy
 import jp.live.ugai.tugraph.train.TripleKey
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -20,38 +20,31 @@ import org.junit.jupiter.api.Test
 
 class TuckERTest {
     @Test
-    fun sharedRelationContractionsKeepQueryOrderAndScores() {
+    fun explicitSparseBinaryCrossEntropyMatchesDenseLossAndGradient() {
         NDManager.newBaseManager(Device.cpu()).use { manager ->
-            val shape = Shape(3, 2)
-            val block = TuckER(3, 1, 2, 3)
-            block.initialize(manager, DataType.FLOAT32, shape)
-            val store = ParameterStore(manager, false)
-            val queries = manager.create(longArrayOf(0, 0, 1, 1, 2, 0), shape)
-            val relations = manager.create(longArrayOf(0, 1))
-            val offsets = manager.create(longArrayOf(0, 1, 0))
-            block.forward(store, NDList(queries), false).use { expanded ->
-                block.forward(store, NDList(queries, relations, offsets), false).use { compact ->
-                    assertArrayEquals(expanded.head().toFloatArray(), compact.head().toFloatArray(), 1e-6f)
-                }
-            }
-        }
-    }
-
-    @Test
-    fun sparseBinaryCrossEntropyMatchesDenseLabelsWithSmoothing() {
-        NDManager.newBaseManager(Device.cpu()).use { manager ->
-            val logits = manager.create(floatArrayOf(-8f, 1f, 0.3f, 2f, -0.5f, 20f), Shape(2, 3))
-            val positives = manager.create(longArrayOf(1, 3, 5))
+            val shape = Shape(2, 3)
+            val values = floatArrayOf(-8f, 1f, 0.3f, 2f, -0.5f, 20f)
+            val positions = longArrayOf(1, 3, 5)
+            val positives = manager.create(positions)
             for (smoothing in listOf(0f, 0.15f)) {
-                val values = FloatArray(6) { smoothing / 3 }
-                for (index in listOf(1, 3, 5)) values[index] += 1f - smoothing
-                manager.create(values, logits.shape).use { labels ->
-                    convEBinaryCrossEntropy(logits, labels).use { dense ->
-                        tuckERBinaryCrossEntropy(logits, positives, smoothing).use { sparse ->
-                            assertEquals(dense.getFloat(), sparse.getFloat(), 1e-6f)
+                val denseLogits = manager.create(values, shape).also { it.setRequiresGradient(true) }
+                val sparseLogits = manager.create(values, shape).also { it.setRequiresGradient(true) }
+                val labels = FloatArray(values.size) { smoothing / shape[1] }
+                for (position in positions) labels[position.toInt()] += 1f - smoothing
+                val target = manager.create(labels, shape)
+                val expected =
+                    manager.engine.newGradientCollector().use { collector ->
+                        convEBinaryCrossEntropy(denseLogits, target).use { dense ->
+                            collector.backward(dense)
+                            dense.getFloat()
                         }
                     }
+                manager.engine.newGradientCollector().use { collector ->
+                    backwardTuckERCrossEntropy(collector, sparseLogits, positives, smoothing).use { loss ->
+                        assertEquals(expected, loss.getFloat(), 1e-6f)
+                    }
                 }
+                assertArrayEquals(denseLogits.gradient.toFloatArray(), sparseLogits.gradient.toFloatArray(), 1e-6f)
             }
         }
     }
