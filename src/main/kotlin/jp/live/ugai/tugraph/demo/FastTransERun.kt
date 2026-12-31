@@ -24,11 +24,8 @@ data class FastTransERunOptions(
     }
 }
 
-internal val fastTransEModels = setOf("fast-transe", "transe")
-
 // Keep the embedding width used by existing TransE checkpoints and TransD warm starts.
-internal fun defaultFastTransEOptions(model: String): FastTransERunOptions =
-    if (model == "transe") FastTransERunOptions(dimension = DIMENSION.toInt()) else FastTransERunOptions()
+internal fun defaultFastTransEOptions(): FastTransERunOptions = FastTransERunOptions(dimension = DIMENSION.toInt())
 
 internal fun trainFastTransE(
     manager: NDManager,

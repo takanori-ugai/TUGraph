@@ -106,7 +106,7 @@ ball are projected onto it at initialization. Relation rows are left as drawn.
 
 ```sh
 ./gradlew execute -PmainClass=jp.live.ugai.tugraph.RunEmbedding \
-  --args="--model fast-transe --train train.tsv --test test.tsv --device cpu --epochs 20 --threads 8 --seed 42"
+  --args="--model transe --train train.tsv --test test.tsv --device cpu --epochs 20 --threads 8 --seed 42"
 ```
 
 CPU workers share two FP32 arrays and lock the rows involved in an update in a
@@ -116,9 +116,9 @@ DJL uses the learned weights for the same head and tail ranking evaluator as
 TransE. `--device` selects the DJL device for evaluation and model parameters.
 Validation and test splits are evaluated after the final epoch. Use
 `--model-output` to save, or `--model-input` and the same `--embedding-dim`
-to restore a checkpoint. The `transe` model ID is a compatibility alias for
-this trainer. It defaults to 200 dimensions and writes the legacy TransE
-checkpoint format for TransD warm starts.
+to restore a checkpoint. The `transe` model ID defaults to 200 dimensions and
+writes the legacy TransE checkpoint format for TransD warm starts. To load an older 100-dimensional Fast TransE checkpoint, use
+`--model transe --embedding-dim 100`.
 
 ### CPU benchmark
 

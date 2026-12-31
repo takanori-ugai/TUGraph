@@ -19,7 +19,7 @@ class DefaultApplicationDemoTest {
                 Class
                     .forName("jp.live.ugai.tugraph.RunEmbedding")
                     .getMethod("main", Array<String>::class.java)
-                    .invoke(null, arrayOf("--model", "fast-transe", "--epochs", "1", "--device", "cpu"))
+                    .invoke(null, arrayOf("--model", "transe", "--epochs", "1", "--device", "cpu"))
             } finally {
                 System.setOut(original)
             }

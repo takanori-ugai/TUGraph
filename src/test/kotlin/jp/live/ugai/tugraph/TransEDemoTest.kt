@@ -26,7 +26,7 @@ class TransEDemoTest {
                 RunEmbedding.main(
                     arrayOf(
                         "--model",
-                        "fast-transe",
+                        "transe",
                         "--train",
                         train.toString(),
                         "--valid",

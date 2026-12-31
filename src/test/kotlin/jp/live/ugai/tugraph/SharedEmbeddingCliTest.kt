@@ -167,7 +167,7 @@ class SharedEmbeddingCliTest {
         val cases =
             listOf(
                 common,
-                common.copy(model = "fast-transe", fastTransE = FastTransERunOptions(dimension = 8, threads = 2)),
+                common.copy(fastTransE = FastTransERunOptions(dimension = 8, threads = 2)),
                 common.copy(model = "distmult-matryoshka"),
                 common.copy(model = "rotate-matryoshka", rotateMatryoshka = RotatEMatryoshkaOptions(evaluatePrefix = true)),
                 common.copy(model = "autosf", autosf = AutoSFRunOptions(AutoSFProfile.FB15K, dimension = 8, batchSize = 2)),
@@ -640,6 +640,7 @@ class SharedEmbeddingCliTest {
     fun helpAndMalformedModelOptions() {
         val help = capture { RunEmbedding.main(arrayOf("--help")) }
         assertTrue(help.contains("KGaP: --entities") && help.contains("CustomizE: [--dimensions"), help)
+        assertThrows(IllegalArgumentException::class.java) { RunEmbedding.main(arrayOf("--model", "fast-transe")) }
         for (args in listOf(
             arrayOf("--model"),
             arrayOf("--model", "kgap"),

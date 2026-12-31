@@ -21,7 +21,6 @@ import jp.live.ugai.tugraph.demo.TripleFormat
 import jp.live.ugai.tugraph.demo.TripleRERunOptions
 import jp.live.ugai.tugraph.demo.defaultFastTransEOptions
 import jp.live.ugai.tugraph.demo.embeddingModels
-import jp.live.ugai.tugraph.demo.fastTransEModels
 import jp.live.ugai.tugraph.demo.runEmbedding
 import java.nio.file.Path
 
@@ -154,7 +153,7 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
     val modelName = model.lowercase()
     val modelOptions =
         when (modelName) {
-            "fast-transe", "transe", "transh" -> fastTransEOnly
+            "transe", "transh" -> fastTransEOnly
             "rescal", "fast-rescal" -> setOf("--embedding-dim", "--batch-size", "--learning-rate")
             "transr" -> fastTransEOnly + fastTransROnly
             "kgap" -> kgapOnly + "--batch-size"
@@ -311,8 +310,8 @@ internal fun parseEmbeddingOptions(args: Array<String>): EmbeddingRunOptions {
         triplere = triplere,
         autosf = autosf,
         fastTransE =
-            if (modelName in fastTransEModels) {
-                val defaults = defaultFastTransEOptions(modelName)
+            if (modelName == "transe") {
+                val defaults = defaultFastTransEOptions()
                 FastTransERunOptions(
                     dimension = values["--embedding-dim"]?.toInt() ?: defaults.dimension,
                     threads = values["--threads"]?.toInt() ?: defaults.threads,

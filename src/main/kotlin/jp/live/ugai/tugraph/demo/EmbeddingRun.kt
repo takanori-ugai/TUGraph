@@ -175,7 +175,9 @@ internal fun runEmbedding(
     }
     require(options.epochs > 0) { "Epochs must be positive." }
     val modelName = options.model.lowercase()
-    require(modelName in embeddingModels) { "Unknown model ${options.model}. Available models: ${embeddingModels.joinToString()}." }
+    require(modelName in embeddingModels) {
+        "Unknown model ${options.model}. Available models: ${embeddingModels.joinToString()}."
+    }
     require(options.kgap == null || modelName == "kgap") { "KGaP options require model kgap." }
     require(options.customize == null || modelName == "customize") { "CustomizE options require model customize." }
     require(listOfNotNull(options.modelOutput, options.kgap?.output, teacherOutput).size <= 1) {
@@ -191,7 +193,7 @@ internal fun runEmbedding(
     require(options.hitter == null || modelName == "hitter") { "HittER options require model hitter." }
     require(options.rescal == null || modelName in setOf("rescal", "fast-rescal")) { "RESCAL options require a RESCAL model." }
     require(options.ptranse == null || modelName == "ptranse") { "PTransE options require model ptranse." }
-    require(options.fastTransE == null || modelName in fastTransEModels) { "Fast TransE options require model fast-transe." }
+    require(options.fastTransE == null || modelName == "transe") { "Fast TransE options require model transe." }
     require(evaluateTeacher == null || modelName in tripleTeacherModels) { "Model $modelName does not expose scalar triple prediction." }
     val rotateSettings = options.rotate
     require(rotateSettings == null || modelName == "rotate") { "RotatE settings require model rotate." }
@@ -275,7 +277,7 @@ internal fun runEmbedding(
                 return@use runCpN3(manager, data, options, reportTraining, afterTraining)
             }
         }
-        val fastTransE = if (modelName in fastTransEModels) options.fastTransE ?: defaultFastTransEOptions(modelName) else null
+        val fastTransE = if (modelName == "transe") options.fastTransE ?: defaultFastTransEOptions() else null
         val fastTransR = if (modelName == "transr") options.fastTransR ?: FastTransRRunOptions() else null
         val fastTransD =
             if (modelName == "transd") {

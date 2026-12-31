@@ -88,7 +88,7 @@ internal fun loadTeacherCheckpoint(
     DataInputStream(BufferedInputStream(Files.newInputStream(path))).use { input ->
         val magic = input.readInt()
         if (magic != TEACHER_MAGIC) {
-            require(model in fastTransEModels && block is TransE) { "Expected a TUGraph model checkpoint." }
+            require(model == "transe" && block is TransE) { "Expected a TUGraph model checkpoint." }
             block.initialize(manager, DataType.FLOAT32, Shape(1, TRIPLE))
             withTransECheckpoint(manager, path, data.train.inputList) { entities, relations ->
                 require(entities.shape == block.getEntities().shape && relations.shape == block.getEdges().shape) {
@@ -127,7 +127,7 @@ private fun readEmbeddingHeader(
 ) {
     require(input.readInt() == TEACHER_VERSION) { "Unsupported model checkpoint version." }
     val storedModel = input.readUTF()
-    require(storedModel == model || (storedModel in fastTransEModels && model in fastTransEModels)) {
+    require(storedModel == model || (storedModel == "fast-transe" && model == "transe")) {
         "The model checkpoint does not match --model $model."
     }
     val entities = input.readLong()
