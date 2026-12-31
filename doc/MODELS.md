@@ -37,6 +37,7 @@ See the [CLI and Kotlin API](CLI.md) for options and the [FB15k benchmark](BENCH
 | [Fast CP-N3](MODEL_PREDICTION.md#cp-n3-link-prediction) | Canonical decomposition with N3 regularization | `cp-n3` | Fast CP-N3 |
 | [AutoSF](MODEL_PREDICTION.md#autosf) | Dataset-specific searched bilinear score | `autosf` | — |
 | [CustomizE](MODEL_PREDICTION.md#customize) | ComplEx similarity with adaptive embedding dimensions | `customize` | — |
+| [AdaE](MODEL_PREDICTION.md#adae) | ComplEx with learned entity prefix lengths | `adae` | — |
 
 ## Convolution, graph, and language models
 

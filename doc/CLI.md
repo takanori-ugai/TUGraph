@@ -68,6 +68,10 @@ callers can explicitly opt in to mixed-precision scoring.
 | [`hitter`](MODEL_PREDICTION.md#hitter) | `--hitter-profile` | `fb15k-237` (default, 300 epochs) or `wn18rr` (500 epochs). |
 | [`customize`](MODEL_PREDICTION.md#customize) | `--dimensions` | Comma-separated, increasing positive dimensions. Defaults to `64,128,256,512,768`. |
 | [`customize`](MODEL_PREDICTION.md#customize) | `--batch-size` | Positive integer. Defaults to 512. |
+| [`adae`](MODEL_PREDICTION.md#adae) | `--embedding-dim` | Maximum ComplEx dimension. Defaults to 256. |
+| [`adae`](MODEL_PREDICTION.md#adae) | `--batch-size` | Requested batch size. Defaults to 1024 and is capped by the candidate score budget. |
+| [`adae`](MODEL_PREDICTION.md#adae) | `--learning-rate` | AdaGrad learning rate for the embeddings and picker. Defaults to 0.1. |
+| [`adae`](MODEL_PREDICTION.md#adae) | `--adae-picker-interval` | Number of embedding updates between picker updates. Defaults to 2. |
 | [`kgap`](MODEL_PREDICTION.md#kgap) | `--entities`, `--relations`, `--bundle` | Required paths to the entity and relation description files and to the backbone directory. |
 | [`kgap`](MODEL_PREDICTION.md#kgap) | `--graph-scorer` | `conve` (default) or `transe`. |
 | [`kgap`](MODEL_PREDICTION.md#kgap) | `--graph-epochs`, `--graph-batch-size` | Graph-training epochs (15) and batch size (defaults to `--batch-size`). |
