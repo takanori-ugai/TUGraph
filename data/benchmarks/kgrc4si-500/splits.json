@@ -1,0 +1,20 @@
+{
+  "events": 7207,
+  "triples": 64654,
+  "entities": 23643,
+  "relations": 10,
+  "splits": {
+    "train": {
+      "rows": 51724,
+      "sha256": "8cb9e43c564abed140862d7206e0af07e5d6b7a56d0fed33160eb085ffd9aa18"
+    },
+    "valid": {
+      "rows": 6465,
+      "sha256": "8173443a5f82fc92ca1d2e8945d1744f177e0459839ed16c7378f20678a16860"
+    },
+    "test": {
+      "rows": 6465,
+      "sha256": "e37b0bc960408c2091ea3182ed21acf7258c2acc5d98dcdab5fc894fbd1b2667"
+    }
+  }
+}

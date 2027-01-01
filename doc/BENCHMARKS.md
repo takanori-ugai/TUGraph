@@ -382,6 +382,8 @@ adversarial temperature 1, and Adam with a learning rate of 0.0005.
 
 ## KGRC4SI-RDF 5.0.0 event-link benchmark
 
+The [evaluation splits and IRI mappings](../data/benchmarks/kgrc4si-500) are included in the repository.
+
 The [KGRC4SI-RDF 5.0.0 release](https://github.com/KnowledgeGraphJapan/KGRC-RDF/releases/tag/5.0.0)
 was evaluated as a transductive link-prediction task. All 706 scene files contributed
 to the graph. We collected the objects of `vh2kg:hasEvent` and retained distinct
@@ -439,6 +441,8 @@ The other settings follow the model defaults.
 | QuatE Matryoshka | 0.02231 | 0.97% | 2.32% | 4.02% | 12.68% |
 
 ## SpeckledBand benchmark
+
+The [evaluation splits and IRI mappings](../data/benchmarks/speckledband) are included in the repository.
 
 The [SpeckledBand.ttl file from the TransE Paper branch](https://github.com/UgaiSoftwares2/TransE/blob/854ae226d6edb725d9c12c39b238c42012e07ce0/SpeckledBand.ttl)
 contributed 2,974 distinct asserted IRI triples, 943 entities, and 38 relations.

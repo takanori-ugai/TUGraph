@@ -1,0 +1,10 @@
+0	http://kgrc4si.home.kg/virtualhome2kg/ontology/action
+1	http://kgrc4si.home.kg/virtualhome2kg/ontology/agent
+2	http://kgrc4si.home.kg/virtualhome2kg/ontology/hasEvent
+3	http://kgrc4si.home.kg/virtualhome2kg/ontology/mainObject
+4	http://kgrc4si.home.kg/virtualhome2kg/ontology/nextEvent
+5	http://kgrc4si.home.kg/virtualhome2kg/ontology/situationAfterEvent
+6	http://kgrc4si.home.kg/virtualhome2kg/ontology/situationBeforeEvent
+7	http://kgrc4si.home.kg/virtualhome2kg/ontology/targetObject
+8	http://kgrc4si.home.kg/virtualhome2kg/ontology/time
+9	http://www.w3.org/1999/02/22-rdf-syntax-ns#type

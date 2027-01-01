@@ -1,0 +1,23 @@
+{
+  "scene_files": 1,
+  "triples": 2974,
+  "entities": 943,
+  "relations": 38,
+  "excluded_occurrences": {
+    "Literal": 1368
+  },
+  "splits": {
+    "train": {
+      "rows": 2380,
+      "sha256": "04e65310d205b4b5495442f349b8a7ef758a013a5ee1271463607219cc6181bc"
+    },
+    "valid": {
+      "rows": 297,
+      "sha256": "30e53539d69bedb26823e5dfda6447b266ca939d003f0bd1c96d85817a5278c6"
+    },
+    "test": {
+      "rows": 297,
+      "sha256": "3b7889893ac36d9a84b809d32f255219eceb5e118cd4eda21e31e3287e3ded6a"
+    }
+  }
+}
