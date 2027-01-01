@@ -379,3 +379,114 @@ adversarial temperature 1, and Adam with a learning rate of 0.0005.
 | RotatE Matryoshka | 0.06604 | 3.87% | 6.90% | 11.79% | 27.33% |
 | Fast TransR (100 dimensions) | 0.01965 | 0.94% | 1.69% | 4.19% | 10.87% |
 | HittER (WN18RR profile) | 0.01140 | 0.36% | 1.15% | 2.39% | 7.74% |
+
+## KGRC4SI-RDF 5.0.0 event-link benchmark
+
+The [KGRC4SI-RDF 5.0.0 release](https://github.com/KnowledgeGraphJapan/KGRC-RDF/releases/tag/5.0.0)
+was evaluated as a transductive link-prediction task. All 706 scene files contributed
+to the graph. We collected the objects of `vh2kg:hasEvent` and retained distinct
+asserted IRI triples with one of these events as subject or object. The graph has
+7,207 events, 64,654 triples, 23,643 entities, and 10 relations.
+
+The seed-42 triple split contains 51,724 training, 6,465 validation, and 6,465
+test triples. Before shuffling, triples were deduplicated and sorted by
+subject, predicate, and object IRI. The split keeps at least one occurrence
+of every entity and relation in training. The test set covers nine relations.
+Scene triples can occur across splits. The test metrics average filtered head and tail rankings
+against all 23,643 entities, using known positives from all three splits.
+
+Runs used a 20-epoch budget, seed 42, DJL 0.41.0, and PyTorch 2.16.0 with CUDA 13.2
+on NVIDIA RTX 6000 Ada GPUs. Fast TransE, TransD, TransR, and TransH use CPU
+training and GPU evaluation. TransD and the 200-dimensional TransR warm-start
+from the Fast TransE checkpoint on this split. Fast TripleRE v1 and v2 use 200
+dimensions and v3 uses three 200-dimensional components. Fast CP-N3 uses a
+learning rate of 0.1 and an N3 weight of 0.05. AutoSF and HittER use the profiles
+listed in the table. RotatE and HittER restore the best validation checkpoint
+within the training budget. ComplEx uses its default fixed-epoch training.
+The other settings follow the model defaults.
+
+| Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fast TripleRE v3 | 0.41156 | 27.55% | 52.25% | 65.34% | 78.20% |
+| Fast PairRE (200 dimensions) | 0.37400 | 27.08% | 41.68% | 59.61% | 75.68% |
+| Fast RESCAL (rank 200) | 0.35589 | 27.85% | 38.93% | 49.91% | 71.73% |
+| Fast TripleRE v2 | 0.28251 | 16.09% | 29.37% | 59.65% | 74.09% |
+| CompGCN | 0.28137 | 21.52% | 30.34% | 41.21% | 64.74% |
+| Fast CP-N3 (rank 200) | 0.27931 | 21.31% | 30.36% | 40.28% | 63.23% |
+| Fast TransD (200 dimensions, TransE initialization) | 0.25686 | 14.28% | 33.14% | 48.22% | 61.79% |
+| Fast TuckER | 0.24376 | 18.69% | 26.37% | 34.83% | 54.80% |
+| Fast TransR (200 dimensions, TransE initialization) | 0.24002 | 12.68% | 31.73% | 45.92% | 63.25% |
+| PTransE | 0.21842 | 19.20% | 23.29% | 26.18% | 30.97% |
+| BoxE | 0.21406 | 17.69% | 22.95% | 28.40% | 37.31% |
+| HyperComplEx (FP32) | 0.21141 | 15.58% | 23.14% | 30.83% | 52.31% |
+| ConvKB | 0.20945 | 9.22% | 29.38% | 43.58% | 56.54% |
+| Fast TransE (200 dimensions) | 0.20841 | 12.22% | 25.51% | 38.49% | 51.11% |
+| ConvE | 0.19085 | 15.16% | 20.29% | 26.33% | 40.67% |
+| AutoSF (FB15k profile) | 0.17463 | 11.63% | 19.54% | 29.23% | 46.03% |
+| AdaE (maximum 256 dimensions) | 0.15348 | 10.73% | 17.39% | 23.50% | 38.41% |
+| DistMult | 0.14820 | 9.55% | 16.09% | 24.85% | 48.07% |
+| Fast TripleRE v1 | 0.14033 | 10.26% | 16.11% | 20.93% | 27.27% |
+| Fast LineaRE (200 dimensions) | 0.12634 | 7.57% | 16.06% | 21.18% | 34.34% |
+| Fast TransH (200 dimensions) | 0.12013 | 7.67% | 14.57% | 19.77% | 25.93% |
+| Fast TransR (100 dimensions) | 0.10455 | 5.16% | 13.95% | 19.27% | 24.50% |
+| HittER (WN18RR profile) | 0.08831 | 5.46% | 9.83% | 16.27% | 22.88% |
+| CustomizE | 0.04338 | 2.58% | 4.59% | 7.63% | 16.11% |
+| RotatE | 0.04057 | 1.35% | 3.94% | 10.78% | 20.45% |
+| RotatE Matryoshka | 0.03853 | 1.20% | 3.61% | 10.48% | 20.31% |
+| ComplEx | 0.03368 | 0.72% | 3.30% | 9.61% | 20.68% |
+| QuatE | 0.02828 | 1.53% | 2.88% | 4.93% | 13.57% |
+| HolE | 0.02317 | 1.27% | 2.23% | 4.03% | 12.07% |
+| QuatE Matryoshka | 0.02231 | 0.97% | 2.32% | 4.02% | 12.68% |
+
+## SpeckledBand benchmark
+
+The [SpeckledBand.ttl file from the TransE Paper branch](https://github.com/UgaiSoftwares2/TransE/blob/854ae226d6edb725d9c12c39b238c42012e07ce0/SpeckledBand.ttl)
+contributed 2,974 distinct asserted IRI triples, 943 entities, and 38 relations.
+We excluded literal values and used no inferred triples. The seed-42 split
+contains 2,380 training, 297 validation, and 297 test triples, with all entities
+and relations present in training. The test set covers 23 of the 38 relations. The test metrics average filtered head and
+tail predictions over all 943 candidate entities and use known positives from
+all three splits.
+
+Runs used a 20-epoch budget, seed 42, DJL 0.41.0, and PyTorch 2.16.0 with CUDA 13.2
+on NVIDIA RTX 6000 Ada GPUs. Fast TransE, TransD, TransR, and TransH use CPU
+training and GPU evaluation. TransD and the 200-dimensional TransR warm-start
+from the Fast TransE checkpoint on this split. Fast TripleRE v1 and v2 use 200
+dimensions and v3 uses three 200-dimensional components. Fast CP-N3 uses a
+learning rate of 0.1 and an N3 weight of 0.05. AutoSF and HittER use the profiles
+listed in the table. RotatE and HittER restore the best validation checkpoint
+within the training budget. ComplEx uses its default fixed-epoch training.
+The other settings follow the model defaults.
+
+| Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fast RESCAL (rank 200) | 0.32356 | 24.41% | 34.85% | 47.81% | 74.75% |
+| Fast CP-N3 (rank 200) | 0.30493 | 23.74% | 31.48% | 43.94% | 72.56% |
+| PTransE | 0.27716 | 19.53% | 30.64% | 44.95% | 71.72% |
+| Fast TransE (200 dimensions) | 0.25652 | 16.67% | 27.78% | 42.93% | 74.92% |
+| Fast TransD (200 dimensions, TransE initialization) | 0.23952 | 14.81% | 26.60% | 42.59% | 76.43% |
+| Fast TransH (200 dimensions) | 0.22043 | 12.96% | 25.08% | 39.56% | 69.36% |
+| Fast TransR (200 dimensions, TransE initialization) | 0.21947 | 12.29% | 24.75% | 42.26% | 77.61% |
+| Fast LineaRE (200 dimensions) | 0.20336 | 13.64% | 22.05% | 32.66% | 51.85% |
+| AdaE (maximum 256 dimensions) | 0.19150 | 12.79% | 21.38% | 32.83% | 49.49% |
+| Fast TripleRE v3 | 0.17643 | 6.57% | 23.40% | 39.73% | 65.32% |
+| Fast TripleRE v1 | 0.17149 | 8.75% | 20.54% | 32.49% | 46.13% |
+| Fast TransR (100 dimensions) | 0.16236 | 9.26% | 19.87% | 31.99% | 45.79% |
+| AutoSF (FB15k profile) | 0.14113 | 8.25% | 16.50% | 24.58% | 57.58% |
+| BoxE | 0.13815 | 7.58% | 15.49% | 27.78% | 45.79% |
+| ConvE | 0.13778 | 7.74% | 17.51% | 22.39% | 40.74% |
+| Fast TuckER | 0.12524 | 7.24% | 14.81% | 22.56% | 35.35% |
+| CompGCN | 0.12140 | 7.07% | 13.97% | 21.21% | 38.38% |
+| HittER (WN18RR profile) | 0.11163 | 5.89% | 11.95% | 21.55% | 40.40% |
+| DistMult | 0.10870 | 6.73% | 10.61% | 18.69% | 51.01% |
+| ConvKB | 0.10298 | 4.38% | 12.96% | 18.35% | 48.82% |
+| Fast TripleRE v2 | 0.08979 | 0.00% | 11.11% | 30.47% | 50.51% |
+| ComplEx | 0.06887 | 2.36% | 6.73% | 15.99% | 39.06% |
+| HolE | 0.06358 | 3.70% | 5.72% | 10.94% | 34.68% |
+| QuatE Matryoshka | 0.04344 | 1.85% | 4.38% | 8.42% | 28.96% |
+| QuatE | 0.03820 | 1.01% | 3.87% | 8.25% | 27.78% |
+| RotatE Matryoshka | 0.02566 | 0.67% | 1.85% | 4.71% | 24.75% |
+| HyperComplEx (FP32) | 0.02272 | 0.00% | 2.36% | 5.22% | 20.03% |
+| RotatE | 0.02224 | 0.51% | 1.68% | 4.38% | 21.89% |
+| CustomizE | 0.01808 | 0.34% | 1.35% | 3.87% | 19.53% |
+| Fast PairRE (200 dimensions) | 0.00413 | 0.00% | 0.17% | 0.34% | 6.90% |
