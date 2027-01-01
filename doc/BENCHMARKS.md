@@ -276,17 +276,21 @@ It used the first-order bilevel update, one-vs-all cross-entropy, and AdaGrad
 with a learning rate of 0.1 and an effective batch size of 267 (requested 1,024).
 The picker selected 40 dimensions for all 14,951 entities in this run.
 
+Fast TripleRE used DJL 0.41.0 and PyTorch 2.16.0 with CUDA 13.2 on an NVIDIA RTX 6000 Ada.
+The training settings used 128 negatives per positive, batch size 512, margin 6,
+adversarial temperature 1, and Adam with a learning rate of 0.0005.
+
 | Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | AdaE (maximum 256 dimensions) | 0.60727 | 52.10% | 65.69% | 76.47% | 90.34% |
 | Fast LineaRE (200 dimensions) | 0.60074 | 49.44% | — | 78.25% | 91.13% |
 | Fast RESCAL (rank 200) | 0.59591 | 49.28% | 65.59% | 78.95% | 93.80% |
 | Fast PairRE (200 dimensions) | 0.56105 | 43.50% | — | 77.10% | 91.45% |
-| TripleRE v1 | 0.54938 | 43.49% | — | 75.10% | 90.63% |
+| Fast TripleRE v1 | 0.54953 | 43.55% | 62.16% | 75.12% | 90.61% |
 | Fast CP-N3 (rank 200) | 0.53576 | 43.07% | 59.85% | 72.07% | 89.39% |
-| TripleRE v3 | 0.53022 | 39.98% | — | 75.44% | 90.81% |
+| Fast TripleRE v3 | 0.53103 | 40.08% | 61.80% | 75.58% | 91.00% |
 | TuckER | 0.51261 | 40.58% | 57.45% | 70.44% | 88.88% |
-| TripleRE v2 | 0.51214 | 38.06% | — | 74.05% | 90.36% |
+| Fast TripleRE v2 | 0.51010 | 37.78% | 59.62% | 73.98% | 90.38% |
 | BoxE | 0.47028 | 35.66% | — | 68.33% | 90.73% |
 | HittER (gradient reset, 700-epoch LR schedule) | 0.41908 | 31.18% | 46.94% | 62.60% | 85.30% |
 | ConvKB | 0.41231 | 29.02% | — | 64.89% | 85.82% |
@@ -308,7 +312,7 @@ The picker selected 40 dimensions for all 14,951 entities in this run.
 | Fast TransR (100 dimensions) | 0.16803 | 10.91% | — | 28.23% | 56.03% |
 | CustomizE | 0.12275 | 7.40% | 12.66% | 21.45% | 49.13% |
 
-TripleRE v3 uses standalone 600-dimensional entity embeddings. The v1 and v2 runs use 200 dimensions.
+Fast TripleRE v3 uses 600-dimensional entity embeddings. The v1 and v2 runs use 200 dimensions.
 
 ### Evaluations in progress
 
@@ -328,8 +332,8 @@ positives from all three splits.
 These runs used DJL 0.41.0 and PyTorch 2.16.0 with CUDA 13.2 on NVIDIA RTX 6000
 Ada GPUs. Fast TransE, TransD, TransR, and TransH trained with eight CPU workers
 and evaluated on the GPU. The TransD and 200-dimensional TransR runs used the
-WN18 Fast TransE checkpoint from this table. TripleRE v3 used 600 dimensions,
-and v1 and v2 used 200. These TripleRE runs used the expanded scoring trainer.
+WN18 Fast TransE checkpoint from this table. Fast TripleRE v3 used 600 dimensions,
+and v1 and v2 used 200.
 CP-N3 used learning rate 0.1 and N3 weight 0.05. Its
 candidate cap reduced the requested batch size of 100 to 48. AutoSF used the
 WN18 profile. HittER used its WN18RR training profile on these WN18 splits.
@@ -340,6 +344,10 @@ It used the first-order bilevel update, one-vs-all cross-entropy, and AdaGrad
 with a learning rate of 0.1 and an effective batch size of 97 (requested 1,024).
 The picker selected 40 dimensions for all 40,943 entities in this run.
 
+Fast TripleRE used DJL 0.41.0 and PyTorch 2.16.0 with CUDA 13.2 on an NVIDIA RTX 6000 Ada.
+The training settings used 128 negatives per positive, batch size 512, margin 6,
+adversarial temperature 1, and Adam with a learning rate of 0.0005.
+
 | Model | MRR | Hits@1 | Hits@3 | Hits@10 | Hits@100 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Fast CP-N3 (rank 200) | 0.94470 | 94.05% | 94.73% | 95.27% | 96.10% |
@@ -347,7 +355,7 @@ The picker selected 40 dimensions for all 40,943 entities in this run.
 | TuckER | 0.94157 | 93.61% | 94.62% | 94.96% | 95.77% |
 | AdaE (maximum 256 dimensions) | 0.94121 | 93.98% | 94.16% | 94.36% | 94.88% |
 | HyperComplEx (FP32) | 0.93519 | 92.53% | 94.42% | 94.88% | 95.55% |
-| TripleRE v1 | 0.92374 | 91.09% | 93.30% | 94.45% | 95.65% |
+| Fast TripleRE v1 | 0.92479 | 91.24% | 93.45% | 94.47% | 95.65% |
 | BoxE | 0.90763 | 88.08% | 92.94% | 94.95% | 96.41% |
 | Fast PairRE (200 dimensions) | 0.86488 | 81.13% | 91.13% | 94.70% | 96.62% |
 | Fast LineaRE (200 dimensions) | 0.85692 | 82.21% | 88.39% | 91.45% | 94.24% |
@@ -357,10 +365,10 @@ The picker selected 40 dimensions for all 40,943 entities in this run.
 | CompGCN | 0.66788 | 51.91% | 79.13% | 91.77% | 96.20% |
 | CustomizE | 0.60834 | 51.11% | 66.46% | 79.19% | 92.20% |
 | QuatE | 0.57524 | 53.97% | 59.43% | 63.74% | 73.09% |
-| TripleRE v3 | 0.56471 | 33.19% | 77.84% | 91.00% | 96.56% |
+| Fast TripleRE v3 | 0.56570 | 33.28% | 77.94% | 90.98% | 96.59% |
 | QuatE Matryoshka | 0.55920 | 51.36% | 58.03% | 64.29% | 75.94% |
 | HolE | 0.49248 | 41.16% | 53.31% | 64.05% | 81.73% |
-| TripleRE v2 | 0.46994 | 18.02% | 72.83% | 90.84% | 96.94% |
+| Fast TripleRE v2 | 0.47044 | 18.13% | 72.86% | 91.07% | 96.91% |
 | ConvE | 0.42688 | 26.60% | 52.99% | 72.60% | 89.36% |
 | Fast TransR (200 dimensions, TransE initialization) | 0.40921 | 6.04% | 74.31% | 87.56% | 93.53% |
 | Fast TransE (200 dimensions) | 0.39543 | 6.87% | 70.39% | 84.69% | 91.90% |
